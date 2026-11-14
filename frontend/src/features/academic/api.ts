@@ -1,11 +1,13 @@
 import { apiClient } from '../../lib/api-client';
 import type { AcademicTerm, ApiResponse } from '../../types';
 
+interface CatalogDecision { expected_revision: string; reason: string }
+
 export interface AcademicCatalog {
-  faculties: Array<{ id: string; code: string; name: string }>;
-  programs: Array<{ id: string; faculty_id: string; code: string; name: string }>;
-  classes: Array<{ id: string; faculty_id: string; program_id: string; code: string; cohort: string }>;
-  terms: AcademicTerm[];
+  faculties: Array<{ id: string; code: string; name: string; revision: string }>;
+  programs: Array<{ id: string; faculty_id: string; code: string; name: string; revision: string }>;
+  classes: Array<{ id: string; faculty_id: string; program_id: string; code: string; cohort: string; revision: string }>;
+  terms: Array<AcademicTerm & { revision: string }>;
 }
 
 export type EligibilityStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'OVERRIDDEN';
@@ -49,6 +51,21 @@ export interface AccountImportResult {
 }
 
 export const academicApi = {
+  async editFaculty(id: string, input: CatalogDecision & { code: string; name: string }) {
+    return (await apiClient.patch<ApiResponse<AcademicCatalog['faculties'][number]>>(`/academic/faculties/${id}`, input)).data;
+  },
+  async editProgram(id: string, input: CatalogDecision & { code: string; name: string }) {
+    return (await apiClient.patch<ApiResponse<AcademicCatalog['programs'][number]>>(`/academic/programs/${id}`, input)).data;
+  },
+  async editClass(id: string, input: CatalogDecision & { code: string; cohort: string }) {
+    return (await apiClient.patch<ApiResponse<Omit<AcademicCatalog['classes'][number], 'faculty_id'>>>(`/academic/classes/${id}`, input)).data;
+  },
+  async editTerm(id: string, input: CatalogDecision & { academic_year: string; semester: number; start_date: string; end_date: string }) {
+    return (await apiClient.patch<ApiResponse<AcademicCatalog['terms'][number]>>(`/academic/terms/${id}`, input)).data;
+  },
+  async deleteCatalog(kind: 'faculties' | 'programs' | 'classes' | 'terms', id: string, input: CatalogDecision) {
+    return (await apiClient.delete<ApiResponse<{ id: string; deleted: boolean }>>(`/academic/catalog/${kind}/${id}`, { data: input })).data.data;
+  },
   async createFaculty(input: { code: string; name: string }) {
     return (await apiClient.post<ApiResponse<AcademicCatalog['faculties'][number]>>('/academic/faculties', input)).data.data;
   },

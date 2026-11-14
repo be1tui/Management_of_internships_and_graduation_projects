@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, EmailStr, Field, model_validator
+from pydantic import AwareDatetime, EmailStr, Field, field_validator, model_validator
 
 from app.modules.auth.schemas import Input
 
@@ -36,6 +36,33 @@ class TermCreate(Input):
         if self.end_date < self.start_date:
             raise ValueError("Ngày kết thúc phải sau ngày bắt đầu")
         return self
+
+
+class CatalogDecision(Input):
+    expected_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    reason: str = Field(min_length=5, max_length=2000)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def trim_reason(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class FacultyEdit(FacultyCreate, CatalogDecision):
+    pass
+
+
+class ProgramEdit(FacultyCreate, CatalogDecision):
+    pass  # Parent faculty is immutable here; transfer requires a separate decision flow.
+
+
+class ClassEdit(CatalogDecision):
+    code: str = Field(min_length=1, max_length=50)
+    cohort: str = Field(min_length=1, max_length=30)
+
+
+class TermEdit(TermCreate, CatalogDecision):
+    pass
 
 
 class OfferingCreate(Input):

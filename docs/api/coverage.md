@@ -4,6 +4,11 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 
 | Module/function | Method/path FE | Backend |
 |---|---|---|
+| academic.editFaculty | PATCH `/academic/faculties/${id}` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| academic.editProgram | PATCH `/academic/programs/${id}` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| academic.editClass | PATCH `/academic/classes/${id}` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| academic.editTerm | PATCH `/academic/terms/${id}` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| academic.deleteCatalog | DELETE `/academic/catalog/${kind}/${id}` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | academic.createFaculty | POST `/academic/faculties` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | academic.createProgram | POST `/academic/programs` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | academic.createClass | POST `/academic/classes` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
@@ -107,7 +112,7 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | theses.assignReviewer | POST `/reviewer-assignments` | TODO — chưa có API |
 | theses.submitReviewerEvaluation | POST `/reviewer-assignments/${reviewerAssignmentId}/evaluation` | TODO — chưa có API |
 
-Tổng: 40/102 request frontend có method/path khai báo; 62 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
+Tổng: 45/107 request frontend có method/path khai báo; 62 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
 
 ## API backend bổ sung
 

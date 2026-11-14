@@ -94,6 +94,9 @@ Chưa có job backup và chưa nghiệm thu restore. Không hiển thị trạng
 
 ## QA Docker riêng
 
+- Catalog Phase2G: GET /academic/catalog và POST tạo mới trả thêm revision. Sửa bằng PATCH /academic/{faculties,programs,classes,terms}/{id}, gửi đầy đủ trường sửa + expected_revision + reason. Parent faculty/program không nhận qua edit. DELETE /academic/catalog/{kind}/{id} nhận JSON expected_revision/reason. UI cung cấp Sửa/Hủy sửa và modal xác nhận có lý do; lỗi stale409 cần tải lại/chọn Sửa lại. FK giữ danh mục đang được dùng; học kỳ có offering không cho sửa. Audit trước/sau và approval được giữ sau xóa.
+- Kiểm concurrency catalog dùng DB datn_catalog_concurrency riêng trên cùng server test, tự tạo qua quyền user datn_test nếu chưa có. Hai kết nối thực cần commit để thấy nhau; lịch sử append-only được giữ, actor bị DISABLED/session revoked/roles removed sau test. Không dùng DB này làm app DB, không xóa lịch sử hoặc gọi nó là DB rỗng. DB datn_tests chính vẫn dùng rollback cho API/E2E. PG18 có một lần đổi tên DB datn_tests cũ sang DB concurrency để bảo toàn bằng chứng; datn_tests mới đã migrate và regression PASS.
+
 - `python scripts/prepare_qa_env.py` sinh secret riêng vào tests/.runtime/qa.env (ignored), không in secret.
 - `docker compose -p datn-qa --env-file tests/.runtime/qa.env -f compose.yaml -f compose.qa.yaml --profile dev up --build -d`.
 - Tạo DB adoption test lần đầu: `docker exec datn-qa-db-1 createdb -U datn_test datn_adopt` (chỉ khi chưa có DB này).

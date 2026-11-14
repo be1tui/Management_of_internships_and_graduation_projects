@@ -1,6 +1,7 @@
 from sqlalchemy import text
 
 from app.core.exceptions import DomainError
+from app.modules.academic.catalog_changes import with_revision
 
 
 def scope_sql(faculty="o.faculty_id", offering="o.id"):
@@ -84,10 +85,10 @@ def catalog(db, principal):
     ).mappings()
     terms = db.execute(text("SELECT * FROM academic_terms ORDER BY start_date DESC,id")).mappings()
     return {
-        "faculties": [dict(r) for r in faculties],
-        "programs": [dict(r) for r in programs],
-        "classes": [dict(r) for r in classes],
-        "terms": [dict(r) for r in terms],
+        "faculties": [with_revision("faculties", r) for r in faculties],
+        "programs": [with_revision("programs", r) for r in programs],
+        "classes": [with_revision("student_classes", r) for r in classes],
+        "terms": [with_revision("academic_terms", r) for r in terms],
     }
 
 

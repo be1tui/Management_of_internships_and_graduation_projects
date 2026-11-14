@@ -8,7 +8,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 |---|---|---|
 | 0 — Kiểm kê | DONE (kiểm kê tĩnh) | 100 source, 50 trang, 89 API, 57 bảng; ma trận và SHA256 baseline; còn kiểm chứng từng use case trong phase triển khai |
 | 1 — DB/lõi/Docker | IN_PROGRESS | Docker QA PG17/MinIO/API/Nginx/Mailpit health và restart/persistence PASS; còn backup/restore và nghiệm thu deploy |
-| 2 — Auth/học vụ | IN_PROGRESS | Bulk SV, admin paging, eligibility và tạo/xem danh mục qua UI đã test; còn sửa/xóa danh mục, hồ sơ, role/phạm vi và các luồng còn thiếu |
+| 2 — Auth/học vụ | IN_PROGRESS | Bulk SV, admin paging, eligibility và CRUD danh mục có kiểm soát qua UI đã test; còn hồ sơ, role/phạm vi và các luồng còn thiếu |
 | 3 — File | TODO | Bytes/MinIO/scanner/download theo scope |
 | 4 — DN/thực tập | TODO | Partnership, quota, placement, hồ sơ/điểm TT |
 | 5 — Đồ án | TODO | Proposal/weekly/submission versions, phản biện |
@@ -33,7 +33,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 
 ## Bước tiếp theo
 
-Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility/tạo danh mục đã kiểm thử. Tiếp tục sửa/xóa danh mục có kiểm soát, UI hồ sơ và quản lý quyền/phạm vi còn thiếu của Phase2, rồi Phase3–8. Không tạo user demo trong app DB.
+Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility/CRUD danh mục đã kiểm thử. Tiếp tục UI hồ sơ và quản lý quyền/phạm vi còn thiếu của Phase2, rồi Phase3–8. Không tạo user demo trong app DB.
 
 ## Lát cắt Phase 1 đã code và kiểm thử
 
@@ -158,3 +158,14 @@ Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility/tạo 
 - Đã stop toàn bộ project datn-qa (services exit0) và cluster test PG18 :55432; giữ volumes/data, không tác động host :5432. Env QA vẫn ignored; không push/commit secret.
 - Bước kế tiếp Phase2: sửa/xóa danh mục có kiểm tra tham chiếu và lưu quyết định, UI hồ sơ SV/cán bộ, quản lý role/scope/thời hạn và invitation UI, kiểm concurrency + auth forms + browser XLSX. Sau đó Phase3 files/scanner, Phase4–8. Chưa nghiệm thu V1.
 - Khi kiểm Docker lại: đọc G31 và operations, lock working tree còn lỗi optional packages, dùng QA context đã kiểm chứng nếu cần giữ nguyên thay đổi người dùng; đừng gọi npm install trong Docker để lách lock. Baseline patch frontend áp dụng nối tiếp 2/2b/2c/2d/2e/2f, không chạy lại script kết nối cũ lên source đã sửa.
+
+## Phase 2G — sửa/xóa danh mục có quyết định và chống ghi đè
+
+- Tiếp tục từ `c7efd5f`. Bổ sung PATCH /academic/{faculties,programs,classes,terms}/{id} và DELETE /academic/catalog/{kind}/{id}. Request bắt buộc reason và expected_revision SHA256 snapshot catalog; kiểm lại actor/session/quyền, khóa bản ghi FOR UPDATE. Không sửa DDL.
+- Khoa/học kỳ cần TRAINING toàn trường; chương trình/lớp cần quyền khoa, không nhận quyền từ grant riêng offering. Không ADMIN bypass. Parent faculty/program không nằm trong DTO edit; học kỳ đã có đợt không cho sửa. Xóa chỉ khi FK gốc cho phép, không CASCADE/nới schema. Audit before/after và approval reason lưu cùng transaction, giữ lịch sử sau xóa.
+- UI dùng form hiện có + ApprovalModal cho sửa/xóa có lý do, hủy sửa, lỗi 409/422 thật, invalidate catalog/offering sau commit; khóa chọn parent khi sửa. Không đổi routes/layout/CSS.
+- **72 pytest PASS PG18** (31.71s), **72 PASS PG17 Docker** (34.36s), 8 TS PASS, lint/build/Ruff PASS. 7 test mới: CRUD 4 danh mục; stale sửa/xóa; reason; FK giữ hồ sơ; học kỳ đang dùng; RBAC/parent; 2 kết nối thật với 2 actor tranh revision, đúng 1 commit + 1 STALE_CATALOG và 1 audit. Edge E2E PG17 PASS sửa tên có reason/xóa khoa tạm/xóa khoa đang dùng bị409, cùng regression auth/academic/bulk/admin. Coverage 45/107 declared, 62 thiếu, không phải nghiệm thu.
+- Lần thử concurrency đầu sai fixture ACTIVE thiếu password; sau khi sửa, cleanup history bị trigger append-only chặn. Đã giữ trigger/lịch sử, disable actor/revoke session và đổi tên riêng DB test PG18 cũ thành datn_catalog_concurrency; tạo datn_tests mới rỗng, không DROP/TRUNCATE/import chồng. Test nay dùng datn_catalog_concurrency riêng trên PG17/PG18, giữ audit evidence và luôn disable actor/revoke session/remove role sau test. Không gọi DB concurrency là rỗng; DB test chính dùng rollback fixture.
+- Bước tiếp theo thay cho mục bàn giao cũ: UI hồ sơ SV/cán bộ, role/scope/thời hạn, invitation UI, concurrency auth/import, browser XLSX và Phase3–8. Chưa nghiệm thu V1. Lock người dùng giữ nguyên, QA dùng context riêng theo G31.
+- Đóng gói API/web với QA context lock chuẩn đã build PASS. Lệnh up stack + check_qa_stack lần cuối **CHƯA CHẠY**: automatic approval review không hoàn tất do tài khoản hết hạn mức; lệnh bị từ chối trước thực thi, không phải đánh giá unsafe. Không ghi kết quả runtime cũ thành PASS cho mã mới. PG17 db/minio/mailpit và PG18 test cluster đã được khởi động trong phiên, chưa xác nhận stop cuối phiên; không lặp mục stop của phiên trước như trạng thái hiện tại.
+- Phần 2G đã code/test đạt ở phạm vi nêu trên, còn chốt Git local và probe runtime cuối khi quyền thực thi khả dụng. Không làm lại mã; xem git status và message tests/.runtime/catalog-changes-commit.txt. Không stage frontend/package-lock.json (thay đổi trước phiên, SHA Git 617d783363c23b199434846f23da7cb498d0978f) hoặc nguồn gốc untracked.

@@ -66,3 +66,8 @@ Các ma trận sinh tĩnh là bằng chứng kiểm kê, không phải bằng ch
 
 - G30: tạo/xem khoa/chương trình/lớp/học kỳ từ trang Đợt học phần bằng API đã có, tối thiểu UI để khởi tạo hệ thống rỗng. Không thêm route/sidebar. Sửa/xóa danh mục có dữ liệu liên quan, hồ sơ và quản lý quyền vẫn chưa triển khai đầy đủ.
 - G31: lockfile working tree đã sửa từ trước phiên, thiếu platform packages khiến Docker npm ci FAIL. Giữ nguyên file người dùng. QA có script tạo build context riêng bằng lock HEAD; chỉ cho phép nếu root dependency và version/source/integrity package còn lại đều giống HEAD. Không đổi build production sang npm install, không nâng dependency ngầm. Cần sửa đồng bộ lock hiện tại trước deploy working tree; không gọi bản build lỗi là PASS.
+
+## Cập nhật catalog Phase2G
+
+- G32: edit giữ parent khoa/chương trình cố định, chỉ sửa mã/tên/khóa hoặc học kỳ chưa có đợt. Chuyển khoa/chương trình hoặc sửa mốc học kỳ đang có đợt cần luồng quyết định riêng, không âm thầm chuyển qua CRUD. Delete bảo vệ bằng FK gốc, không CASCADE. Reason + audit before/after + approval và revision snapshot bắt buộc, FOR UPDATE chặn ghi đè đồng thời.
+- G33: concurrency test cần commit để kết nối khác nhìn thấy dữ liệu, trong khi approval/audit append-only không thể cleanup bằng DELETE. Dùng DB datn_catalog_concurrency riêng, actor vô hiệu hóa/session revoked/roles removed sau ca; giữ lịch sử như bằng chứng. Datn_tests/datn_adopt vẫn cô lập và rollback bình thường. Không áp dụng cleanup destructive hoặc nới trigger.

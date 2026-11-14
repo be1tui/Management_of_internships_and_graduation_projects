@@ -9,6 +9,7 @@ from app.core.pagination import Page
 from app.core.permissions import Principal, require_role
 from app.db.session import get_db
 from app.modules.academic import repository, schemas, service
+from app.modules.academic.catalog_changes import change_catalog
 from app.modules.academic.import_files import parse_eligibility_file, parse_enrollment_file
 
 router = APIRouter(prefix="/api/v1/academic", tags=["academic"])
@@ -63,6 +64,57 @@ def student(
     db: Session = Depends(get_db),
 ):
     return {"data": service.create_student(db, principal, payload)}
+
+
+@router.patch("/faculties/{item_id}")
+def edit_faculty(
+    item_id: UUID,
+    payload: schemas.FacultyEdit,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": change_catalog(db, principal, "faculties", item_id, payload)}
+
+
+@router.patch("/programs/{item_id}")
+def edit_program(
+    item_id: UUID,
+    payload: schemas.ProgramEdit,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": change_catalog(db, principal, "programs", item_id, payload)}
+
+
+@router.patch("/classes/{item_id}")
+def edit_class(
+    item_id: UUID,
+    payload: schemas.ClassEdit,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": change_catalog(db, principal, "classes", item_id, payload)}
+
+
+@router.patch("/terms/{item_id}")
+def edit_term(
+    item_id: UUID,
+    payload: schemas.TermEdit,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": change_catalog(db, principal, "terms", item_id, payload)}
+
+
+@router.delete("/catalog/{kind}/{item_id}")
+def delete_catalog(
+    kind: Literal["faculties", "programs", "classes", "terms"],
+    item_id: UUID,
+    payload: schemas.CatalogDecision,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": change_catalog(db, principal, kind, item_id, payload, delete=True)}
 
 
 @router.post("/staff", status_code=201)

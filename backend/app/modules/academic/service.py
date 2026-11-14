@@ -20,6 +20,8 @@ def training_actor(db, principal):
 
 
 def catalog_create(db, principal, table, payload):
+    from app.modules.academic.catalog_changes import with_revision
+
     training_actor(db, principal)
     values = payload.model_dump()
     if table in {"faculties", "academic_terms"}:
@@ -45,7 +47,7 @@ def catalog_create(db, principal, table, payload):
     )
     audit(db, principal.user_id, "ACADEMIC_CREATED", row["id"], entity=table)
     db.commit()
-    return dict(row)
+    return with_revision(table, row)
 
 
 def create_offering(db, principal, payload):
