@@ -9,7 +9,7 @@ from app.core.pagination import Page
 from app.core.permissions import Principal, require_role
 from app.db.session import get_db
 from app.modules.academic import repository, schemas, service
-from app.modules.academic.import_files import parse_enrollment_file
+from app.modules.academic.import_files import parse_eligibility_file, parse_enrollment_file
 
 router = APIRouter(prefix="/api/v1/academic", tags=["academic"])
 training = require_role("TRAINING")
@@ -157,15 +157,34 @@ def import_file(
 
 @router.get("/eligibility")
 def eligibility(
-    offering_id: UUID, principal: Principal = Depends(training), db: Session = Depends(get_db)
+    offering_id: UUID,
+    page: Annotated[Page, Query()],
+    search: str | None = Query(None, max_length=200),
+    status: schemas.EligibilityStatus | None = None,
+    sort: schemas.EligibilitySort = "student_code",
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
 ):
-    repository.get_offering(db, principal, offering_id)
-    rows = db.execute(
-        text("""SELECT e.*,sp.full_name student_name,sp.student_code FROM student_eligibility_checks e
-        JOIN student_profiles sp ON sp.user_id=e.student_id WHERE e.offering_id=:id ORDER BY sp.student_code"""),
-        {"id": offering_id},
-    ).mappings()
-    return {"data": [dict(r) for r in rows]}
+    rows, total = repository.eligibility(db, principal, offering_id, page, search, status, sort)
+    return {"data": rows, "meta": page.meta(total)}
+
+
+@router.post("/eligibility/import-file")
+def import_eligibility_file(
+    offering_id: Annotated[UUID, Form()],
+    file: Annotated[UploadFile, File()],
+    mode: Annotated[Literal["PREVIEW", "COMMIT"], Form()] = "PREVIEW",
+    preview_token: Annotated[str | None, Form()] = None,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    payload = schemas.ImportEligibility(
+        offering_id=offering_id,
+        mode=mode,
+        preview_token=preview_token,
+        rows=parse_eligibility_file(file.filename or "", file.file.read(2 * 1024 * 1024 + 1)),
+    )
+    return {"data": service.import_rows(db, principal, payload, "ELIGIBILITY")}
 
 
 @router.patch("/eligibility/{eligibility_id}/review")

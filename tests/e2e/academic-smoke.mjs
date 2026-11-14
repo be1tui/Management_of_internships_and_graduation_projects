@@ -43,15 +43,40 @@ try {
   assert.equal((await policyCreated).status(), 201);
   await page.goto('http://127.0.0.1:3001/training/offerings');
   await transition('ACTIVE');
-  await page.evaluate(async oid => {
-    const { apiClient } = await import('/src/lib/api-client.ts');
-    const payload = { offering_id: oid, rows: [{ student_code: 'E2E_SV', status: 'APPROVED', reason: 'Quyết định chính thức trong kiểm thử E2E' }] };
-    const preview = (await apiClient.post('/academic/eligibility/import', payload)).data.data;
-    if (preview.error_count !== 0) throw new Error('Eligibility preview failed');
-    await apiClient.post('/academic/eligibility/import', { ...payload, mode: 'COMMIT', preview_token: preview.preview_token });
-    if ((await apiClient.get('/academic/enrollments')).data.data.length !== 0) throw new Error('Preview must not create enrollment');
-  }, offering.id);
   await page.goto('http://127.0.0.1:3001/training/import');
+  await page.getByRole('combobox', { name: 'Loại danh sách', exact: true }).selectOption('ELIGIBILITY');
+  await page.getByRole('combobox', { name: 'Đợt xét điều kiện', exact: true }).selectOption(offering.id);
+  const eligibilityEndpoint = '/academic/eligibility/import-file';
+  const csv = 'student_code,status,reason\nE2E_SV,PENDING,Đối chiếu quyết định học vụ trong E2E';
+  const text = page.getByRole('textbox', { name: 'Nội dung CSV điều kiện', exact: true });
+  await text.fill(csv + '\nUNKNOWN,PENDING,Hồ sơ chưa tồn tại chính thức');
+  const previewEligibility = async () => {
+    const response = page.waitForResponse(r => r.url().endsWith(eligibilityEndpoint) && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Kiểm tra điều kiện từ máy chủ', exact: true }).click();
+    const result = await response;
+    assert.equal(result.status(), 200);
+    return (await result.json()).data;
+  };
+  assert.equal((await previewEligibility()).error_count, 1);
+  assert.equal(await page.getByRole('button', { name: 'Lưu quyết định điều kiện', exact: true }).isDisabled(), true);
+  // Upload actual bytes; file/textarea changes discard an earlier preview.
+  await page.getByLabel('File quyết định điều kiện', { exact: true }).setInputFiles({ name: 'official.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  assert.equal((await previewEligibility()).error_count, 0);
+  const eligibilityCommitted = page.waitForResponse(r => r.url().endsWith(eligibilityEndpoint) && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Lưu quyết định điều kiện', exact: true }).click();
+  assert.equal((await eligibilityCommitted).status(), 200);
+  const checkRow = page.getByRole('row').filter({ hasText: 'E2E_SV' });
+  await checkRow.getByText('PENDING', { exact: true }).waitFor();
+  await checkRow.getByRole('button', { name: 'Ngoại lệ', exact: true }).click();
+  const decision = page.getByRole('dialog');
+  await decision.locator('textarea').fill('Quyết định ngoại lệ đã xác minh trong kiểm thử E2E');
+  const reviewed = page.waitForResponse(r => r.url().includes('/academic/eligibility/') && r.url().endsWith('/review') && r.request().method() === 'PATCH');
+  await decision.getByRole('button', { name: 'Xác nhận', exact: true }).click();
+  assert.equal((await reviewed).status(), 200);
+  await checkRow.getByText('OVERRIDDEN', { exact: true }).waitFor();
+  await page.getByRole('combobox', { name: 'Lọc trạng thái điều kiện', exact: true }).selectOption('APPROVED');
+  await page.getByText('Chưa có quyết định điều kiện', { exact: true }).waitFor();
+  await page.getByRole('combobox', { name: 'Loại danh sách', exact: true }).selectOption('ENROLLMENTS');
   await page.getByRole('combobox', { name: 'Đợt học phần ghi danh', exact: true }).selectOption(offering.id);
   await page.locator('textarea').fill('E2E_SV,"Tên, Sinh viên E2E",E2E_CLASS');
   const previewed = page.waitForResponse(r => r.url().endsWith('/academic/enrollments/import-file') && r.request().method() === 'POST');
@@ -66,7 +91,7 @@ try {
   assert.equal((await result.json()).data.imported_count, 1);
   await page.getByText('Đã import danh sách sinh viên vào đợt học phần thành công', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
-  writeFileSync('../.runtime/academic-e2e-result.json', JSON.stringify({ status: 'PASS', checks: ['training-login', 'offering-draft', 'open-transition', 'policy-version', 'active-transition', 'eligibility-preview-commit', 'csv-quoted-name-server-preview', 'enrollment-commit'] }, null, 2));
+  writeFileSync('../.runtime/academic-e2e-result.json', JSON.stringify({ status: 'PASS', checks: ['training-login', 'offering-draft', 'open-transition', 'policy-version', 'active-transition', 'eligibility-ui-invalid-preview', 'eligibility-csv-upload-commit', 'eligibility-override-reason', 'eligibility-server-filter', 'csv-quoted-name-server-preview', 'enrollment-commit'] }, null, 2));
 } finally {
   await context.close();
   await browser.close();

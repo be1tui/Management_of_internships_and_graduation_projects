@@ -56,3 +56,8 @@ Các ma trận sinh tĩnh là bằng chứng kiểm kê, không phải bằng ch
 - G16 đã xử lý cho AdminUsers/AdminAudit: server count/filter/sort/page và UI nhận meta; DataTable reusable có server mode. Những bảng nghiệp vụ chưa có API tiếp tục TODO.
 - G26: CSV từ DataTable server chỉ xuất những record của trang hiện tại; UI và filename nêu rõ phạm vi này. Export đầy đủ theo quyền/filter là việc Phase7, không gắn nhãn “toàn bộ” cho tập con.
 - G27: search literal ký tự %/_ thay wildcard; sort chọn từ allowlist cố định và UUID tie-breaker, không tiếp nhận tên cột SQL raw. Query role chỉ theo assignment còn thời hạn; 401/403 vẫn kiểm từ DB như cũ.
+
+## Cập nhật eligibility Phase2E
+
+- G28: điều kiện tham gia lấy từ quyết định học vụ chính thức, không suy từ GPA/credits. UI mới trong trang import, không thêm route/sidebar. CSV/XLSX header student_code,status,reason; chỉ import PENDING/APPROVED/REJECTED; OVERRIDDEN qua review có reason và approval_events. Nhập điều kiện không tạo user/enrollment.
+- G29: GET eligibility nay phân trang server mặc định 25, meta COUNT/search/status/sort; adapter mới nhận envelope. Review cần đợt OPEN/ACTIVE và expected_status; sửa lỗi preview lộ hồ sơ khác khoa, ghi audit review và lịch sử từng quyết định import. Không đổi DDL/trigger.

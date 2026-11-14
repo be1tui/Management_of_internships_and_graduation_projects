@@ -33,7 +33,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 
 ## Bước tiếp theo
 
-Không làm lại auth/baseline/ghi danh/bulk SV/admin paging đã kiểm thử. Tiếp tục UI danh mục/hồ sơ/eligibility và quản lý quyền/phạm vi còn thiếu của Phase2, rồi Phase3–8. Không tạo user demo trong app DB.
+Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility đã kiểm thử. Tiếp tục UI danh mục/hồ sơ và quản lý quyền/phạm vi còn thiếu của Phase2, rồi Phase3–8. Không tạo user demo trong app DB.
 
 ## Lát cắt Phase 1 đã code và kiểm thử
 
@@ -131,3 +131,13 @@ Không làm lại auth/baseline/ghi danh/bulk SV/admin paging đã kiểm thử.
 - QA đã rebuild bản mới và chạy lại `check_qa_stack.py`: PASS readiness, proxy, private storage, restart/persistence, SMTP; đã dọn marker và xác nhận 56 bảng ngoài roles rỗng, roles đúng 8 dòng. PG18 cũng đã kiểm tra schema/count sau regression, không còn fixture.
 - Project `datn-qa` đã stop an toàn, giữ nguyên volumes và env QA ignored; cluster test PG18 :55432 đã dừng. Không thay đổi PostgreSQL host :5432. Khi tiếp tục, khởi động đúng stack/cluster test theo operations, không tạo lại secret hoặc xóa volume.
 - Không push, không commit `.env` hay nguyên file nguồn gốc untracked. Frontend đã sửa trực tiếp; patch Phase2/2B/2C/2D và baseline lưu các thay đổi để đối chiếu/khôi phục theo thứ tự, không chạy lại script kết nối cũ trên source đã sửa.
+
+## Phase 2E — điều kiện tham gia và xét duyệt trên UI
+
+- Đã kiểm tra commit gần nhất `9951b3d`, không làm lại các lát cắt cũ. `frontend/package-lock.json` có thay đổi từ trước phiên: giữ nguyên, không stage/commit.
+- POST /api/v1/academic/eligibility/import-file nhận CSV UTF-8/XLSX bytes có header student_code,status,reason; tối đa 500 dòng/2 MB, không công thức/macro/external links; nhập PENDING/APPROVED/REJECTED, OVERRIDDEN chỉ qua review riêng có lý do. Dùng cùng preview token/payload/state/actor, commit atomic của API JSON; không tạo user hay enrollment.
+- GET /academic/eligibility thêm page/page_size/search/status/sort + meta COUNT, JOIN người duyệt; scope offering từ DB. Phần list trước đây trả mọi dòng nay phân trang mặc định 25, frontend mới lấy trang server; không có consumer cũ phụ thuộc tải toàn bộ.
+- Sửa lỗi preview lộ tên/lớp/ID/quyết định sinh viên khác khoa; import ghi approval_events từng quyết định; preview chặn việc rút điều kiện của enrollment ACTIVE; review kiểm đợt OPEN/ACTIVE và ghi audit, expected_status chặn ghi đè quyết định cũ.
+- Trang import thêm lựa chọn điều kiện, panel dùng UI kit/DataTable/ApprovalModal hiện có, file bytes/preview lỗi/lưu/xét duyệt/filter/paging thật; đổi dữ liệu hoặc offering hủy preview cũ. Giữ routes/layout/CSS. Source gốc lưu bằng phase2e patch + SHA, component mới thuộc phiên.
+- **65 pytest PASS PG18** (24.79s), **65 PASS PG17 Docker** (26.54s), 8 TS PASS, lint/build/Ruff PASS. Lần regression trung gian có 5 lỗi setup fixture sau auto-fix Ruff xóa import; đã sửa cách đăng ký fixture, không bỏ test. E2E Edge PG17 PASS toàn bộ auth/bulk/admin và luồng học vụ: tạo đợt/policy → preview eligibility lỗi → upload CSV thật → PENDING → OVERRIDDEN qua modal có reason → ghi danh ACTIVE. Fixture rollback.
+- Giới hạn: chưa E2E upload XLSX qua browser (API XLSX đã PASS), chưa test concurrency nhiều connection, chưa UI CRUD danh mục/hồ sơ hoặc quản lý role/scope đầy đủ. Phase2 và toàn V1 vẫn chưa nghiệm thu.

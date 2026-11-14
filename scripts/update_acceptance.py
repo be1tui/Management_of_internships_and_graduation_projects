@@ -9,7 +9,7 @@ source = (ROOT / "docs/nguon/Bao_cao_Thuc_tap_Do_an_Tot_nghiep_v1_2.md").read_te
 )
 ids = list(dict.fromkeys(re.findall(r"\b(?:UC|TC)-\d+\b", source)))
 evidence = {
-    "TC-69": "test_eligibility_override_reason_and_student_ownership",
+    "TC-69": "test_eligibility_override_reason_and_student_ownership + test_eligibility_workflow.py + academic-smoke.mjs: CSV/XLSX API, UI PENDING→OVERRIDDEN→enrollment PASS",
     "TC-86": "test_second_offering_reuses_official_user_and_keeps_attempt_history",
     "TC-32": "test_nonexistent_and_invited_have_same_login_error + test_wrong_password_persists_lockout",
     "TC-36": "test_forgot_reset_smtp_real_one_time_and_revoke",

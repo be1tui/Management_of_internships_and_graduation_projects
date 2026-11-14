@@ -8,6 +8,24 @@ export interface AcademicCatalog {
   terms: AcademicTerm[];
 }
 
+export type EligibilityStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'OVERRIDDEN';
+export interface EligibilityCheck {
+  id: string;
+  student_code: string;
+  student_name: string;
+  status: EligibilityStatus;
+  source: string;
+  reason: string | null;
+  reviewer_name: string | null;
+  updated_at: string;
+}
+export interface EligibilityPreview {
+  rows?: Array<{ line: number; student_code: string; full_name: string | null; errors: string[] }>;
+  error_count: number;
+  imported_count: number;
+  preview_token?: string | null;
+}
+
 export interface AccountImportRow {
   line: number;
   student_code: string;
@@ -31,6 +49,20 @@ export interface AccountImportResult {
 }
 
 export const academicApi = {
+  async eligibility(offeringId: string, params: { page: number; page_size: number; search?: string; sort?: string; status?: EligibilityStatus }) {
+    return (await apiClient.get<ApiResponse<EligibilityCheck[]>>('/academic/eligibility', { params: { offering_id: offeringId, ...params } })).data;
+  },
+  async importEligibility(input: { offeringId: string; source: string | File; mode: 'PREVIEW' | 'COMMIT'; previewToken?: string }) {
+    const form = new FormData();
+    form.append('offering_id', input.offeringId);
+    form.append('mode', input.mode);
+    form.append('file', input.source instanceof File ? input.source : new File([input.source], 'eligibility.csv', { type: 'text/csv' }));
+    if (input.previewToken) form.append('preview_token', input.previewToken);
+    return (await apiClient.post<ApiResponse<EligibilityPreview>>('/academic/eligibility/import-file', form, { headers: { 'Content-Type': 'multipart/form-data' } })).data.data;
+  },
+  async reviewEligibility(id: string, input: { expected_status: EligibilityStatus; status: Exclude<EligibilityStatus, 'PENDING'>; reason: string }) {
+    return (await apiClient.patch<ApiResponse<EligibilityCheck>>(`/academic/eligibility/${id}/review`, input)).data.data;
+  },
   async catalog() {
     const res = await apiClient.get<ApiResponse<AcademicCatalog>>('/academic/catalog');
     return res.data.data;

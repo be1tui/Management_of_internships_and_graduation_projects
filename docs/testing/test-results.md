@@ -74,3 +74,10 @@ Chưa chạy migration/API/E2E ở thời điểm commit kiểm kê. Xem các c�
 - Lint/build Windows PASS, Ruff PASS. index.css/AppShell/router SHA **UNCHANGED**; asset CSS sinh tự động đổi hash nhẹ do class extraction, không redesign CSS source.
 - Warning bundle >500kB và Starlette/httpx còn tồn tại. Export toàn bộ dữ liệu và các bảng nghiệp vụ khác chưa nghiệm thu.
 - Docker QA bản mới rebuild + `check_qa_stack.py` chạy lại PASS, marker DB/object đã dọn. Kiểm tra cuối PG18 schema/count PASS: 56 bảng ngoài roles rỗng, roles 8. Đã stop project QA (giữ volumes) và riêng cluster test :55432; không tác động PostgreSQL host :5432.
+
+## Phase 2E — eligibility qua API và giao diện
+
+- 5 testcase mới PASS: CSV/XLSX preview/commit thật không ghi trước commit, audit/approval/reviewer, OVERRIDDEN có reason và ghi danh sau duyệt, stale review 409, import rút quyết định ACTIVE bị chặn từ preview, lỗi header/status/reason/formula/size và atomic file có mã chưa tồn tại, 28 quyết định/phân trang/filter/sort/literal search/RBAC404/403, không lộ hồ sơ khác khoa, đợt CLOSED không cho review.
+- Full regression PG18 **65 PASS** (24.79s), PG17 Docker **65 PASS** (26.54s). Regression trung gian có 5 lỗi setup fixture do Ruff xóa import được dùng bằng cơ chế pytest; đã sửa đăng ký fixture và chạy lại đủ suite. Không bỏ testcase.
+- `run_qa_tests.py --browser` PASS: Edge/Vite/FastAPI → PG17. Auth/bulk SV/admin regression và academic flow từ tạo offering/policy đến upload CSV eligibility, lỗi mã UNKNOWN, PENDING → OVERRIDDEN qua modal, filter rỗng và enrollment ACTIVE qua UI. Python kiểm DB; toàn fixture rollback.
+- 8 TS PASS, lint/build/Ruff PASS. CSS asset vẫn index-DcZYCec2.css; chunk >500kB và Starlette/httpx deprecation còn tồn tại. XLSX API PASS, browser XLSX/concurrency nhiều connection chưa test.

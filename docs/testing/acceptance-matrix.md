@@ -114,7 +114,7 @@ BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa 
 | TC-66 | DN liên kết EXPIRED giữa kỳ Không đăng tuyển/xem CV mới; placement cũ không bị xóa | TODO | Chưa triển khai/kiểm thử backend |
 | TC-67 | DN đã hết liên kết nộp phiếu cho placement cũ Chỉ kênh trường xác minh đặc biệt, không mở role tuyển | TODO | Chưa triển khai/kiểm thử backend |
 | TC-68 | SV chưa APPROVED eligibility nộp đơn 403/409, giải thích lý do cho chính SV | TODO | Chưa triển khai/kiểm thử backend |
-| TC-69 | Đào tạo OVERRIDE eligibility Có reason, reviewer, timestamp và audit | BACKEND_PASS | test_eligibility_override_reason_and_student_ownership |
+| TC-69 | Đào tạo OVERRIDE eligibility Có reason, reviewer, timestamp và audit | BACKEND_PASS | test_eligibility_override_reason_and_student_ownership + test_eligibility_workflow.py + academic-smoke.mjs: CSV/XLSX API, UI PENDING→OVERRIDDEN→enrollment PASS |
 | TC-70 | Upload file chưa SCANNED/READY vào CV 409 FILE_NOT_READY | TODO | Chưa triển khai/kiểm thử backend |
 | TC-71 | API file trả object_key từ client đoán 403/404, không truy cập trực tiếp storage | TODO | Chưa triển khai/kiểm thử backend |
 | TC-72 | Tạo lịch trùng phòng hoàn toàn/đè một phần 409 DEFENSE_TIME_CONFLICT | TODO | Chưa triển khai/kiểm thử backend |

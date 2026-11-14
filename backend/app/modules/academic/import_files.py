@@ -9,7 +9,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import ValidationError
 
 from app.core.exceptions import DomainError
-from app.modules.academic.schemas import EnrollmentRow, StudentAccountRow
+from app.modules.academic.schemas import EligibilityRow, EnrollmentRow, StudentAccountRow
 
 
 def read_import_rows(filename: str, content: bytes, columns=3, max_rows=500):
@@ -93,6 +93,23 @@ def parse_enrollment_file(filename: str, content: bytes):
         ]
     except ValidationError as exc:
         raise DomainError(422, "IMPORT_FORMAT", "Cột mã SV/họ tên/lớp không hợp lệ") from exc
+
+
+def parse_eligibility_file(filename: str, content: bytes):
+    rows = read_import_rows(filename, content, columns=3, max_rows=501)
+    header = ["student_code", "status", "reason"]
+    if rows[0] != header or len(rows) < 2:
+        raise DomainError(
+            422, "IMPORT_HEADER", "Cần header student_code,status,reason và 1–500 dòng"
+        )
+    try:
+        return [EligibilityRow(**dict(zip(header, row, strict=True))) for row in rows[1:]]
+    except ValidationError as exc:
+        raise DomainError(
+            422,
+            "IMPORT_FORMAT",
+            "Mã SV, trạng thái PENDING/APPROVED/REJECTED hoặc lý do tối thiểu 5 ký tự không hợp lệ",
+        ) from exc
 
 
 def parse_student_accounts_file(filename: str, content: bytes):

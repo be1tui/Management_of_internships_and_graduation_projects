@@ -22,6 +22,44 @@ def get_offering(db, principal, oid, lock=False):
     return dict(row)
 
 
+def eligibility(db, principal, oid, page, search=None, status=None, sort="student_code"):
+    from app.modules.admin.service import search_pattern, sort_expression
+
+    get_offering(db, principal, oid)
+    joins = """FROM student_eligibility_checks e JOIN student_profiles sp ON sp.user_id=e.student_id
+        LEFT JOIN users reviewer ON reviewer.id=e.reviewed_by
+        LEFT JOIN staff_profiles staff ON staff.user_id=reviewer.id"""
+    condition = """e.offering_id=:oid
+        AND (CAST(:search AS text) IS NULL OR sp.student_code ILIKE :pattern OR sp.full_name ILIKE :pattern)
+        AND (CAST(:status AS varchar) IS NULL OR e.status=:status)"""
+    params = {
+        "oid": oid,
+        "search": (search or "").strip() or None,
+        "pattern": search_pattern(search),
+        "status": status,
+        "offset": page.offset,
+        "limit": page.page_size,
+    }
+    ordering = sort_expression(
+        sort,
+        {
+            "student_code": "sp.student_code",
+            "student_name": "sp.full_name",
+            "status": "e.status",
+            "updated_at": "e.updated_at",
+        },
+        "e.id",
+    )
+    total = db.scalar(text(f"SELECT count(*) {joins} WHERE {condition}"), params)
+    rows = db.execute(
+        text(f"""SELECT e.*,sp.student_code,sp.full_name student_name,
+        COALESCE(staff.full_name,reviewer.username::text) reviewer_name {joins}
+        WHERE {condition} ORDER BY {ordering} OFFSET :offset LIMIT :limit"""),
+        params,
+    ).mappings()
+    return [dict(row) for row in rows], total
+
+
 def catalog(db, principal):
     faculty_scope = """EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
         WHERE ur.user_id=:actor AND r.code='TRAINING'

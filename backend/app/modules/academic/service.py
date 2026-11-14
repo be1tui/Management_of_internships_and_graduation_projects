@@ -242,6 +242,7 @@ def validate_import(db, principal, payload, purpose, lock=False):
             errors.append("Chưa có hồ sơ chính thức; không tự tạo sinh viên từ tên/lớp trong file")
         elif row["faculty_id"] != offering["faculty_id"]:
             errors.append("Sinh viên không thuộc khoa của đợt")
+            row = None  # Never return another faculty's profile or decisions in preview errors.
         elif row["status"] != "ACTIVE":
             errors.append("Hồ sơ sinh viên không ACTIVE")
         elif purpose == "ENROLLMENTS":
@@ -299,6 +300,8 @@ def validate_import(db, principal, payload, purpose, lock=False):
                 "prior_decision": prior_decision,
             }
         )
+        if purpose == "ELIGIBILITY" and active and data.status != "APPROVED":
+            errors.append("Không đổi eligibility của enrollment ACTIVE qua import")
     return results
 
 
@@ -352,6 +355,18 @@ def import_rows(db, principal, payload, purpose):
                     "actor": principal.user_id,
                 },
             )
+            db.execute(
+                text("""INSERT INTO approval_events(entity_type,entity_id,action,actor_id,reason)
+                SELECT 'student_eligibility_checks',id,:status,:actor,:reason
+                FROM student_eligibility_checks WHERE offering_id=:oid AND student_id=:sid"""),
+                {
+                    "oid": payload.offering_id,
+                    "sid": sid,
+                    "status": data.status,
+                    "actor": principal.user_id,
+                    "reason": data.reason,
+                },
+            )
         elif result["action"] == "SKIP_ACTIVE":
             continue
         else:
@@ -396,7 +411,9 @@ def review_eligibility(db, principal, eligibility_id, payload):
     )
     if not oid:
         raise DomainError(404, "NOT_FOUND", "Không tìm thấy kiểm tra điều kiện")
-    repo.get_offering(db, principal, oid, lock=True)
+    offering = repo.get_offering(db, principal, oid, lock=True)
+    if offering["status"] not in {"OPEN", "ACTIVE"}:
+        raise DomainError(409, "OFFERING_NOT_OPEN", "Chỉ xét duyệt điều kiện trong đợt đang mở")
     row = (
         db.execute(
             text("SELECT * FROM student_eligibility_checks WHERE id=:id FOR UPDATE"),
@@ -440,6 +457,13 @@ def review_eligibility(db, principal, eligibility_id, payload):
             "actor": principal.user_id,
             "reason": payload.reason,
         },
+    )
+    audit(
+        db,
+        principal.user_id,
+        "ELIGIBILITY_REVIEWED",
+        eligibility_id,
+        entity="student_eligibility_checks",
     )
     db.commit()
     return dict(updated)

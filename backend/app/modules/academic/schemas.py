@@ -132,6 +132,19 @@ class EligibilityReview(Input):
     reason: str = Field(min_length=5, max_length=2000)
 
 
+EligibilityStatus = Literal["PENDING", "APPROVED", "REJECTED", "OVERRIDDEN"]
+EligibilitySort = Literal[
+    "student_code",
+    "-student_code",
+    "student_name",
+    "-student_name",
+    "status",
+    "-status",
+    "updated_at",
+    "-updated_at",
+]
+
+
 class StudentCreate(Input):
     username: str = Field(min_length=3, max_length=100, pattern=r"^[A-Za-z0-9_.-]+$")
     email: EmailStr

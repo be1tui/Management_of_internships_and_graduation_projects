@@ -1821,6 +1821,88 @@
               "format": "uuid",
               "title": "Offering Id"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "PENDING",
+                    "APPROVED",
+                    "REJECTED",
+                    "OVERRIDDEN"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "student_code",
+                "-student_code",
+                "student_name",
+                "-student_name",
+                "status",
+                "-status",
+                "updated_at",
+                "-updated_at"
+              ],
+              "type": "string",
+              "default": "student_code",
+              "title": "Sort"
+            }
           }
         ],
         "responses": {
@@ -1843,6 +1925,50 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/academic/eligibility/import-file": {
+      "post": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Import Eligibility File",
+        "operationId": "import_eligibility_file_api_v1_academic_eligibility_import_file_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_eligibility_file_api_v1_academic_eligibility_import_file_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/academic/eligibility/{eligibility_id}/review": {
@@ -2082,6 +2208,46 @@
           "new_password"
         ],
         "title": "AcceptInvitation"
+      },
+      "Body_import_eligibility_file_api_v1_academic_eligibility_import_file_post": {
+        "properties": {
+          "offering_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Offering Id"
+          },
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "PREVIEW",
+              "COMMIT"
+            ],
+            "title": "Mode",
+            "default": "PREVIEW"
+          },
+          "preview_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "offering_id",
+          "file"
+        ],
+        "title": "Body_import_eligibility_file_api_v1_academic_eligibility_import_file_post"
       },
       "Body_import_file_api_v1_academic_enrollments_import_file_post": {
         "properties": {
