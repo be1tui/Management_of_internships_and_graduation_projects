@@ -19,7 +19,7 @@ MinIO hiện dùng credential riêng của deployment nhưng cùng root key gi�
 - DB rỗng: `python -m alembic upgrade head` trong backend, dùng DATABASE_URL và các biến backend bắt buộc.
 - DB đã import DA.sql: cùng lệnh trên, migration so sánh catalog với manifest trước khi ghi revision; giữ dữ liệu và không chạy lại DDL. Mismatch bất kỳ cột/constraint/index/trigger/function sẽ dừng.
 - DB đã ở head: lệnh upgrade vẫn kiểm schema drift. `python scripts/check_schema.py` kiểm read-only bổ sung.
-- Không có downgrade phá dữ liệu. Manifest tạo từ PostgreSQL 18 riêng trên host; khả năng tương thích catalog với PostgreSQL 17 Docker vẫn cần test thực tế.
+- Không có downgrade phá dữ liệu. Manifest canonical đã kiểm PG17 Docker và PG18 host: NOT NULL qua attnotnull; CHECK/FK/UNIQUE/exclusion/trigger/functions giữ nguyên.
 - `backend/alembic/baseline/DA.sql` là bản sao byte-identical của nguồn chuẩn. Không sửa bản nguồn hoặc bỏ constraint để qua test.
 
 ## Backend trên host Windows
@@ -76,3 +76,12 @@ Frontend: `npm.cmd ci`, `npm.cmd run lint`, `npm.cmd run build`, `npm.cmd test`.
 ## Backup/restore
 
 Chưa có job backup và chưa nghiệm thu restore. Không hiển thị trạng thái backup thành công. Khi vận hành: bảo trì ngừng ghi, pg_dump custom-format bằng công cụ PostgreSQL đúng phiên bản và sao chép MinIO objects/metadata nhất quán; mã hóa, giới hạn truy cập, kiểm checksum. Phục hồi vào DB/bucket mới, kiểm `check_schema.py`, đếm bản ghi, file checksum và workflow trước khi đổi traffic. Không restore đè DB đang có dữ liệu. Tự động hóa và diễn tập restore còn TODO.
+
+## QA Docker riêng
+
+- `python scripts/prepare_qa_env.py` sinh secret riêng vào tests/.runtime/qa.env (ignored), không in secret.
+- `docker compose -p datn-qa --env-file tests/.runtime/qa.env -f compose.yaml -f compose.qa.yaml --profile dev up --build -d`.
+- Tạo DB adoption test lần đầu: `docker exec datn-qa-db-1 createdb -U datn_test datn_adopt` (chỉ khi chưa có DB này).
+- `backend/.venv/Scripts/python.exe -X utf8 scripts/run_qa_tests.py` chạy suite PG17, không in DSN/password.
+- `backend/.venv/Scripts/python.exe -X utf8 scripts/check_qa_stack.py` chỉ khi QA không có dữ liệu nghiệp vụ: HTTP, marker DB/S3, restart, private bucket, Mailpit. Dọn đúng marker sau test; không down -v.
+- Dừng stack bằng cùng compose command + `stop`, giữ volumes. MinIO build source pinned cần Go module download lần đầu; xem Dockerfile infra/minio và gap G22.

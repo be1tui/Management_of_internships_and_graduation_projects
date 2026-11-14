@@ -31,11 +31,14 @@ QUERIES = {
         LEFT JOIN pg_collation co ON co.oid=a.attcollation
         WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname <> 'alembic_version'
         AND a.attnum>0 AND NOT a.attisdropped ORDER BY c.relname,a.attnum""",
+    # PG18 also records NOT NULL in pg_constraint (contype=n); PG17 does not.
+    # The columns section above verifies attnotnull on BOTH versions, without
+    # weakening any physical NOT NULL, CHECK, FK, UNIQUE or exclusion constraint.
     "constraints": """SELECT c.relname, con.conname, con.contype, con.condeferrable,
         con.condeferred, con.convalidated, pg_get_constraintdef(con.oid, true)
         FROM pg_constraint con JOIN pg_class c ON c.oid=con.conrelid
         JOIN pg_namespace n ON n.oid=c.relnamespace
-        WHERE n.nspname='public' AND c.relname <> 'alembic_version'
+        WHERE n.nspname='public' AND c.relname <> 'alembic_version' AND con.contype <> 'n'
         ORDER BY c.relname,con.conname""",
     "indexes": """SELECT tablename,indexname,indexdef FROM pg_indexes
         WHERE schemaname='public' AND tablename <> 'alembic_version' ORDER BY tablename,indexname""",

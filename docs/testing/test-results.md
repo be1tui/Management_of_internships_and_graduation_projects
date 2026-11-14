@@ -46,3 +46,13 @@ Chưa chạy migration/API/E2E ở thời điểm commit kiểm kê. Xem các c�
 
 - Read-only catalog + count trên datn_tests riêng :55432: **PASS**, schema verified, 56 bảng business/auth đều 0 dòng, roles 8 dòng.
 - Đã dừng riêng cluster tests/.runtime/pgdata bằng pg_ctl fast/wait; không xóa volume/data, không dừng PostgreSQL host :5432.
+
+## Phiên tiếp theo — Docker runtime PostgreSQL17/MinIO
+
+- docker info PASS Engine 29.9.3 sau escalation; docker ps ban đầu rỗng. QA dùng project/volumes/cổng riêng.
+- Build đầu FAIL: MinIO Docker Hub pull denied, Quay 401. Build source official RELEASE.2025-10-15T17-29-55Z thành công.
+- Up đầu FAIL: init_storage ModuleNotFoundError và migration mismatch PG17/PG18 contype=n. Sửa PYTHONPATH và canonical NOT NULL (vẫn kiểm attnotnull); không bỏ constraint/trigger.
+- Web unhealthy do wget localhost/IPv6; đổi 127.0.0.1, toàn stack healthy.
+- pytest tests/test_foundation.py -q: **12 PASS PG18** (1.29s); run_qa_tests.py tests/test_foundation.py: **12 PASS PG17** (0.94s), gồm adoption giữ dữ liệu và drift.
+- check_qa_stack.py **PASS**: readiness, proxy401, SPA, private bucket, restart db/minio/api/web giữ marker DB và checksum bytes, SMTP app→Mailpit. Đã dọn đúng marker và xác nhận 56 bảng rỗng/8 roles.
+- Backup/restore, file/scanner và full V1 chưa nghiệm thu. Kết quả trên là QA cục bộ, không phải deploy production.

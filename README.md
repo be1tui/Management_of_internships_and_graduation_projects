@@ -18,7 +18,7 @@ docker compose --env-file .env.docker -f compose.yaml -f compose.dev.yaml --prof
 - PostgreSQL dev: localhost:5433; MinIO dev: localhost:9000, console localhost:9001.
 - Production: `docker compose --env-file .env.docker up --build -d`, reverse proxy HTTPS, WEB_ORIGIN đúng URL và COOKIE_SECURE=true.
 - Compose chạy migrate và tạo bucket private trước API. Health live kiểm process, ready kiểm DB/revision/storage thực.
-- Docker runtime hiện chưa kiểm chứng trong phiên này vì daemon chưa chạy; không suy ra PASS từ config hợp lệ.
+- Docker QA PostgreSQL17/MinIO/API/Nginx/Mailpit đã kiểm build/up/health/restart/persistence thực; backup/restore và nghiệm thu production còn thiếu. MinIO build từ source official ghim release vì image registry cũ không tải được.
 
 ## Database và tài khoản đầu tiên
 

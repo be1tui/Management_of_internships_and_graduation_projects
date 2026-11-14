@@ -37,3 +37,9 @@ Các ma trận sinh tĩnh là bằng chứng kiểm kê, không phải bằng ch
 - G18: chưa có bảng import batches. Token preview stateless ký HMAC, hạn 10 phút, gắn user/authz_version/payload/source-state; commit revalidate có locks và atomic. Bản ghi ACTIVE được skip idempotent qua preview mới. Không stamp/seed hoặc thêm bảng để hợp thức dữ liệu mock.
 - G19: ORM được phản chiếu lazy từ schema vật lý đủ 57 bảng; không generate schema bằng model/create_all. DTO auth whitelist tách khỏi DB; module nghiệp vụ tiếp tục bổ sung DTO typed/OpenAPI và contract tests. Chưa đủ model/schema/service/module cho toàn V1.
 - G20: API catalogs/profiles hiện hỗ trợ CREATE/READ cần cho lát cắt, chưa đầy đủ UPDATE/archive/UI quản lý; không coi chữ CRUD trong lộ trình là đã hoàn tất toàn bộ.
+
+## Cập nhật Docker runtime
+
+- G03: Docker QA PG17/MinIO/API/web/Mailpit và restart/persistence đã PASS; backup/restore còn TODO.
+- G21: PG18 thêm pg_constraint contype=n cho NOT NULL, PG17 chỉ attnotnull. Manifest canonical bỏ biểu diễn trùng này, vẫn kiểm flag attnotnull mọi cột. DDL không đổi.
+- G22: registry MinIO cũ không tải được; build source official ghim RELEASE.2025-10-15T17-29-55Z theo [release chính thức](https://github.com/minio/minio/releases/tag/RELEASE.2025-10-15T17-29-55Z). Không dùng mirror không xác minh; dependency/security review dài hạn còn cần thực hiện.

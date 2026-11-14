@@ -6847,15 +6847,6 @@
   "constraints": [
     [
       "academic_terms",
-      "academic_terms_academic_year_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL academic_year"
-    ],
-    [
-      "academic_terms",
       "academic_terms_academic_year_semester_key",
       "u",
       false,
@@ -6874,33 +6865,6 @@
     ],
     [
       "academic_terms",
-      "academic_terms_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "academic_terms",
-      "academic_terms_end_date_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL end_date"
-    ],
-    [
-      "academic_terms",
-      "academic_terms_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "academic_terms",
       "academic_terms_pkey",
       "p",
       false,
@@ -6916,33 +6880,6 @@
       false,
       true,
       "CHECK (semester >= 1 AND semester <= 3)"
-    ],
-    [
-      "academic_terms",
-      "academic_terms_semester_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL semester"
-    ],
-    [
-      "academic_terms",
-      "academic_terms_start_date_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL start_date"
-    ],
-    [
-      "academic_terms",
-      "academic_terms_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "advisor_evaluations",
@@ -6964,30 +6901,12 @@
     ],
     [
       "advisor_evaluations",
-      "advisor_evaluations_assignment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL assignment_id"
-    ],
-    [
-      "advisor_evaluations",
       "advisor_evaluations_check",
       "c",
       false,
       false,
       true,
       "CHECK ((status::text <> ALL (ARRAY['SUBMITTED'::character varying, 'APPROVED'::character varying]::text[])) OR score IS NOT NULL)"
-    ],
-    [
-      "advisor_evaluations",
-      "advisor_evaluations_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
     ],
     [
       "advisor_evaluations",
@@ -7009,39 +6928,12 @@
     ],
     [
       "advisor_evaluations",
-      "advisor_evaluations_evaluator_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL evaluator_id"
-    ],
-    [
-      "advisor_evaluations",
-      "advisor_evaluations_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "advisor_evaluations",
       "advisor_evaluations_pkey",
       "p",
       false,
       false,
       true,
       "PRIMARY KEY (id)"
-    ],
-    [
-      "advisor_evaluations",
-      "advisor_evaluations_rubric_json_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL rubric_json"
     ],
     [
       "advisor_evaluations",
@@ -7062,33 +6954,6 @@
       "CHECK (status::text = ANY (ARRAY['DRAFT'::character varying, 'SUBMITTED'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying]::text[]))"
     ],
     [
-      "advisor_evaluations",
-      "advisor_evaluations_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "advisor_evaluations",
-      "advisor_evaluations_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "approval_events",
-      "approval_events_action_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL action"
-    ],
-    [
       "approval_events",
       "approval_events_actor_id_fkey",
       "f",
@@ -7096,51 +6961,6 @@
       false,
       true,
       "FOREIGN KEY (actor_id) REFERENCES users(id)"
-    ],
-    [
-      "approval_events",
-      "approval_events_actor_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL actor_id"
-    ],
-    [
-      "approval_events",
-      "approval_events_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "approval_events",
-      "approval_events_entity_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL entity_id"
-    ],
-    [
-      "approval_events",
-      "approval_events_entity_type_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL entity_type"
-    ],
-    [
-      "approval_events",
-      "approval_events_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "approval_events",
@@ -7162,33 +6982,6 @@
     ],
     [
       "audit_logs",
-      "audit_logs_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "audit_logs",
-      "audit_logs_entity_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL entity"
-    ],
-    [
-      "audit_logs",
-      "audit_logs_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "audit_logs",
       "audit_logs_pkey",
       "p",
       false,
@@ -7204,42 +6997,6 @@
       false,
       true,
       "CHECK (expires_at > created_at)"
-    ],
-    [
-      "auth_action_tokens",
-      "auth_action_tokens_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "auth_action_tokens",
-      "auth_action_tokens_expires_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL expires_at"
-    ],
-    [
-      "auth_action_tokens",
-      "auth_action_tokens_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "auth_action_tokens",
-      "auth_action_tokens_metadata_json_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL metadata_json"
     ],
     [
       "auth_action_tokens",
@@ -7261,15 +7018,6 @@
     ],
     [
       "auth_action_tokens",
-      "auth_action_tokens_purpose_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL purpose"
-    ],
-    [
-      "auth_action_tokens",
       "auth_action_tokens_token_hash_check",
       "c",
       false,
@@ -7288,39 +7036,12 @@
     ],
     [
       "auth_action_tokens",
-      "auth_action_tokens_token_hash_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL token_hash"
-    ],
-    [
-      "auth_action_tokens",
-      "auth_action_tokens_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "auth_action_tokens",
       "auth_action_tokens_user_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (user_id) REFERENCES users(id)"
-    ],
-    [
-      "auth_action_tokens",
-      "auth_action_tokens_user_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL user_id"
     ],
     [
       "auth_sessions",
@@ -7330,42 +7051,6 @@
       false,
       true,
       "CHECK (expires_at > created_at)"
-    ],
-    [
-      "auth_sessions",
-      "auth_sessions_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "auth_sessions",
-      "auth_sessions_expires_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL expires_at"
-    ],
-    [
-      "auth_sessions",
-      "auth_sessions_family_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL family_id"
-    ],
-    [
-      "auth_sessions",
-      "auth_sessions_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "auth_sessions",
@@ -7396,39 +7081,12 @@
     ],
     [
       "auth_sessions",
-      "auth_sessions_refresh_token_hash_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL refresh_token_hash"
-    ],
-    [
-      "auth_sessions",
-      "auth_sessions_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "auth_sessions",
       "auth_sessions_user_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (user_id) REFERENCES users(id)"
-    ],
-    [
-      "auth_sessions",
-      "auth_sessions_user_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL user_id"
     ],
     [
       "company_evaluations",
@@ -7438,24 +7096,6 @@
       false,
       true,
       "CHECK (status::text <> 'VERIFIED'::text OR score IS NOT NULL AND verified_by IS NOT NULL AND verified_at IS NOT NULL)"
-    ],
-    [
-      "company_evaluations",
-      "company_evaluations_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "company_evaluations",
-      "company_evaluations_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "company_evaluations",
@@ -7477,15 +7117,6 @@
     ],
     [
       "company_evaluations",
-      "company_evaluations_placement_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL placement_id"
-    ],
-    [
-      "company_evaluations",
       "company_evaluations_score_check",
       "c",
       false,
@@ -7504,39 +7135,12 @@
     ],
     [
       "company_evaluations",
-      "company_evaluations_signed_file_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL signed_file_id"
-    ],
-    [
-      "company_evaluations",
       "company_evaluations_status_check",
       "c",
       false,
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['PENDING'::character varying, 'SUBMITTED'::character varying, 'VERIFIED'::character varying, 'CHANGES_REQUESTED'::character varying, 'REJECTED'::character varying]::text[]))"
-    ],
-    [
-      "company_evaluations",
-      "company_evaluations_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "company_evaluations",
-      "company_evaluations_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "company_evaluations",
@@ -7567,42 +7171,6 @@
     ],
     [
       "council_score_items",
-      "council_score_items_council_score_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL council_score_id"
-    ],
-    [
-      "council_score_items",
-      "council_score_items_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "council_score_items",
-      "council_score_items_criterion_code_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL criterion_code"
-    ],
-    [
-      "council_score_items",
-      "council_score_items_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "council_score_items",
       "council_score_items_pkey",
       "p",
       false,
@@ -7621,39 +7189,12 @@
     ],
     [
       "council_score_items",
-      "council_score_items_raw_score_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL raw_score"
-    ],
-    [
-      "council_score_items",
-      "council_score_items_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "council_score_items",
       "council_score_items_weight_check",
       "c",
       false,
       false,
       true,
       "CHECK (weight >= 0::numeric AND weight <= 1::numeric)"
-    ],
-    [
-      "council_score_items",
-      "council_score_items_weight_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL weight"
     ],
     [
       "council_scores",
@@ -7666,15 +7207,6 @@
     ],
     [
       "council_scores",
-      "council_scores_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "council_scores",
       "council_scores_final_score_check",
       "c",
       false,
@@ -7684,30 +7216,12 @@
     ],
     [
       "council_scores",
-      "council_scores_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "council_scores",
       "council_scores_member_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (member_id) REFERENCES panel_members(id)"
-    ],
-    [
-      "council_scores",
-      "council_scores_member_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL member_id"
     ],
     [
       "council_scores",
@@ -7738,39 +7252,12 @@
     ],
     [
       "council_scores",
-      "council_scores_schedule_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL schedule_id"
-    ],
-    [
-      "council_scores",
       "council_scores_status_check",
       "c",
       false,
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['DRAFT'::character varying, 'SUBMITTED'::character varying, 'CONFIRMED'::character varying, 'VOIDED'::character varying]::text[]))"
-    ],
-    [
-      "council_scores",
-      "council_scores_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "council_scores",
-      "council_scores_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "course_enrollments",
@@ -7780,42 +7267,6 @@
       false,
       true,
       "CHECK (attempt_no > 0)"
-    ],
-    [
-      "course_enrollments",
-      "course_enrollments_attempt_no_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL attempt_no"
-    ],
-    [
-      "course_enrollments",
-      "course_enrollments_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "course_enrollments",
-      "course_enrollments_enrolled_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL enrolled_at"
-    ],
-    [
-      "course_enrollments",
-      "course_enrollments_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "course_enrollments",
@@ -7846,15 +7297,6 @@
     ],
     [
       "course_enrollments",
-      "course_enrollments_offering_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL offering_id"
-    ],
-    [
-      "course_enrollments",
       "course_enrollments_offering_id_student_id_attempt_no_key",
       "u",
       false,
@@ -7882,39 +7324,12 @@
     ],
     [
       "course_enrollments",
-      "course_enrollments_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "course_enrollments",
       "course_enrollments_student_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (student_id) REFERENCES student_profiles(user_id)"
-    ],
-    [
-      "course_enrollments",
-      "course_enrollments_student_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL student_id"
-    ],
-    [
-      "course_enrollments",
-      "course_enrollments_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "course_offerings",
@@ -7936,66 +7351,12 @@
     ],
     [
       "course_offerings",
-      "course_offerings_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "course_offerings",
-      "course_offerings_end_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL end_at"
-    ],
-    [
-      "course_offerings",
-      "course_offerings_enrollment_deadline_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL enrollment_deadline"
-    ],
-    [
-      "course_offerings",
       "course_offerings_faculty_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (faculty_id) REFERENCES faculties(id)"
-    ],
-    [
-      "course_offerings",
-      "course_offerings_faculty_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL faculty_id"
-    ],
-    [
-      "course_offerings",
-      "course_offerings_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "course_offerings",
-      "course_offerings_name_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL name"
     ],
     [
       "course_offerings",
@@ -8008,39 +7369,12 @@
     ],
     [
       "course_offerings",
-      "course_offerings_offer_reservation_hours_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL offer_reservation_hours"
-    ],
-    [
-      "course_offerings",
       "course_offerings_pkey",
       "p",
       false,
       false,
       true,
       "PRIMARY KEY (id)"
-    ],
-    [
-      "course_offerings",
-      "course_offerings_reviewer_required_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL reviewer_required"
-    ],
-    [
-      "course_offerings",
-      "course_offerings_start_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL start_at"
     ],
     [
       "course_offerings",
@@ -8053,48 +7387,12 @@
     ],
     [
       "course_offerings",
-      "course_offerings_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "course_offerings",
       "course_offerings_term_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (term_id) REFERENCES academic_terms(id)"
-    ],
-    [
-      "course_offerings",
-      "course_offerings_term_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL term_id"
-    ],
-    [
-      "course_offerings",
-      "course_offerings_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "defense_minutes",
-      "defense_minutes_attendance_json_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL attendance_json"
     ],
     [
       "defense_minutes",
@@ -8107,15 +7405,6 @@
     ],
     [
       "defense_minutes",
-      "defense_minutes_conclusion_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL conclusion"
-    ],
-    [
-      "defense_minutes",
       "defense_minutes_confirmed_by_fkey",
       "f",
       false,
@@ -8125,39 +7414,12 @@
     ],
     [
       "defense_minutes",
-      "defense_minutes_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "defense_minutes",
       "defense_minutes_created_by_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (created_by) REFERENCES users(id)"
-    ],
-    [
-      "defense_minutes",
-      "defense_minutes_created_by_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_by"
-    ],
-    [
-      "defense_minutes",
-      "defense_minutes_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "defense_minutes",
@@ -8188,57 +7450,12 @@
     ],
     [
       "defense_minutes",
-      "defense_minutes_schedule_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL schedule_id"
-    ],
-    [
-      "defense_minutes",
       "defense_minutes_signed_file_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (signed_file_id) REFERENCES files(id)"
-    ],
-    [
-      "defense_minutes",
-      "defense_minutes_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "defense_panels",
-      "defense_panels_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "defense_panels",
-      "defense_panels_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "defense_panels",
-      "defense_panels_name_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL name"
     ],
     [
       "defense_panels",
@@ -8251,15 +7468,6 @@
     ],
     [
       "defense_panels",
-      "defense_panels_offering_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL offering_id"
-    ],
-    [
-      "defense_panels",
       "defense_panels_pkey",
       "p",
       false,
@@ -8269,39 +7477,12 @@
     ],
     [
       "defense_panels",
-      "defense_panels_session_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL session_at"
-    ],
-    [
-      "defense_panels",
       "defense_panels_status_check",
       "c",
       false,
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['DRAFT'::character varying, 'CONFIRMED'::character varying, 'IN_PROGRESS'::character varying, 'CLOSED'::character varying, 'CANCELLED'::character varying]::text[]))"
-    ],
-    [
-      "defense_panels",
-      "defense_panels_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "defense_panels",
-      "defense_panels_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "defense_schedules",
@@ -8314,30 +7495,12 @@
     ],
     [
       "defense_schedules",
-      "defense_schedules_assignment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL assignment_id"
-    ],
-    [
-      "defense_schedules",
       "defense_schedules_attempt_no_check",
       "c",
       false,
       false,
       true,
       "CHECK (attempt_no > 0)"
-    ],
-    [
-      "defense_schedules",
-      "defense_schedules_attempt_no_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL attempt_no"
     ],
     [
       "defense_schedules",
@@ -8350,48 +7513,12 @@
     ],
     [
       "defense_schedules",
-      "defense_schedules_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "defense_schedules",
-      "defense_schedules_end_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL end_at"
-    ],
-    [
-      "defense_schedules",
-      "defense_schedules_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "defense_schedules",
       "defense_schedules_panel_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (panel_id) REFERENCES defense_panels(id)"
-    ],
-    [
-      "defense_schedules",
-      "defense_schedules_panel_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL panel_id"
     ],
     [
       "defense_schedules",
@@ -8404,57 +7531,12 @@
     ],
     [
       "defense_schedules",
-      "defense_schedules_room_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL room"
-    ],
-    [
-      "defense_schedules",
-      "defense_schedules_start_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL start_at"
-    ],
-    [
-      "defense_schedules",
       "defense_schedules_status_check",
       "c",
       false,
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['SCHEDULED'::character varying, 'IN_PROGRESS'::character varying, 'COMPLETED'::character varying, 'CANCELLED'::character varying, 'POSTPONED'::character varying, 'ABSENT_EXCUSED'::character varying, 'ABSENT_UNEXCUSED'::character varying]::text[]))"
-    ],
-    [
-      "defense_schedules",
-      "defense_schedules_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "defense_schedules",
-      "defense_schedules_timezone_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL timezone"
-    ],
-    [
-      "defense_schedules",
-      "defense_schedules_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "defense_schedules",
@@ -8476,39 +7558,12 @@
     ],
     [
       "enterprise_members",
-      "enterprise_members_active_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL active"
-    ],
-    [
-      "enterprise_members",
-      "enterprise_members_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "enterprise_members",
       "enterprise_members_enterprise_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (enterprise_id) REFERENCES enterprises(id)"
-    ],
-    [
-      "enterprise_members",
-      "enterprise_members_enterprise_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL enterprise_id"
     ],
     [
       "enterprise_members",
@@ -8521,30 +7576,12 @@
     ],
     [
       "enterprise_members",
-      "enterprise_members_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "enterprise_members",
       "enterprise_members_member_role_check",
       "c",
       false,
       false,
       true,
       "CHECK (member_role::text = ANY (ARRAY['ADMIN'::character varying, 'RECRUITER'::character varying, 'SUPERVISOR'::character varying, 'VIEWER'::character varying]::text[]))"
-    ],
-    [
-      "enterprise_members",
-      "enterprise_members_member_role_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL member_role"
     ],
     [
       "enterprise_members",
@@ -8557,30 +7594,12 @@
     ],
     [
       "enterprise_members",
-      "enterprise_members_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "enterprise_members",
       "enterprise_members_user_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (user_id) REFERENCES users(id)"
-    ],
-    [
-      "enterprise_members",
-      "enterprise_members_user_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL user_id"
     ],
     [
       "enterprise_partnerships",
@@ -8602,15 +7621,6 @@
     ],
     [
       "enterprise_partnerships",
-      "enterprise_partnerships_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "enterprise_partnerships",
       "enterprise_partnerships_document_file_id_fkey",
       "f",
       false,
@@ -8629,30 +7639,12 @@
     ],
     [
       "enterprise_partnerships",
-      "enterprise_partnerships_enterprise_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL enterprise_id"
-    ],
-    [
-      "enterprise_partnerships",
       "enterprise_partnerships_enterprise_id_reference_no_key",
       "u",
       false,
       false,
       true,
       "UNIQUE (enterprise_id, reference_no)"
-    ],
-    [
-      "enterprise_partnerships",
-      "enterprise_partnerships_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "enterprise_partnerships",
@@ -8665,57 +7657,12 @@
     ],
     [
       "enterprise_partnerships",
-      "enterprise_partnerships_reference_no_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL reference_no"
-    ],
-    [
-      "enterprise_partnerships",
       "enterprise_partnerships_status_check",
       "c",
       false,
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['DRAFT'::character varying, 'PENDING'::character varying, 'ACTIVE'::character varying, 'SUSPENDED'::character varying, 'EXPIRED'::character varying, 'TERMINATED'::character varying]::text[]))"
-    ],
-    [
-      "enterprise_partnerships",
-      "enterprise_partnerships_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "enterprise_partnerships",
-      "enterprise_partnerships_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "enterprise_partnerships",
-      "enterprise_partnerships_valid_from_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL valid_from"
-    ],
-    [
-      "enterprise_partnerships",
-      "enterprise_partnerships_valid_to_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL valid_to"
     ],
     [
       "enterprise_partnerships",
@@ -8728,42 +7675,6 @@
     ],
     [
       "enterprises",
-      "enterprises_address_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL address"
-    ],
-    [
-      "enterprises",
-      "enterprises_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "enterprises",
-      "enterprises_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "enterprises",
-      "enterprises_legal_name_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL legal_name"
-    ],
-    [
-      "enterprises",
       "enterprises_pkey",
       "p",
       false,
@@ -8773,30 +7684,12 @@
     ],
     [
       "enterprises",
-      "enterprises_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "enterprises",
       "enterprises_tax_code_key",
       "u",
       false,
       false,
       true,
       "UNIQUE (tax_code)"
-    ],
-    [
-      "enterprises",
-      "enterprises_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "external_company_requests",
@@ -8809,30 +7702,12 @@
     ],
     [
       "external_company_requests",
-      "external_company_requests_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "external_company_requests",
       "external_company_requests_enrollment_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (enrollment_id) REFERENCES course_enrollments(id)"
-    ],
-    [
-      "external_company_requests",
-      "external_company_requests_enrollment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL enrollment_id"
     ],
     [
       "external_company_requests",
@@ -8845,15 +7720,6 @@
     ],
     [
       "external_company_requests",
-      "external_company_requests_enterprise_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL enterprise_id"
-    ],
-    [
-      "external_company_requests",
       "external_company_requests_evidence_file_id_fkey",
       "f",
       false,
@@ -8863,30 +7729,12 @@
     ],
     [
       "external_company_requests",
-      "external_company_requests_evidence_file_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL evidence_file_id"
-    ],
-    [
-      "external_company_requests",
       "external_company_requests_id_enrollment_id_key",
       "u",
       false,
       false,
       true,
       "UNIQUE (id, enrollment_id)"
-    ],
-    [
-      "external_company_requests",
-      "external_company_requests_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "external_company_requests",
@@ -8916,24 +7764,6 @@
       "CHECK (status::text = ANY (ARRAY['DRAFT'::character varying, 'SUBMITTED'::character varying, 'VERIFYING'::character varying, 'CHANGES_REQUESTED'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'WITHDRAWN'::character varying]::text[]))"
     ],
     [
-      "external_company_requests",
-      "external_company_requests_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "external_company_requests",
-      "external_company_requests_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
       "faculties",
       "faculties_code_key",
       "u",
@@ -8944,93 +7774,12 @@
     ],
     [
       "faculties",
-      "faculties_code_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL code"
-    ],
-    [
-      "faculties",
-      "faculties_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "faculties",
-      "faculties_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "faculties",
-      "faculties_name_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL name"
-    ],
-    [
-      "faculties",
       "faculties_pkey",
       "p",
       false,
       false,
       true,
       "PRIMARY KEY (id)"
-    ],
-    [
-      "faculties",
-      "faculties_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "faculties",
-      "faculties_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "files",
-      "files_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "files",
-      "files_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "files",
-      "files_mime_type_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL mime_type"
     ],
     [
       "files",
@@ -9043,30 +7792,12 @@
     ],
     [
       "files",
-      "files_object_key_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL object_key"
-    ],
-    [
-      "files",
       "files_owner_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (owner_id) REFERENCES users(id)"
-    ],
-    [
-      "files",
-      "files_owner_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL owner_id"
     ],
     [
       "files",
@@ -9088,30 +7819,12 @@
     ],
     [
       "files",
-      "files_sha256_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL sha256"
-    ],
-    [
-      "files",
       "files_size_bytes_check",
       "c",
       false,
       false,
       true,
       "CHECK (size_bytes > 0)"
-    ],
-    [
-      "files",
-      "files_size_bytes_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL size_bytes"
     ],
     [
       "files",
@@ -9124,39 +7837,12 @@
     ],
     [
       "files",
-      "files_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "files",
-      "files_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "files",
       "files_visibility_check",
       "c",
       false,
       false,
       true,
       "CHECK (visibility::text = ANY (ARRAY['PRIVATE'::character varying, 'RESTRICTED'::character varying, 'PUBLIC'::character varying]::text[]))"
-    ],
-    [
-      "files",
-      "files_visibility_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL visibility"
     ],
     [
       "final_grades",
@@ -9214,15 +7900,6 @@
     ],
     [
       "final_grades",
-      "final_grades_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "final_grades",
       "final_grades_datn_score_check",
       "c",
       false,
@@ -9238,15 +7915,6 @@
       false,
       true,
       "FOREIGN KEY (enrollment_id) REFERENCES course_enrollments(id)"
-    ],
-    [
-      "final_grades",
-      "final_grades_enrollment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL enrollment_id"
     ],
     [
       "final_grades",
@@ -9286,33 +7954,6 @@
     ],
     [
       "final_grades",
-      "final_grades_grade_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL grade_status"
-    ],
-    [
-      "final_grades",
-      "final_grades_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "final_grades",
-      "final_grades_is_current_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL is_current"
-    ],
-    [
-      "final_grades",
       "final_grades_locked_by_fkey",
       "f",
       false,
@@ -9340,30 +7981,12 @@
     ],
     [
       "final_grades",
-      "final_grades_policy_snapshot_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL policy_snapshot"
-    ],
-    [
-      "final_grades",
       "final_grades_policy_version_check",
       "c",
       false,
       false,
       true,
       "CHECK (policy_version > 0)"
-    ],
-    [
-      "final_grades",
-      "final_grades_policy_version_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL policy_version"
     ],
     [
       "final_grades",
@@ -9376,39 +7999,12 @@
     ],
     [
       "final_grades",
-      "final_grades_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "final_grades",
       "final_grades_version_check",
       "c",
       false,
       false,
       true,
       "CHECK (version > 0)"
-    ],
-    [
-      "final_grades",
-      "final_grades_version_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL version"
-    ],
-    [
-      "grade_appeals",
-      "grade_appeals_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
     ],
     [
       "grade_appeals",
@@ -9430,39 +8026,12 @@
     ],
     [
       "grade_appeals",
-      "grade_appeals_enrollment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL enrollment_id"
-    ],
-    [
-      "grade_appeals",
       "grade_appeals_grade_type_check",
       "c",
       false,
       false,
       true,
       "CHECK (grade_type::text = ANY (ARRAY['INTERNSHIP'::character varying, 'THESIS'::character varying, 'FINAL'::character varying]::text[]))"
-    ],
-    [
-      "grade_appeals",
-      "grade_appeals_grade_type_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL grade_type"
-    ],
-    [
-      "grade_appeals",
-      "grade_appeals_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "grade_appeals",
@@ -9475,48 +8044,12 @@
     ],
     [
       "grade_appeals",
-      "grade_appeals_reason_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL reason"
-    ],
-    [
-      "grade_appeals",
-      "grade_appeals_requested_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL requested_at"
-    ],
-    [
-      "grade_appeals",
       "grade_appeals_status_check",
       "c",
       false,
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['SUBMITTED'::character varying, 'IN_REVIEW'::character varying, 'ACCEPTED'::character varying, 'REJECTED'::character varying, 'CLOSED'::character varying]::text[]))"
-    ],
-    [
-      "grade_appeals",
-      "grade_appeals_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "grade_appeals",
-      "grade_appeals_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "grade_change_requests",
@@ -9556,39 +8089,12 @@
     ],
     [
       "grade_change_requests",
-      "grade_change_requests_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "grade_change_requests",
       "grade_change_requests_enrollment_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (enrollment_id) REFERENCES course_enrollments(id)"
-    ],
-    [
-      "grade_change_requests",
-      "grade_change_requests_enrollment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL enrollment_id"
-    ],
-    [
-      "grade_change_requests",
-      "grade_change_requests_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "grade_change_requests",
@@ -9610,30 +8116,12 @@
     ],
     [
       "grade_change_requests",
-      "grade_change_requests_old_grade_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL old_grade_id"
-    ],
-    [
-      "grade_change_requests",
       "grade_change_requests_pkey",
       "p",
       false,
       false,
       true,
       "PRIMARY KEY (id)"
-    ],
-    [
-      "grade_change_requests",
-      "grade_change_requests_reason_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL reason"
     ],
     [
       "grade_change_requests",
@@ -9646,39 +8134,12 @@
     ],
     [
       "grade_change_requests",
-      "grade_change_requests_requested_by_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL requested_by"
-    ],
-    [
-      "grade_change_requests",
       "grade_change_requests_status_check",
       "c",
       false,
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['PENDING'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'APPLIED'::character varying, 'CANCELLED'::character varying]::text[]))"
-    ],
-    [
-      "grade_change_requests",
-      "grade_change_requests_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "grade_change_requests",
-      "grade_change_requests_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "grading_policies",
@@ -9688,15 +8149,6 @@
       false,
       true,
       "CHECK (advisor_weight >= 0::numeric AND advisor_weight <= 1::numeric)"
-    ],
-    [
-      "grading_policies",
-      "grading_policies_advisor_weight_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL advisor_weight"
     ],
     [
       "grading_policies",
@@ -9727,39 +8179,12 @@
     ],
     [
       "grading_policies",
-      "grading_policies_council_weight_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL council_weight"
-    ],
-    [
-      "grading_policies",
-      "grading_policies_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "grading_policies",
       "grading_policies_credits_datn_check",
       "c",
       false,
       false,
       true,
       "CHECK (credits_datn > 0)"
-    ],
-    [
-      "grading_policies",
-      "grading_policies_credits_datn_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL credits_datn"
     ],
     [
       "grading_policies",
@@ -9772,39 +8197,12 @@
     ],
     [
       "grading_policies",
-      "grading_policies_credits_tt_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL credits_tt"
-    ],
-    [
-      "grading_policies",
-      "grading_policies_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "grading_policies",
       "grading_policies_offering_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (offering_id) REFERENCES course_offerings(id)"
-    ],
-    [
-      "grading_policies",
-      "grading_policies_offering_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL offering_id"
     ],
     [
       "grading_policies",
@@ -9835,39 +8233,12 @@
     ],
     [
       "grading_policies",
-      "grading_policies_policy_json_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL policy_json"
-    ],
-    [
-      "grading_policies",
       "grading_policies_status_check",
       "c",
       false,
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['DRAFT'::character varying, 'ACTIVE'::character varying, 'FROZEN'::character varying, 'RETIRED'::character varying]::text[]))"
-    ],
-    [
-      "grading_policies",
-      "grading_policies_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "grading_policies",
-      "grading_policies_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "grading_policies",
@@ -9880,15 +8251,6 @@
     ],
     [
       "grading_policies",
-      "grading_policies_version_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL version"
-    ],
-    [
-      "grading_policies",
       "grading_policies_weight_datn_check",
       "c",
       false,
@@ -9898,39 +8260,12 @@
     ],
     [
       "grading_policies",
-      "grading_policies_weight_datn_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL weight_datn"
-    ],
-    [
-      "grading_policies",
       "grading_policies_weight_tt_check",
       "c",
       false,
       false,
       true,
       "CHECK (weight_tt >= 0::numeric AND weight_tt <= 1::numeric)"
-    ],
-    [
-      "grading_policies",
-      "grading_policies_weight_tt_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL weight_tt"
-    ],
-    [
-      "internship_applications",
-      "internship_applications_applied_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL applied_at"
     ],
     [
       "internship_applications",
@@ -9943,30 +8278,12 @@
     ],
     [
       "internship_applications",
-      "internship_applications_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "internship_applications",
       "internship_applications_cv_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (cv_id) REFERENCES student_cvs(id)"
-    ],
-    [
-      "internship_applications",
-      "internship_applications_cv_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL cv_id"
     ],
     [
       "internship_applications",
@@ -9979,30 +8296,12 @@
     ],
     [
       "internship_applications",
-      "internship_applications_enrollment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL enrollment_id"
-    ],
-    [
-      "internship_applications",
       "internship_applications_id_enrollment_id_key",
       "u",
       false,
       false,
       true,
       "UNIQUE (id, enrollment_id)"
-    ],
-    [
-      "internship_applications",
-      "internship_applications_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "internship_applications",
@@ -10033,15 +8332,6 @@
     ],
     [
       "internship_applications",
-      "internship_applications_posting_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL posting_id"
-    ],
-    [
-      "internship_applications",
       "internship_applications_row_version_check",
       "c",
       false,
@@ -10051,39 +8341,12 @@
     ],
     [
       "internship_applications",
-      "internship_applications_row_version_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL row_version"
-    ],
-    [
-      "internship_applications",
       "internship_applications_status_check",
       "c",
       false,
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['APPLIED'::character varying, 'IN_REVIEW'::character varying, 'INTERVIEW'::character varying, 'REJECTED'::character varying, 'RESERVED'::character varying, 'STUDENT_CONFIRMED'::character varying, 'STUDENT_DECLINED'::character varying, 'CONFIRMED_BY_FACULTY'::character varying, 'EXPIRED'::character varying, 'WITHDRAWN'::character varying]::text[]))"
-    ],
-    [
-      "internship_applications",
-      "internship_applications_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "internship_applications",
-      "internship_applications_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "internship_evidences",
@@ -10096,39 +8359,12 @@
     ],
     [
       "internship_evidences",
-      "internship_evidences_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "internship_evidences",
-      "internship_evidences_evidence_type_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL evidence_type"
-    ],
-    [
-      "internship_evidences",
       "internship_evidences_file_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (file_id) REFERENCES files(id)"
-    ],
-    [
-      "internship_evidences",
-      "internship_evidences_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "internship_evidences",
@@ -10147,24 +8383,6 @@
       false,
       true,
       "FOREIGN KEY (submission_id) REFERENCES internship_submissions(id)"
-    ],
-    [
-      "internship_evidences",
-      "internship_evidences_submission_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL submission_id"
-    ],
-    [
-      "internship_evidences",
-      "internship_evidences_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "internship_grades",
@@ -10195,24 +8413,6 @@
     ],
     [
       "internship_grades",
-      "internship_grades_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "internship_grades",
-      "internship_grades_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "internship_grades",
       "internship_grades_pkey",
       "p",
       false,
@@ -10231,15 +8431,6 @@
     ],
     [
       "internship_grades",
-      "internship_grades_placement_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL placement_id"
-    ],
-    [
-      "internship_grades",
       "internship_grades_score_check",
       "c",
       false,
@@ -10255,24 +8446,6 @@
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['DRAFT'::character varying, 'PENDING'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'SUPERSEDED'::character varying]::text[]))"
-    ],
-    [
-      "internship_grades",
-      "internship_grades_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "internship_grades",
-      "internship_grades_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "internship_placements",
@@ -10303,39 +8476,12 @@
     ],
     [
       "internship_placements",
-      "internship_placements_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "internship_placements",
-      "internship_placements_end_date_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL end_date"
-    ],
-    [
-      "internship_placements",
       "internship_placements_enrollment_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (enrollment_id) REFERENCES course_enrollments(id)"
-    ],
-    [
-      "internship_placements",
-      "internship_placements_enrollment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL enrollment_id"
     ],
     [
       "internship_placements",
@@ -10348,30 +8494,12 @@
     ],
     [
       "internship_placements",
-      "internship_placements_enterprise_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL enterprise_id"
-    ],
-    [
-      "internship_placements",
       "internship_placements_faculty_approved_by_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (faculty_approved_by) REFERENCES users(id)"
-    ],
-    [
-      "internship_placements",
-      "internship_placements_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "internship_placements",
@@ -10402,48 +8530,12 @@
     ],
     [
       "internship_placements",
-      "internship_placements_source_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL source"
-    ],
-    [
-      "internship_placements",
-      "internship_placements_start_date_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL start_date"
-    ],
-    [
-      "internship_placements",
       "internship_placements_status_check",
       "c",
       false,
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['PENDING'::character varying, 'ACTIVE'::character varying, 'COMPLETED'::character varying, 'TRANSFERRED'::character varying, 'CANCELLED'::character varying, 'REJECTED'::character varying]::text[]))"
-    ],
-    [
-      "internship_placements",
-      "internship_placements_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "internship_placements",
-      "internship_placements_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "internship_postings",
@@ -10453,33 +8545,6 @@
       false,
       true,
       "CHECK (end_date IS NULL OR start_date IS NULL OR end_date >= start_date)"
-    ],
-    [
-      "internship_postings",
-      "internship_postings_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "internship_postings",
-      "internship_postings_due_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL due_at"
-    ],
-    [
-      "internship_postings",
-      "internship_postings_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "internship_postings",
@@ -10501,15 +8566,6 @@
     ],
     [
       "internship_postings",
-      "internship_postings_partnership_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL partnership_id"
-    ],
-    [
-      "internship_postings",
       "internship_postings_pkey",
       "p",
       false,
@@ -10528,66 +8584,12 @@
     ],
     [
       "internship_postings",
-      "internship_postings_quota_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL quota"
-    ],
-    [
-      "internship_postings",
       "internship_postings_status_check",
       "c",
       false,
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['DRAFT'::character varying, 'PENDING_REVIEW'::character varying, 'PUBLISHED'::character varying, 'REJECTED'::character varying, 'CLOSED'::character varying, 'EXPIRED'::character varying]::text[]))"
-    ],
-    [
-      "internship_postings",
-      "internship_postings_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "internship_postings",
-      "internship_postings_title_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL title"
-    ],
-    [
-      "internship_postings",
-      "internship_postings_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "internship_submissions",
-      "internship_submissions_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "internship_submissions",
-      "internship_submissions_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "internship_submissions",
@@ -10609,15 +8611,6 @@
     ],
     [
       "internship_submissions",
-      "internship_submissions_placement_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL placement_id"
-    ],
-    [
-      "internship_submissions",
       "internship_submissions_placement_id_version_key",
       "u",
       false,
@@ -10633,15 +8626,6 @@
       false,
       true,
       "FOREIGN KEY (report_file_id) REFERENCES files(id)"
-    ],
-    [
-      "internship_submissions",
-      "internship_submissions_report_file_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL report_file_id"
     ],
     [
       "internship_submissions",
@@ -10663,66 +8647,12 @@
     ],
     [
       "internship_submissions",
-      "internship_submissions_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "internship_submissions",
-      "internship_submissions_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "internship_submissions",
       "internship_submissions_version_check",
       "c",
       false,
       false,
       true,
       "CHECK (version > 0)"
-    ],
-    [
-      "internship_submissions",
-      "internship_submissions_version_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL version"
-    ],
-    [
-      "notifications",
-      "notifications_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "notifications",
-      "notifications_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "notifications",
-      "notifications_payload_json_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL payload_json"
     ],
     [
       "notifications",
@@ -10743,69 +8673,6 @@
       "FOREIGN KEY (recipient_id) REFERENCES users(id)"
     ],
     [
-      "notifications",
-      "notifications_recipient_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL recipient_id"
-    ],
-    [
-      "notifications",
-      "notifications_subject_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL subject"
-    ],
-    [
-      "notifications",
-      "notifications_type_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL type"
-    ],
-    [
-      "notifications",
-      "notifications_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "panel_members",
-      "panel_members_active_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL active"
-    ],
-    [
-      "panel_members",
-      "panel_members_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "panel_members",
-      "panel_members_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
       "panel_members",
       "panel_members_panel_id_fkey",
       "f",
@@ -10813,15 +8680,6 @@
       false,
       true,
       "FOREIGN KEY (panel_id) REFERENCES defense_panels(id)"
-    ],
-    [
-      "panel_members",
-      "panel_members_panel_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL panel_id"
     ],
     [
       "panel_members",
@@ -10843,15 +8701,6 @@
     ],
     [
       "panel_members",
-      "panel_members_required_flag_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL required_flag"
-    ],
-    [
-      "panel_members",
       "panel_members_role_check",
       "c",
       false,
@@ -10861,39 +8710,12 @@
     ],
     [
       "panel_members",
-      "panel_members_role_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL role"
-    ],
-    [
-      "panel_members",
       "panel_members_staff_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (staff_id) REFERENCES staff_profiles(user_id)"
-    ],
-    [
-      "panel_members",
-      "panel_members_staff_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL staff_id"
-    ],
-    [
-      "panel_members",
-      "panel_members_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "programs",
@@ -10906,24 +8728,6 @@
     ],
     [
       "programs",
-      "programs_code_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL code"
-    ],
-    [
-      "programs",
-      "programs_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "programs",
       "programs_faculty_id_fkey",
       "f",
       false,
@@ -10933,57 +8737,12 @@
     ],
     [
       "programs",
-      "programs_faculty_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL faculty_id"
-    ],
-    [
-      "programs",
-      "programs_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "programs",
-      "programs_name_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL name"
-    ],
-    [
-      "programs",
       "programs_pkey",
       "p",
       false,
       false,
       true,
       "PRIMARY KEY (id)"
-    ],
-    [
-      "programs",
-      "programs_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "reviewer_assignments",
-      "reviewer_assignments_assigned_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL assigned_at"
     ],
     [
       "reviewer_assignments",
@@ -10996,39 +8755,12 @@
     ],
     [
       "reviewer_assignments",
-      "reviewer_assignments_assignment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL assignment_id"
-    ],
-    [
-      "reviewer_assignments",
       "reviewer_assignments_assignment_id_reviewer_id_submission_v_key",
       "u",
       false,
       false,
       true,
       "UNIQUE (assignment_id, reviewer_id, submission_version_id)"
-    ],
-    [
-      "reviewer_assignments",
-      "reviewer_assignments_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "reviewer_assignments",
-      "reviewer_assignments_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "reviewer_assignments",
@@ -11050,30 +8782,12 @@
     ],
     [
       "reviewer_assignments",
-      "reviewer_assignments_reviewer_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL reviewer_id"
-    ],
-    [
-      "reviewer_assignments",
       "reviewer_assignments_status_check",
       "c",
       false,
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['ASSIGNED'::character varying, 'IN_REVIEW'::character varying, 'COMPLETED'::character varying, 'CANCELLED'::character varying]::text[]))"
-    ],
-    [
-      "reviewer_assignments",
-      "reviewer_assignments_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
     ],
     [
       "reviewer_assignments",
@@ -11085,33 +8799,6 @@
       "FOREIGN KEY (submission_version_id) REFERENCES thesis_submission_versions(id)"
     ],
     [
-      "reviewer_assignments",
-      "reviewer_assignments_submission_version_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL submission_version_id"
-    ],
-    [
-      "reviewer_assignments",
-      "reviewer_assignments_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "reviewer_evaluations",
-      "reviewer_evaluations_comments_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL comments"
-    ],
-    [
       "reviewer_evaluations",
       "reviewer_evaluations_conclusion_check",
       "c",
@@ -11119,33 +8806,6 @@
       false,
       true,
       "CHECK (conclusion::text = ANY (ARRAY['ACCEPT'::character varying, 'REVISION_REQUIRED'::character varying, 'NOT_READY'::character varying]::text[]))"
-    ],
-    [
-      "reviewer_evaluations",
-      "reviewer_evaluations_conclusion_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL conclusion"
-    ],
-    [
-      "reviewer_evaluations",
-      "reviewer_evaluations_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "reviewer_evaluations",
-      "reviewer_evaluations_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "reviewer_evaluations",
@@ -11164,60 +8824,6 @@
       false,
       true,
       "FOREIGN KEY (reviewer_assignment_id) REFERENCES reviewer_assignments(id)"
-    ],
-    [
-      "reviewer_evaluations",
-      "reviewer_evaluations_reviewer_assignment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL reviewer_assignment_id"
-    ],
-    [
-      "reviewer_evaluations",
-      "reviewer_evaluations_rubric_json_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL rubric_json"
-    ],
-    [
-      "reviewer_evaluations",
-      "reviewer_evaluations_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "revision_requests",
-      "revision_requests_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "revision_requests",
-      "revision_requests_due_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL due_at"
-    ],
-    [
-      "revision_requests",
-      "revision_requests_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "revision_requests",
@@ -11239,15 +8845,6 @@
     ],
     [
       "revision_requests",
-      "revision_requests_report_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL report_id"
-    ],
-    [
-      "revision_requests",
       "revision_requests_review_id_fkey",
       "f",
       false,
@@ -11257,39 +8854,12 @@
     ],
     [
       "revision_requests",
-      "revision_requests_review_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL review_id"
-    ],
-    [
-      "revision_requests",
       "revision_requests_status_check",
       "c",
       false,
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['OPEN'::character varying, 'RESOLVED'::character varying, 'EXPIRED'::character varying, 'CANCELLED'::character varying]::text[]))"
-    ],
-    [
-      "revision_requests",
-      "revision_requests_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "revision_requests",
-      "revision_requests_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "roles",
@@ -11302,66 +8872,12 @@
     ],
     [
       "roles",
-      "roles_code_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL code"
-    ],
-    [
-      "roles",
-      "roles_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "roles",
-      "roles_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "roles",
-      "roles_name_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL name"
-    ],
-    [
-      "roles",
       "roles_pkey",
       "p",
       false,
       false,
       true,
       "PRIMARY KEY (id)"
-    ],
-    [
-      "roles",
-      "roles_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "staff_profiles",
-      "staff_profiles_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
     ],
     [
       "staff_profiles",
@@ -11371,15 +8887,6 @@
       false,
       true,
       "FOREIGN KEY (faculty_id) REFERENCES faculties(id)"
-    ],
-    [
-      "staff_profiles",
-      "staff_profiles_faculty_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL faculty_id"
     ],
     [
       "staff_profiles",
@@ -11410,75 +8917,12 @@
     ],
     [
       "staff_profiles",
-      "staff_profiles_staff_code_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL staff_code"
-    ],
-    [
-      "staff_profiles",
-      "staff_profiles_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "staff_profiles",
       "staff_profiles_user_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (user_id) REFERENCES users(id)"
-    ],
-    [
-      "staff_profiles",
-      "staff_profiles_user_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL user_id"
-    ],
-    [
-      "student_classes",
-      "student_classes_code_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL code"
-    ],
-    [
-      "student_classes",
-      "student_classes_cohort_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL cohort"
-    ],
-    [
-      "student_classes",
-      "student_classes_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "student_classes",
-      "student_classes_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "student_classes",
@@ -11508,33 +8952,6 @@
       "FOREIGN KEY (program_id) REFERENCES programs(id)"
     ],
     [
-      "student_classes",
-      "student_classes_program_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL program_id"
-    ],
-    [
-      "student_classes",
-      "student_classes_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "student_cvs",
-      "student_cvs_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
       "student_cvs",
       "student_cvs_file_id_fkey",
       "f",
@@ -11542,24 +8959,6 @@
       false,
       true,
       "FOREIGN KEY (file_id) REFERENCES files(id)"
-    ],
-    [
-      "student_cvs",
-      "student_cvs_file_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL file_id"
-    ],
-    [
-      "student_cvs",
-      "student_cvs_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "student_cvs",
@@ -11581,30 +8980,12 @@
     ],
     [
       "student_cvs",
-      "student_cvs_student_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL student_id"
-    ],
-    [
-      "student_cvs",
       "student_cvs_student_id_version_key",
       "u",
       false,
       false,
       true,
       "UNIQUE (student_id, version)"
-    ],
-    [
-      "student_cvs",
-      "student_cvs_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "student_cvs",
@@ -11617,30 +8998,12 @@
     ],
     [
       "student_cvs",
-      "student_cvs_version_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL version"
-    ],
-    [
-      "student_cvs",
       "student_cvs_visibility_check",
       "c",
       false,
       false,
       true,
       "CHECK (visibility::text = ANY (ARRAY['PRIVATE'::character varying, 'APPLICATION_ONLY'::character varying]::text[]))"
-    ],
-    [
-      "student_cvs",
-      "student_cvs_visibility_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL visibility"
     ],
     [
       "student_eligibility_checks",
@@ -11650,15 +9013,6 @@
       false,
       true,
       "CHECK (status::text <> 'OVERRIDDEN'::text OR reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL AND NULLIF(btrim(reason), ''::text) IS NOT NULL)"
-    ],
-    [
-      "student_eligibility_checks",
-      "student_eligibility_checks_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
     ],
     [
       "student_eligibility_checks",
@@ -11698,30 +9052,12 @@
     ],
     [
       "student_eligibility_checks",
-      "student_eligibility_checks_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "student_eligibility_checks",
       "student_eligibility_checks_offering_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (offering_id) REFERENCES course_offerings(id)"
-    ],
-    [
-      "student_eligibility_checks",
-      "student_eligibility_checks_offering_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL offering_id"
     ],
     [
       "student_eligibility_checks",
@@ -11761,15 +9097,6 @@
     ],
     [
       "student_eligibility_checks",
-      "student_eligibility_checks_source_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL source"
-    ],
-    [
-      "student_eligibility_checks",
       "student_eligibility_checks_status_check",
       "c",
       false,
@@ -11779,39 +9106,12 @@
     ],
     [
       "student_eligibility_checks",
-      "student_eligibility_checks_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "student_eligibility_checks",
       "student_eligibility_checks_student_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (student_id) REFERENCES student_profiles(user_id)"
-    ],
-    [
-      "student_eligibility_checks",
-      "student_eligibility_checks_student_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL student_id"
-    ],
-    [
-      "student_eligibility_checks",
-      "student_eligibility_checks_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "student_profiles",
@@ -11824,48 +9124,12 @@
     ],
     [
       "student_profiles",
-      "student_profiles_class_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL class_id"
-    ],
-    [
-      "student_profiles",
-      "student_profiles_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "student_profiles",
-      "student_profiles_full_name_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL full_name"
-    ],
-    [
-      "student_profiles",
       "student_profiles_pkey",
       "p",
       false,
       false,
       true,
       "PRIMARY KEY (user_id)"
-    ],
-    [
-      "student_profiles",
-      "student_profiles_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
     ],
     [
       "student_profiles",
@@ -11878,39 +9142,12 @@
     ],
     [
       "student_profiles",
-      "student_profiles_student_code_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL student_code"
-    ],
-    [
-      "student_profiles",
-      "student_profiles_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "student_profiles",
       "student_profiles_user_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (user_id) REFERENCES users(id)"
-    ],
-    [
-      "student_profiles",
-      "student_profiles_user_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL user_id"
     ],
     [
       "thesis_assignments",
@@ -11923,30 +9160,12 @@
     ],
     [
       "thesis_assignments",
-      "thesis_assignments_advisor_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL advisor_id"
-    ],
-    [
-      "thesis_assignments",
       "thesis_assignments_check",
       "c",
       false,
       false,
       true,
       "CHECK (end_at IS NULL OR end_at >= start_at)"
-    ],
-    [
-      "thesis_assignments",
-      "thesis_assignments_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
     ],
     [
       "thesis_assignments",
@@ -11968,39 +9187,12 @@
     ],
     [
       "thesis_assignments",
-      "thesis_assignments_enrollment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL enrollment_id"
-    ],
-    [
-      "thesis_assignments",
       "thesis_assignments_enrollment_id_offering_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (enrollment_id, offering_id) REFERENCES course_enrollments(id, offering_id)"
-    ],
-    [
-      "thesis_assignments",
-      "thesis_assignments_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "thesis_assignments",
-      "thesis_assignments_offering_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL offering_id"
     ],
     [
       "thesis_assignments",
@@ -12013,15 +9205,6 @@
     ],
     [
       "thesis_assignments",
-      "thesis_assignments_start_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL start_at"
-    ],
-    [
-      "thesis_assignments",
       "thesis_assignments_status_check",
       "c",
       false,
@@ -12031,39 +9214,12 @@
     ],
     [
       "thesis_assignments",
-      "thesis_assignments_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "thesis_assignments",
-      "thesis_assignments_topic_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL topic_id"
-    ],
-    [
-      "thesis_assignments",
       "thesis_assignments_topic_id_offering_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (topic_id, offering_id) REFERENCES thesis_topics(id, offering_id)"
-    ],
-    [
-      "thesis_assignments",
-      "thesis_assignments_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "thesis_grades",
@@ -12085,15 +9241,6 @@
     ],
     [
       "thesis_grades",
-      "thesis_grades_assignment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL assignment_id"
-    ],
-    [
-      "thesis_grades",
       "thesis_grades_check",
       "c",
       false,
@@ -12112,30 +9259,12 @@
     ],
     [
       "thesis_grades",
-      "thesis_grades_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "thesis_grades",
       "thesis_grades_final_score_check",
       "c",
       false,
       false,
       true,
       "CHECK (final_score >= 0::numeric AND final_score <= 10::numeric)"
-    ],
-    [
-      "thesis_grades",
-      "thesis_grades_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "thesis_grades",
@@ -12157,39 +9286,12 @@
     ],
     [
       "thesis_grades",
-      "thesis_grades_policy_version_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL policy_version"
-    ],
-    [
-      "thesis_grades",
       "thesis_grades_status_check",
       "c",
       false,
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['INCOMPLETE'::character varying, 'CALCULATED'::character varying, 'APPROVED'::character varying, 'SUPERSEDED'::character varying]::text[]))"
-    ],
-    [
-      "thesis_grades",
-      "thesis_grades_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "thesis_grades",
-      "thesis_grades_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "thesis_milestones",
@@ -12202,15 +9304,6 @@
     ],
     [
       "thesis_milestones",
-      "thesis_milestones_assignment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL assignment_id"
-    ],
-    [
-      "thesis_milestones",
       "thesis_milestones_completion_check",
       "c",
       false,
@@ -12220,93 +9313,12 @@
     ],
     [
       "thesis_milestones",
-      "thesis_milestones_completion_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL completion"
-    ],
-    [
-      "thesis_milestones",
-      "thesis_milestones_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "thesis_milestones",
-      "thesis_milestones_due_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL due_at"
-    ],
-    [
-      "thesis_milestones",
-      "thesis_milestones_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "thesis_milestones",
       "thesis_milestones_pkey",
       "p",
       false,
       false,
       true,
       "PRIMARY KEY (id)"
-    ],
-    [
-      "thesis_milestones",
-      "thesis_milestones_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "thesis_milestones",
-      "thesis_milestones_title_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL title"
-    ],
-    [
-      "thesis_milestones",
-      "thesis_milestones_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "thesis_submission_versions",
-      "thesis_submission_versions_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "thesis_submission_versions",
-      "thesis_submission_versions_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "thesis_submission_versions",
@@ -12328,30 +9340,12 @@
     ],
     [
       "thesis_submission_versions",
-      "thesis_submission_versions_report_file_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL report_file_id"
-    ],
-    [
-      "thesis_submission_versions",
       "thesis_submission_versions_revision_no_check",
       "c",
       false,
       false,
       true,
       "CHECK (revision_no > 0)"
-    ],
-    [
-      "thesis_submission_versions",
-      "thesis_submission_versions_revision_no_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL revision_no"
     ],
     [
       "thesis_submission_versions",
@@ -12382,30 +9376,12 @@
     ],
     [
       "thesis_submission_versions",
-      "thesis_submission_versions_submission_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL submission_id"
-    ],
-    [
-      "thesis_submission_versions",
       "thesis_submission_versions_submission_id_revision_no_key",
       "u",
       false,
       false,
       true,
       "UNIQUE (submission_id, revision_no)"
-    ],
-    [
-      "thesis_submission_versions",
-      "thesis_submission_versions_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "thesis_submissions",
@@ -12436,33 +9412,6 @@
     ],
     [
       "thesis_submissions",
-      "thesis_submissions_assignment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL assignment_id"
-    ],
-    [
-      "thesis_submissions",
-      "thesis_submissions_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "thesis_submissions",
-      "thesis_submissions_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "thesis_submissions",
       "thesis_submissions_pkey",
       "p",
       false,
@@ -12481,24 +9430,6 @@
     ],
     [
       "thesis_submissions",
-      "thesis_submissions_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "thesis_submissions",
-      "thesis_submissions_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "thesis_submissions",
       "thesis_submissions_verified_by_fkey",
       "f",
       false,
@@ -12508,39 +9439,12 @@
     ],
     [
       "thesis_topics",
-      "thesis_topics_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "thesis_topics",
       "thesis_topics_creator_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (creator_id) REFERENCES users(id)"
-    ],
-    [
-      "thesis_topics",
-      "thesis_topics_creator_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL creator_id"
-    ],
-    [
-      "thesis_topics",
-      "thesis_topics_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "thesis_topics",
@@ -12562,15 +9466,6 @@
     ],
     [
       "thesis_topics",
-      "thesis_topics_offering_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL offering_id"
-    ],
-    [
-      "thesis_topics",
       "thesis_topics_pkey",
       "p",
       false,
@@ -12586,42 +9481,6 @@
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['DRAFT'::character varying, 'AVAILABLE'::character varying, 'RESERVED'::character varying, 'APPROVED'::character varying, 'CLOSED'::character varying, 'ARCHIVED'::character varying]::text[]))"
-    ],
-    [
-      "thesis_topics",
-      "thesis_topics_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "thesis_topics",
-      "thesis_topics_title_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL title"
-    ],
-    [
-      "thesis_topics",
-      "thesis_topics_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "topic_proposal_versions",
-      "topic_proposal_versions_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
     ],
     [
       "topic_proposal_versions",
@@ -12640,33 +9499,6 @@
       false,
       true,
       "FOREIGN KEY (docx_file_id) REFERENCES files(id)"
-    ],
-    [
-      "topic_proposal_versions",
-      "topic_proposal_versions_docx_file_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL docx_file_id"
-    ],
-    [
-      "topic_proposal_versions",
-      "topic_proposal_versions_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "topic_proposal_versions",
-      "topic_proposal_versions_objectives_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL objectives"
     ],
     [
       "topic_proposal_versions",
@@ -12697,15 +9529,6 @@
     ],
     [
       "topic_proposal_versions",
-      "topic_proposal_versions_proposal_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL proposal_id"
-    ],
-    [
-      "topic_proposal_versions",
       "topic_proposal_versions_proposal_id_revision_no_key",
       "u",
       false,
@@ -12715,48 +9538,12 @@
     ],
     [
       "topic_proposal_versions",
-      "topic_proposal_versions_proposed_title_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL proposed_title"
-    ],
-    [
-      "topic_proposal_versions",
       "topic_proposal_versions_revision_no_check",
       "c",
       false,
       false,
       true,
       "CHECK (revision_no > 0)"
-    ],
-    [
-      "topic_proposal_versions",
-      "topic_proposal_versions_revision_no_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL revision_no"
-    ],
-    [
-      "topic_proposal_versions",
-      "topic_proposal_versions_scope_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL scope"
-    ],
-    [
-      "topic_proposal_versions",
-      "topic_proposal_versions_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "topic_proposals",
@@ -12778,15 +9565,6 @@
     ],
     [
       "topic_proposals",
-      "topic_proposals_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "topic_proposals",
       "topic_proposals_enrollment_id_fkey",
       "f",
       false,
@@ -12796,30 +9574,12 @@
     ],
     [
       "topic_proposals",
-      "topic_proposals_enrollment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL enrollment_id"
-    ],
-    [
-      "topic_proposals",
       "topic_proposals_faculty_decision_by_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (faculty_decision_by) REFERENCES users(id)"
-    ],
-    [
-      "topic_proposals",
-      "topic_proposals_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "topic_proposals",
@@ -12840,24 +9600,6 @@
       "CHECK (status::text = ANY (ARRAY['DRAFT'::character varying, 'SUBMITTED'::character varying, 'ADVISOR_APPROVED'::character varying, 'CHANGES_REQUESTED'::character varying, 'REJECTED'::character varying, 'APPROVED'::character varying, 'WITHDRAWN'::character varying]::text[]))"
     ],
     [
-      "topic_proposals",
-      "topic_proposals_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "topic_proposals",
-      "topic_proposals_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
       "user_roles",
       "user_roles_check",
       "c",
@@ -12868,30 +9610,12 @@
     ],
     [
       "user_roles",
-      "user_roles_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "user_roles",
       "user_roles_faculty_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (faculty_id) REFERENCES faculties(id)"
-    ],
-    [
-      "user_roles",
-      "user_roles_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "user_roles",
@@ -12922,39 +9646,12 @@
     ],
     [
       "user_roles",
-      "user_roles_role_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL role_id"
-    ],
-    [
-      "user_roles",
-      "user_roles_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "user_roles",
       "user_roles_user_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (user_id) REFERENCES users(id)"
-    ],
-    [
-      "user_roles",
-      "user_roles_user_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL user_id"
     ],
     [
       "user_roles",
@@ -12967,48 +9664,12 @@
     ],
     [
       "user_settings",
-      "user_settings_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "user_settings",
-      "user_settings_email_notifications_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL email_notifications"
-    ],
-    [
-      "user_settings",
       "user_settings_pkey",
       "p",
       false,
       false,
       true,
       "PRIMARY KEY (user_id)"
-    ],
-    [
-      "user_settings",
-      "user_settings_preferred_language_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL preferred_language"
-    ],
-    [
-      "user_settings",
-      "user_settings_security_notifications_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL security_notifications"
     ],
     [
       "user_settings",
@@ -13021,48 +9682,12 @@
     ],
     [
       "user_settings",
-      "user_settings_theme_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL theme"
-    ],
-    [
-      "user_settings",
-      "user_settings_timezone_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL timezone"
-    ],
-    [
-      "user_settings",
-      "user_settings_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "user_settings",
       "user_settings_user_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (user_id) REFERENCES users(id)"
-    ],
-    [
-      "user_settings",
-      "user_settings_user_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL user_id"
     ],
     [
       "users",
@@ -13093,24 +9718,6 @@
     ],
     [
       "users",
-      "users_authz_version_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL authz_version"
-    ],
-    [
-      "users",
-      "users_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "users",
       "users_email_key",
       "u",
       false,
@@ -13120,39 +9727,12 @@
     ],
     [
       "users",
-      "users_email_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL email"
-    ],
-    [
-      "users",
       "users_failed_login_count_check",
       "c",
       false,
       false,
       true,
       "CHECK (failed_login_count >= 0)"
-    ],
-    [
-      "users",
-      "users_failed_login_count_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL failed_login_count"
-    ],
-    [
-      "users",
-      "users_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "users",
@@ -13174,39 +9754,12 @@
     ],
     [
       "users",
-      "users_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "users",
-      "users_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "users",
       "users_username_key",
       "u",
       false,
       false,
       true,
       "UNIQUE (username)"
-    ],
-    [
-      "users",
-      "users_username_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL username"
     ],
     [
       "weekly_report_evidences",
@@ -13219,30 +9772,12 @@
     ],
     [
       "weekly_report_evidences",
-      "weekly_report_evidences_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "weekly_report_evidences",
       "weekly_report_evidences_file_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (file_id) REFERENCES files(id)"
-    ],
-    [
-      "weekly_report_evidences",
-      "weekly_report_evidences_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "weekly_report_evidences",
@@ -13263,24 +9798,6 @@
       "FOREIGN KEY (report_version_id) REFERENCES weekly_report_versions(id)"
     ],
     [
-      "weekly_report_evidences",
-      "weekly_report_evidences_report_version_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL report_version_id"
-    ],
-    [
-      "weekly_report_evidences",
-      "weekly_report_evidences_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
       "weekly_report_versions",
       "weekly_report_versions_check",
       "c",
@@ -13288,69 +9805,6 @@
       false,
       true,
       "CHECK (status::text <> 'SUBMITTED'::text OR submitted_at IS NOT NULL)"
-    ],
-    [
-      "weekly_report_versions",
-      "weekly_report_versions_completed_tasks_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL completed_tasks"
-    ],
-    [
-      "weekly_report_versions",
-      "weekly_report_versions_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "weekly_report_versions",
-      "weekly_report_versions_effective_due_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL effective_due_at"
-    ],
-    [
-      "weekly_report_versions",
-      "weekly_report_versions_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
-    ],
-    [
-      "weekly_report_versions",
-      "weekly_report_versions_is_late_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL is_late"
-    ],
-    [
-      "weekly_report_versions",
-      "weekly_report_versions_issues_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL issues"
-    ],
-    [
-      "weekly_report_versions",
-      "weekly_report_versions_next_plan_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL next_plan"
     ],
     [
       "weekly_report_versions",
@@ -13372,15 +9826,6 @@
     ],
     [
       "weekly_report_versions",
-      "weekly_report_versions_progress_percent_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL progress_percent"
-    ],
-    [
-      "weekly_report_versions",
       "weekly_report_versions_report_id_fkey",
       "f",
       false,
@@ -13396,15 +9841,6 @@
       false,
       true,
       "UNIQUE (report_id, id)"
-    ],
-    [
-      "weekly_report_versions",
-      "weekly_report_versions_report_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL report_id"
     ],
     [
       "weekly_report_versions",
@@ -13426,39 +9862,12 @@
     ],
     [
       "weekly_report_versions",
-      "weekly_report_versions_revision_no_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL revision_no"
-    ],
-    [
-      "weekly_report_versions",
       "weekly_report_versions_status_check",
       "c",
       false,
       false,
       true,
       "CHECK (status::text = ANY (ARRAY['DRAFT'::character varying, 'SUBMITTED'::character varying, 'WITHDRAWN'::character varying]::text[]))"
-    ],
-    [
-      "weekly_report_versions",
-      "weekly_report_versions_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "weekly_report_versions",
-      "weekly_report_versions_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ],
     [
       "weekly_reports",
@@ -13480,15 +9889,6 @@
     ],
     [
       "weekly_reports",
-      "weekly_reports_assignment_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL assignment_id"
-    ],
-    [
-      "weekly_reports",
       "weekly_reports_assignment_id_week_no_key",
       "u",
       false,
@@ -13504,33 +9904,6 @@
       false,
       true,
       "CHECK (week_end IS NULL OR week_start IS NULL OR week_end >= week_start)"
-    ],
-    [
-      "weekly_reports",
-      "weekly_reports_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
-    ],
-    [
-      "weekly_reports",
-      "weekly_reports_due_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL due_at"
-    ],
-    [
-      "weekly_reports",
-      "weekly_reports_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "weekly_reports",
@@ -13552,48 +9925,12 @@
     ],
     [
       "weekly_reports",
-      "weekly_reports_status_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL status"
-    ],
-    [
-      "weekly_reports",
-      "weekly_reports_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
-    ],
-    [
-      "weekly_reports",
       "weekly_reports_week_no_check",
       "c",
       false,
       false,
       true,
       "CHECK (week_no > 0)"
-    ],
-    [
-      "weekly_reports",
-      "weekly_reports_week_no_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL week_no"
-    ],
-    [
-      "weekly_reviews",
-      "weekly_reviews_created_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL created_at"
     ],
     [
       "weekly_reviews",
@@ -13603,24 +9940,6 @@
       false,
       true,
       "CHECK (decision::text = ANY (ARRAY['APPROVED'::character varying, 'NEEDS_REVISION'::character varying, 'REJECTED'::character varying]::text[]))"
-    ],
-    [
-      "weekly_reviews",
-      "weekly_reviews_decision_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL decision"
-    ],
-    [
-      "weekly_reviews",
-      "weekly_reviews_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL id"
     ],
     [
       "weekly_reviews",
@@ -13642,15 +9961,6 @@
     ],
     [
       "weekly_reviews",
-      "weekly_reviews_report_version_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL report_version_id"
-    ],
-    [
-      "weekly_reviews",
       "weekly_reviews_report_version_id_reviewer_id_key",
       "u",
       false,
@@ -13660,39 +9970,12 @@
     ],
     [
       "weekly_reviews",
-      "weekly_reviews_reviewed_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL reviewed_at"
-    ],
-    [
-      "weekly_reviews",
       "weekly_reviews_reviewer_id_fkey",
       "f",
       false,
       false,
       true,
       "FOREIGN KEY (reviewer_id) REFERENCES staff_profiles(user_id)"
-    ],
-    [
-      "weekly_reviews",
-      "weekly_reviews_reviewer_id_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL reviewer_id"
-    ],
-    [
-      "weekly_reviews",
-      "weekly_reviews_updated_at_not_null",
-      "n",
-      false,
-      false,
-      true,
-      "NOT NULL updated_at"
     ]
   ],
   "indexes": [

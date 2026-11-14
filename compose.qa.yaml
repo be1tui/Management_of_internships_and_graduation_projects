@@ -1,0 +1,20 @@
+# Isolated QA deployment of the real production services; never app/production volumes.
+services:
+  db:
+    ports:
+      - "127.0.0.1:55433:5432"
+  minio:
+    ports:
+      - "127.0.0.1:19000:9000"
+  api:
+    environment:
+      WEB_ORIGIN: http://127.0.0.1:13000
+      COOKIE_SECURE: "false"
+    ports:
+      - "127.0.0.1:18000:8000"
+  web:
+    ports: !override
+      - "127.0.0.1:13000:80"
+  mailpit:
+    ports: !override
+      - "127.0.0.1:18025:8025"

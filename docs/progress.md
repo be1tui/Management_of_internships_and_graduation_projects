@@ -7,7 +7,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 | Phase | Trạng thái | Kết quả / phần còn lại |
 |---|---|---|
 | 0 — Kiểm kê | DONE (kiểm kê tĩnh) | 100 source, 50 trang, 89 API, 57 bảng; ma trận và SHA256 baseline; còn kiểm chứng từng use case trong phase triển khai |
-| 1 — DB/lõi/Docker | IN_PROGRESS | Baseline/lõi được kiểm thử PG18: 12 PASS; Compose config PASS; Docker build/runtime/PG17 còn BLOCKED |
+| 1 — DB/lõi/Docker | IN_PROGRESS | Docker QA PG17/MinIO/API/Nginx/Mailpit health và restart/persistence PASS; còn backup/restore và nghiệm thu deploy |
 | 2 — Auth/học vụ | IN_PROGRESS | Auth + danh mục/mở đợt/policy/eligibility/ghi danh CSV-XLSX đã test; còn bulk import tài khoản và UI CRUD danh mục/hồ sơ đầy đủ |
 | 3 — File | TODO | Bytes/MinIO/scanner/download theo scope |
 | 4 — DN/thực tập | TODO | Partnership, quota, placement, hồ sơ/điểm TT |
@@ -23,7 +23,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 - Không đọc/ghi giá trị SMTP nhạy cảm vào log, không commit `.env`. Không chạy DROP/TRUNCATE/down -v.
 - Baseline: `docs/architecture/baseline-sha256.json`; generator: `python scripts/audit_repository.py` (chỉ chạy lại khi muốn cập nhật baseline, không ghi đè bằng source đã sửa).
 
-## Kiểm thử đã chạy
+## Kiểm thử baseline phiên đầu (lịch sử)
 
 - `npm.cmd run lint` tại frontend: PASS.
 - `npm.cmd run build`: PASS, cảnh báo bundle >500kB.
@@ -79,16 +79,26 @@ Tiếp tục lát cắt auth thật → /me → frontend, bootstrap thủ công,
 2. Hoàn tất Phase 2 còn thiếu: bulk preview/commit tài khoản chính thức CSV/XLSX (khác import ghi danh), UI quản lý danh mục/hồ sơ và eligibility, pagination server cho DataTable, E2E đủ auth forms/role scopes/concurrency.
 3. Phase 3: multipart bytes → MinIO private → scanner thực/quarantine → files metadata → authorization download. Không đánh READY khi chưa scan; sửa file_id trong mọi form sau khi endpoint này thực sự hoạt động.
 4. Tiếp tục Phase 4–8 đúng đặc tả: partnership/tuyển dụng/quota/placement, hồ sơ cuối kỳ, đề tài/versions/tuần/phản biện, hội đồng/lịch/rubric/điểm/khóa/công bố/phúc khảo, dashboard/export/backup restore.
-5. Docker daemon chưa có; phải chạy build/up/PG17/MinIO/persistence/restore khi môi trường sẵn. Hiện chỉ Compose config PASS và PostgreSQL18 test trên host, không suy ra Docker PASS.
+5. Docker đã truy cập được trong phiên tiếp theo. QA datn-qa đã build/up/PG17/MinIO/restart/persistence PASS; chưa diễn tập backup/restore hoặc nghiệm thu production.
 6. Source gốc `.env.example`, `.gitignore`, hướng dẫn, docs/nguon, frontend/src/package/vite... vẫn untracked. Chỉ commit patch thay đổi của phiên; không `git add .`. `.env` và `.env.*` thật không được commit.
 7. `scripts/connect_frontend_auth.py` và `connect_frontend_academic.py` có kiểm tra baseline để tránh ghi đè source thay đổi. Không chạy lại sau khi sửa tay thêm; merge patch theo pha. Không chạy audit_repository.py lên source đã thay vì sẽ đổi baseline.
 8. Test cluster riêng: chạy lại start_test_postgres.py nếu đã dừng; tests dùng datn_tests/datn_adopt trên :55432, mọi fixture rollback. Không dùng DB host :5432. Cần quyền chạy DLL/mạng ngoài sandbox cho pytest/Edge trên máy này; không nới kiểm thử để né lỗi môi trường.
 
 **Chưa nghiệm thu V1. Các module bắt buộc Phase 3–6 và phần còn thiếu Phase 2/7/8 vẫn phải hoàn thành.**
 
-## Chốt trạng thái phiên
+## Chốt trạng thái phiên trước (437cd83)
 
 - Local commits: `0125e21` kiểm kê; `8f3b3e7` baseline/lõi/Docker config; `928a190` auth; `e4543dc` học vụ/eligibility/import CSV-XLSX.
 - Đã xác minh sau tất cả pytest/E2E: schema khớp baseline, cả 56 bảng ngoài roles đều có 0 bản ghi, roles đúng 8 dòng trong DB test. Không còn fixture user/session/audit trong DB test.
 - Cluster PostgreSQL test `tests/.runtime/pgdata` trên :55432 đã **dừng** an toàn, không xóa dữ liệu. Chạy start_test_postgres.py trước khi test lại. PostgreSQL host :5432 không bị dừng/sửa.
 - Không có thay đổi tracked/staged còn sót sau commit chức năng. Working tree còn nguồn gốc untracked đã liệt kê; thay đổi FE của phiên đã lưu patch riêng. Không push và không commit secret.
+
+## Tiếp tục Phase 1 — Docker runtime thực
+
+- Đã kiểm tra đủ 5 commit cũ. Docker Engine 29.9.3 truy cập được sau escalation, không còn blocker daemon cũ.
+- Project riêng datn-qa, volumes riêng: PG17 :55433, MinIO :19000, API :18000, Nginx :13000, Mailpit :18025. Secret ngẫu nhiên trong tests/.runtime/qa.env (ignored), không dùng .env SMTP hoặc DB host :5432.
+- Sửa lỗi Docker thực: image MinIO Docker Hub/Quay từ chối tải nên build source official ghim release; script container thiếu PYTHONPATH; web health localhost gặp IPv6; catalog NOT NULL PG18 khác PG17.
+- Canonical manifest bỏ NOT NULL trùng trong pg_constraint PG18; vẫn kiểm attnotnull mọi cột. Giữ CHECK/FK/UNIQUE/exclusion/triggers và byte DA.sql, không stamp mù/nới schema.
+- Build/up thành công; migrate/storage-init exit 0; db/minio/api/web/mailpit healthy. 12 test baseline PASS trên cả PG17/PG18 (fresh/adopt/repeat/drift).
+- check_qa_stack.py PASS: readiness HTTP thực, SPA fallback, proxy401, DB/object checksum giữ qua restart, bucket private, SMTP app → Mailpit. Marker QA đã dọn; 56 bảng ngoài roles rỗng, roles 8.
+- Chưa có scanner/files workflow, backup/restore hoặc nghiệm thu production. Tiếp tục Phase 2 bulk account import/UI rồi các phase còn thiếu.
