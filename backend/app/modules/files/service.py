@@ -39,6 +39,27 @@ def dto(row):
     return {key: row[key] for key in PUBLIC_FIELDS.split(",")}
 
 
+def readable(db, principal, file_id):
+    """Owner, or FACULTY assigned to an external request referencing this exact file."""
+    row = db.execute(text("SELECT * FROM files WHERE id=:id"), {"id": file_id}).mappings().first()
+    if row and row["owner_id"] == principal.user_id:
+        return dict(row)
+    from app.modules.internships.external_service import faculty_scope
+
+    if row and db.scalar(
+        text(
+            """SELECT EXISTS(SELECT 1 FROM external_company_requests r
+        JOIN course_enrollments ce ON ce.id=r.enrollment_id JOIN course_offerings o ON o.id=ce.offering_id
+        WHERE r.evidence_file_id=:id AND ce.student_id=:owner AND """
+            + faculty_scope()
+            + ")"
+        ),
+        {"id": file_id, "owner": row["owner_id"], "actor": principal.user_id},
+    ):
+        return dict(row)
+    raise DomainError(404, "NOT_FOUND", "Không tìm thấy file trong phạm vi được cấp")
+
+
 def audit(db, principal, file_id, action, payload):
     db.execute(
         text("""INSERT INTO audit_logs(actor_id,entity,entity_id,action,after_json)
@@ -161,7 +182,7 @@ def scan_file(db, principal, file_id):
 
 
 def download_ticket(db, principal, file_id):
-    row = owned(db, principal, file_id)
+    row = readable(db, principal, file_id)
     if row["status"] != "READY" or row["scanned_at"] is None:
         raise DomainError(409, "FILE_NOT_READY", "File chưa quét đạt hoặc đã bị chặn")
     expires = now() + timedelta(seconds=60)
@@ -229,7 +250,7 @@ def content_by_ticket(db, file_id, ticket):
     ):
         raise DomainError(401, "SESSION_REVOKED", "Phiên cấp liên kết đã bị thu hồi")
     principal = Principal(uid, sid, session["authz_version"], active_roles(db, uid))
-    row = owned(db, principal, file_id)
+    row = readable(db, principal, file_id)
     if row["status"] != "READY" or row["scanned_at"] is None or row["sha256"] != claims["sha256"]:
         raise DomainError(409, "FILE_NOT_READY", "File hiện không được phép tải xuống")
     try:

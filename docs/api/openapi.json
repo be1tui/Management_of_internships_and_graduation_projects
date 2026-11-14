@@ -401,6 +401,218 @@
         ]
       }
     },
+    "/api/v1/external-company-requests/enrollments": {
+      "get": {
+        "tags": [
+          "internships"
+        ],
+        "summary": "Choices",
+        "operationId": "choices_api_v1_external_company_requests_enrollments_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/external-company-requests": {
+      "get": {
+        "tags": [
+          "internships"
+        ],
+        "summary": "Requests",
+        "operationId": "requests_api_v1_external_company_requests_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "student",
+                "faculty"
+              ],
+              "type": "string",
+              "default": "student",
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "internships"
+        ],
+        "summary": "Create",
+        "operationId": "create_api_v1_external_company_requests_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/external-company-requests/{request_id}/review": {
+      "patch": {
+        "tags": [
+          "internships"
+        ],
+        "summary": "Review",
+        "operationId": "review_api_v1_external_company_requests__request_id__review_patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalReview"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -4115,6 +4327,193 @@
           "data"
         ],
         "title": "Envelope[list[SessionRead]]"
+      },
+      "ExternalCreate": {
+        "properties": {
+          "enrollment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Enrollment Id"
+          },
+          "evidence_file_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Evidence File Id"
+          },
+          "company_name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 3,
+            "title": "Company Name"
+          },
+          "tax_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 30,
+                "pattern": "^[0-9A-Za-z-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Code"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2083,
+                "minLength": 1,
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
+          },
+          "address": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 5,
+            "title": "Address"
+          },
+          "contact_name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Contact Name"
+          },
+          "contact_position": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Position"
+          },
+          "contact_email": {
+            "type": "string",
+            "maxLength": 250,
+            "format": "email",
+            "title": "Contact Email"
+          },
+          "contact_phone": {
+            "type": "string",
+            "maxLength": 30,
+            "pattern": "^(0|\\+84)[0-9]{8,10}$",
+            "title": "Contact Phone"
+          },
+          "position_name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Position Name"
+          },
+          "work_mode": {
+            "type": "string",
+            "enum": [
+              "ONSITE",
+              "HYBRID",
+              "REMOTE"
+            ],
+            "title": "Work Mode"
+          },
+          "job_description": {
+            "type": "string",
+            "maxLength": 10000,
+            "minLength": 10,
+            "title": "Job Description"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "privacy_consent": {
+            "type": "boolean",
+            "title": "Privacy Consent"
+          },
+          "privacy_notice_version": {
+            "type": "string",
+            "const": "external-placement-v1",
+            "title": "Privacy Notice Version"
+          },
+          "replaces_request_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaces Request Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enrollment_id",
+          "evidence_file_id",
+          "company_name",
+          "address",
+          "contact_name",
+          "contact_email",
+          "contact_phone",
+          "position_name",
+          "work_mode",
+          "job_description",
+          "start_date",
+          "end_date",
+          "privacy_consent",
+          "privacy_notice_version"
+        ],
+        "title": "ExternalCreate"
+      },
+      "ExternalReview": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "START_VERIFYING",
+              "APPROVE",
+              "CHANGES_REQUESTED",
+              "REJECT"
+            ],
+            "title": "Decision"
+          },
+          "expected_revision": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Expected Revision"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 3,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "decision",
+          "expected_revision",
+          "reason"
+        ],
+        "title": "ExternalReview"
       },
       "FacultyCreate": {
         "properties": {

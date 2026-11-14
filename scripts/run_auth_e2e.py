@@ -375,6 +375,99 @@ with engine.connect() as connection:
             )
             assert db.scalar(text("SELECT count(*) FROM student_cvs")) == 1
             assert db.scalar(text("SELECT status FROM files")) == "READY"
+            # Extend the official student through existing eligibility/enrollment APIs.
+            origin_headers = {"X-DATN-CSRF": "1", "Origin": os.environ["WEB_ORIGIN"]}
+            with httpx.Client(
+                base_url="http://127.0.0.1:8001", headers=origin_headers
+            ) as academic_client:
+                auth = academic_client.post(
+                    "/api/v1/auth/login",
+                    json={
+                        "identifier": "e2e_training",
+                        "password": os.environ["DATN_E2E_PASSWORD"],
+                    },
+                )
+                assert auth.status_code == 200
+                academic_client.headers["Authorization"] = (
+                    "Bearer " + auth.json()["data"]["access_token"]
+                )
+                with lock:
+                    offering_id = str(
+                        db.scalar(text("SELECT id FROM course_offerings"))
+                    )
+                for path, rows in [
+                    (
+                        "eligibility/import",
+                        [
+                            {
+                                "student_code": "00077",
+                                "status": "APPROVED",
+                                "reason": "Nguồn học vụ chính thức trong kiểm thử E2E",
+                            }
+                        ],
+                    ),
+                    ("enrollments/import", [{"student_code": "00077"}]),
+                ]:
+                    body = {"offering_id": offering_id, "rows": rows, "mode": "PREVIEW"}
+                    preview = academic_client.post(
+                        "/api/v1/academic/" + path, json=body
+                    )
+                    assert (
+                        preview.status_code == 200
+                        and preview.json()["data"]["error_count"] == 0
+                    )
+                    committed = academic_client.post(
+                        "/api/v1/academic/" + path,
+                        json={
+                            **body,
+                            "mode": "COMMIT",
+                            "preview_token": preview.json()["data"]["preview_token"],
+                        },
+                    )
+                    assert committed.status_code == 200, committed.status_code
+            # Test-only faculty actor; never inserted into the normal runtime database.
+            with lock:
+                faculty_actor = db.scalar(
+                    text("""INSERT INTO users(username,email,password_hash,status,email_verified_at)
+                    SELECT 'e2e_external_faculty','e2e_external_faculty@example.org',password_hash,'ACTIVE',now() FROM users WHERE id=:id RETURNING id"""),
+                    {"id": uid},
+                )
+                db.execute(
+                    text("""INSERT INTO user_roles(user_id,role_id,faculty_id,offering_id)
+                    SELECT :uid,r.id,o.faculty_id,o.id FROM roles r CROSS JOIN course_offerings o WHERE r.code='FACULTY'"""),
+                    {"uid": faculty_actor},
+                )
+                db.commit()
+            external_result = subprocess.run(
+                ["node", "external-company-smoke.mjs"],
+                cwd=ROOT / "tests/e2e",
+                env=os.environ.copy(),
+                capture_output=True,
+                check=False,
+                text=True,
+                encoding="utf-8",
+                creationflags=flags,
+            )
+            (ROOT / "tests/.runtime/external-company-browser.log").write_text(
+                external_result.stdout + external_result.stderr, encoding="utf-8"
+            )
+            assert external_result.returncode == 0, (
+                "See tests/.runtime/external-company-browser.log"
+            )
+            with lock:
+                assert (
+                    db.scalar(
+                        text(
+                            "SELECT count(*) FROM internship_placements WHERE status='ACTIVE' AND source='EXTERNAL'"
+                        )
+                    )
+                    == 1
+                )
+                assert db.scalar(text("SELECT count(*) FROM enterprise_members")) == 0
+                assert (
+                    db.scalar(text("SELECT count(*) FROM enterprise_partnerships")) == 0
+                )
+            assert len(smtp_sink.messages) == 3
         finally:
             vite.terminate()
             vite.wait(timeout=10)

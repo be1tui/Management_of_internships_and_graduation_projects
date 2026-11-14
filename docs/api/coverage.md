@@ -90,9 +90,10 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | internships.listApplications | GET `/internship-applications` | TODO — chưa có API |
 | internships.decideApplication | PATCH `/internship-applications/${id}/decision` | TODO — chưa có API |
 | internships.confirmOffer | POST `/internship-applications/${id}/confirm` | TODO — chưa có API |
-| internships.listExternalRequests | GET `/external-company-requests` | TODO — chưa có API |
-| internships.createExternalRequest | POST `/external-company-requests` | TODO — chưa có API |
-| internships.reviewExternalRequest | PATCH `/external-company-requests/${id}/review` | TODO — chưa có API |
+| internships.listExternalRequests | GET `/external-company-requests` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| internships.externalEnrollments | GET `/external-company-requests/enrollments` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| internships.createExternalRequest | POST `/external-company-requests` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| internships.reviewExternalRequest | PATCH `/external-company-requests/${id}/review` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | internships.listPlacements | GET `/internship-placements` | TODO — chưa có API |
 | internships.submitFinalInternship | POST `/internship-placements/${placementId}/final-submission` | TODO — chưa có API |
 | internships.submitCompanyEvaluation | POST `/internship-placements/${placementId}/evaluation` | TODO — chưa có API |
@@ -126,7 +127,7 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | theses.assignReviewer | POST `/reviewer-assignments` | TODO — chưa có API |
 | theses.submitReviewerEvaluation | POST `/reviewer-assignments/${reviewerAssignmentId}/evaluation` | TODO — chưa có API |
 
-Tổng: 62/121 request frontend có method/path khai báo; 59 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
+Tổng: 66/122 request frontend có method/path khai báo; 56 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
 
 ## API backend bổ sung
 

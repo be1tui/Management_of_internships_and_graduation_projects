@@ -2,6 +2,8 @@
 
 Tiếp tục từ `5d8c6bd`, không chạy lại các script kết nối frontend cũ. Đây là lát cắt file/CV của Phase 3, chưa nghiệm thu toàn Phase 3 hoặc V1.
 
+Cập nhật tiếp theo: [Phase3B giấy tiếp nhận và hồ sơ DN tự tìm](phase3b-external.md) đã mở thêm quyền đọc exact evidence file cho FACULTY đúng khoa/offering; các mô tả owner-only bên dưới ghi nhận phạm vi của commit3A, không phải quyền mới cho mọi file.
+
 ## Contract đã triển khai
 
 | API | Hành vi |

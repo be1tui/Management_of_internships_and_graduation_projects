@@ -23,6 +23,8 @@ evidence = {
     "TC-84": "test_role_status_and_authz_version_rechecked (backend); UI multi-tab chưa E2E",
 }
 partial = {
+    "UC-11": "test_external_requests.py + external-company-smoke.mjs: enrollment/READY file_id/consent-version/submit/list/replacement-history; còn kiểm race độc lập và nghiệm thu toàn luồng TT",
+    "UC-12": "test_external_requests.py + external-company-smoke.mjs: FACULTY scope, VERIFYING/reason/revision, APPROVED mới tạo EXTERNAL placement, notifications; còn kiểm concurrency độc lập",
     "TC-70": "test_student_cvs.py: FAILED không được liên kết CV; test_files.py + student-cvs-smoke.mjs kiểm bytes/scan/READY/owner/download PASS. Chưa kiểm hết trạng thái/file form nghiệp vụ V1.",
     "UC-01": "test_role_management.py + admin-access/invited-login smoke: role/scope/time/invite/revoke-session/notification và CAS 2connection PASS; chưa mọi auth form/8role/multi-tab/rapid reload",
     "UC-34": "test_admin_pagination.py + admin-pagination-smoke.mjs: audit/search/filter/page PASS; backup/restore và lưu trữ vận hành còn thiếu",

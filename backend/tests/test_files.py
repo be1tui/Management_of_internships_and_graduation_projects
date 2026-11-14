@@ -66,10 +66,18 @@ def file_services(db, monkeypatch):
     if not client.bucket_exists(bucket):
         client.make_bucket(bucket)
     assert scanner.command(b"PING") == "PONG"
-    initial = set(db.scalars(text("SELECT object_key FROM files")))
+    keys = set()
+    actual_put = storage.put
+
+    def tracked_put(key, content, mime):
+        actual_put(key, content, mime)
+        keys.add(key)
+
+    # Spy on successful real writes; cleanup survives a failed DB transaction.
+    monkeypatch.setattr(storage, "put", tracked_put)
     yield
     # The DB fixture rolls back afterwards; remove just this test's stored objects.
-    for key in set(db.scalars(text("SELECT object_key FROM files"))) - initial:
+    for key in keys:
         client.remove_object(bucket, key)
     get_settings.cache_clear()
 

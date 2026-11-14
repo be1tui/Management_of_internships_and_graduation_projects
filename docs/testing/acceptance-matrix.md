@@ -19,8 +19,8 @@ BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa 
 | UC-08 | Sinh viên Nộp CV vào tin phù hợp. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-09 | Doanh nghiệp Lọc CV ứng viên và chọn đạt/từ chối. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-10 | Sinh viên Xác nhận trúng tuyển từ đối tác. | TODO | Chưa triển khai/kiểm thử backend |
-| UC-11 | Sinh viên Đăng ký DN tự tìm kèm giấy tiếp nhận. | TODO | Chưa triển khai/kiểm thử backend |
-| UC-12 | Khoa Duyệt/từ chối/yêu cầu bổ sung DN tự tìm. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-11 | Sinh viên Đăng ký DN tự tìm kèm giấy tiếp nhận. | IN_PROGRESS | test_external_requests.py + external-company-smoke.mjs: enrollment/READY file_id/consent-version/submit/list/replacement-history; còn kiểm race độc lập và nghiệm thu toàn luồng TT |
+| UC-12 | Khoa Duyệt/từ chối/yêu cầu bổ sung DN tự tìm. | IN_PROGRESS | test_external_requests.py + external-company-smoke.mjs: FACULTY scope, VERIFYING/reason/revision, APPROVED mới tạo EXTERNAL placement, notifications; còn kiểm concurrency độc lập |
 | UC-13 | Khoa Chốt nơi thực tập và xử lý chuyển nơi. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-14 | Sinh viên Nộp bộ hồ sơ TT cuối kỳ. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-15 | Doanh nghiệp Gửi phiếu chấm TT (DN có tài khoản). | TODO | Chưa triển khai/kiểm thử backend |

@@ -1,0 +1,6 @@
+{
+  "frontend/src/pages/student/ExternalCompanyPage.tsx": "8b5cae4c83d0466bfab00a369407cadefd5d51eeb450e71ad719044712baa585",
+  "frontend/src/pages/faculty/FacultyExternalRequestsPage.tsx": "7590fe7f7951341dc2265943e72490d217419ddf0ed9f693ce64cafc0d103754",
+  "frontend/src/features/internships/api.ts": "7da9a935eb17d4cc5f039a6782df401c1bfcb0bf2eccb2e172708f7473547607",
+  "frontend/src/types/models.ts": "9f8226067e022da98ae0092d9509240ccc48807677b7271aa57bb260e3060a1a"
+}

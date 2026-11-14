@@ -52,7 +52,7 @@ def files(
 def metadata(
     file_id: UUID, principal: Principal = Depends(require_principal), db: Session = Depends(get_db)
 ):
-    return {"data": service.dto(service.owned(db, principal, file_id))}
+    return {"data": service.dto(service.readable(db, principal, file_id))}
 
 
 @router.post("/{file_id}/scan")
