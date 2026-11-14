@@ -43,3 +43,10 @@ Các ma trận sinh tĩnh là bằng chứng kiểm kê, không phải bằng ch
 - G03: Docker QA PG17/MinIO/API/web/Mailpit và restart/persistence đã PASS; backup/restore còn TODO.
 - G21: PG18 thêm pg_constraint contype=n cho NOT NULL, PG17 chỉ attnotnull. Manifest canonical bỏ biểu diễn trùng này, vẫn kiểm flag attnotnull mọi cột. DDL không đổi.
 - G22: registry MinIO cũ không tải được; build source official ghim RELEASE.2025-10-15T17-29-55Z theo [release chính thức](https://github.com/minio/minio/releases/tag/RELEASE.2025-10-15T17-29-55Z). Không dùng mirror không xác minh; dependency/security review dài hạn còn cần thực hiện.
+
+## Cập nhật bulk tài khoản Phase2C
+
+- G10: bulk SV chính thức hiện có JSON/CSV/XLSX + UI preview/commit; không lấy dữ liệu mẫu hay tạo account từ file ghi danh 3 cột. File tài khoản cần mã/họ tên/email/username + lớp đã có và nguồn được operator xác nhận/audit.
+- G23: chưa có outbox bền vững. Import chỉ commit INVITED và không gửi mail; UI gửi lời mời bằng request riêng sau commit, theo từng user. Mỗi request trả sent chỉ khi SMTP nhận và transaction commit; lỗi gửi không ảnh hưởng tài khoản đã nhập. Không cần lưu plaintext action token/outbox giả hay thêm bảng giả.
+- G24: exact identity đã tồn tại cùng lớp được skip, giữ status/role; mọi identity mâu thuẫn hoặc khác scope phải kiểm duyệt riêng. Không dùng bulk import như API sửa hồ sơ/đổi email/mở khóa/grant quyền.
+- G25: bulk hiện dành STUDENT. Staff dùng invite/profile API trước đó; bulk staff/UI danh mục và quyền scope còn TODO, Phase2 chưa DONE.

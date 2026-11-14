@@ -52,7 +52,7 @@ try {
     if ((await apiClient.get('/academic/enrollments')).data.data.length !== 0) throw new Error('Preview must not create enrollment');
   }, offering.id);
   await page.goto('http://127.0.0.1:3001/training/import');
-  await page.locator('select').selectOption(offering.id);
+  await page.getByRole('combobox', { name: 'Đợt học phần ghi danh', exact: true }).selectOption(offering.id);
   await page.locator('textarea').fill('E2E_SV,"Tên, Sinh viên E2E",E2E_CLASS');
   const previewed = page.waitForResponse(r => r.url().endsWith('/academic/enrollments/import-file') && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Kiểm tra và xem trước từ máy chủ', exact: true }).click();

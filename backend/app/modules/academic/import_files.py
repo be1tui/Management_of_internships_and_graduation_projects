@@ -6,12 +6,13 @@ from zipfile import BadZipFile, ZipFile
 from defusedxml.common import DefusedXmlException
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
+from pydantic import ValidationError
 
 from app.core.exceptions import DomainError
-from app.modules.academic.schemas import EnrollmentRow
+from app.modules.academic.schemas import EnrollmentRow, StudentAccountRow
 
 
-def parse_enrollment_file(filename: str, content: bytes):
+def read_import_rows(filename: str, content: bytes, columns=3, max_rows=500):
     """Read actual CSV/XLSX bytes; do not evaluate formulas or infer unknown profiles."""
     if not content or len(content) > 2 * 1024 * 1024:
         raise DomainError(422, "IMPORT_SIZE", "File import phải từ 1 byte đến 2 MB")
@@ -37,10 +38,10 @@ def parse_enrollment_file(filename: str, content: bytes):
             )
             try:
                 sheet = book.worksheets[0]
-                if (sheet.max_row or 0) > 500 or (sheet.max_column or 0) > 3:
+                if (sheet.max_row or 0) > max_rows or (sheet.max_column or 0) > columns:
                     raise ValueError("Worksheet exceeds row/column limit")
                 values = []
-                for cells in sheet.iter_rows(max_row=500, max_col=3):
+                for cells in sheet.iter_rows(max_row=max_rows, max_col=columns):
                     if any(cell.data_type == "f" for cell in cells):
                         raise ValueError("Formula cells are not accepted")
                     if any(
@@ -58,19 +59,13 @@ def parse_enrollment_file(filename: str, content: bytes):
         for line in values:
             if not line or not any(cell.strip() for cell in line):
                 continue
-            if len(line) != 3:
-                raise ValueError("Exactly three columns are required")
-            result.append(
-                EnrollmentRow(
-                    student_code=line[0].strip(),
-                    full_name=line[1].strip(),
-                    class_code=line[2].strip(),
-                )
-            )
-            if len(result) > 500:
+            if len(line) != columns:
+                raise ValueError("Unexpected column count")
+            result.append([cell.strip() for cell in line])
+            if len(result) > max_rows:
                 raise ValueError("Too many records")
-        if not 1 <= len(result) <= 500:
-            raise ValueError("Expected 1-500 nonempty rows")
+        if not 1 <= len(result) <= max_rows:
+            raise ValueError("Unexpected row count")
         return result
     except (
         UnicodeError,
@@ -86,5 +81,30 @@ def parse_enrollment_file(filename: str, content: bytes):
         raise DomainError(
             422,
             "IMPORT_FORMAT",
-            "File không hợp lệ: CSV UTF-8/XLSX cần 3 cột dạng text mã SV,họ tên,lớp, không header/công thức và tối đa 500 dòng",
+            f"File không hợp lệ: CSV UTF-8/XLSX cần {columns} cột dạng text, không công thức và tối đa {max_rows} dòng",
         ) from exc
+
+
+def parse_enrollment_file(filename: str, content: bytes):
+    try:
+        return [
+            EnrollmentRow(student_code=row[0], full_name=row[1], class_code=row[2])
+            for row in read_import_rows(filename, content)
+        ]
+    except ValidationError as exc:
+        raise DomainError(422, "IMPORT_FORMAT", "Cột mã SV/họ tên/lớp không hợp lệ") from exc
+
+
+def parse_student_accounts_file(filename: str, content: bytes):
+    rows = read_import_rows(filename, content, columns=4, max_rows=501)
+    header = ["student_code", "full_name", "email", "username"]
+    if rows[0] != header or len(rows) < 2:
+        raise DomainError(
+            422,
+            "IMPORT_HEADER",
+            "Cần header student_code,full_name,email,username và 1–500 dòng hồ sơ",
+        )
+    try:
+        return [StudentAccountRow(**dict(zip(header, row, strict=True))) for row in rows[1:]]
+    except ValidationError as exc:
+        raise DomainError(422, "IMPORT_FORMAT", "Cột hồ sơ vượt kích thước cho phép") from exc

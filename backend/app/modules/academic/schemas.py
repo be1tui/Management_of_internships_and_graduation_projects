@@ -149,3 +149,20 @@ class StaffCreate(Input):
     title: str | None = Field(default=None, max_length=100)
     expertise: str | None = Field(default=None, max_length=5000)
     max_supervisions: int | None = Field(default=None, ge=0)
+
+
+class StudentAccountRow(Input):
+    # Keep malformed cells for per-line preview errors, instead of losing the entire preview.
+    student_code: str = Field(max_length=30)
+    full_name: str = Field(max_length=200)
+    email: str = Field(max_length=250)
+    username: str = Field(max_length=100)
+
+
+class StudentAccountsImport(Input):
+    class_id: UUID
+    source_verified: Literal[True]
+    reason: str = Field(min_length=5, max_length=2000)
+    mode: Literal["PREVIEW", "COMMIT"] = "PREVIEW"
+    rows: list[StudentAccountRow] = Field(min_length=1, max_length=500)
+    preview_token: str | None = Field(default=None, max_length=3000)

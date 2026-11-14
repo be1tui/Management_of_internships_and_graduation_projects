@@ -8,7 +8,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 |---|---|---|
 | 0 — Kiểm kê | DONE (kiểm kê tĩnh) | 100 source, 50 trang, 89 API, 57 bảng; ma trận và SHA256 baseline; còn kiểm chứng từng use case trong phase triển khai |
 | 1 — DB/lõi/Docker | IN_PROGRESS | Docker QA PG17/MinIO/API/Nginx/Mailpit health và restart/persistence PASS; còn backup/restore và nghiệm thu deploy |
-| 2 — Auth/học vụ | IN_PROGRESS | Auth + danh mục/mở đợt/policy/eligibility/ghi danh CSV-XLSX đã test; còn bulk import tài khoản và UI CRUD danh mục/hồ sơ đầy đủ |
+| 2 — Auth/học vụ | IN_PROGRESS | Bulk tài khoản SV CSV/XLSX và UI/SMTP đã test; còn UI CRUD danh mục/hồ sơ/eligibility, quản lý role và phân trang server đầy đủ |
 | 3 — File | TODO | Bytes/MinIO/scanner/download theo scope |
 | 4 — DN/thực tập | TODO | Partnership, quota, placement, hồ sơ/điểm TT |
 | 5 — Đồ án | TODO | Proposal/weekly/submission versions, phản biện |
@@ -76,7 +76,7 @@ Tiếp tục lát cắt auth thật → /me → frontend, bootstrap thủ công,
 ## Trạng thái tiếp tục chính xác
 
 1. Không viết lại baseline/auth/học vụ đã test. Đọc progress, operations, coverage và acceptance-matrix; `git log --oneline` để lấy SHA Phase 2B.
-2. Hoàn tất Phase 2 còn thiếu: bulk preview/commit tài khoản chính thức CSV/XLSX (khác import ghi danh), UI quản lý danh mục/hồ sơ và eligibility, pagination server cho DataTable, E2E đủ auth forms/role scopes/concurrency.
+2. Bulk tài khoản SV CSV/XLSX đã xong lát cắt Phase2C. Tiếp tục UI danh mục/hồ sơ/eligibility, quản lý role/phạm vi và invitation UI, pagination server DataTable, kiểm thử concurrency/auth forms; cán bộ hiện cấp qua invite/profile API, chưa có bulk staff UI.
 3. Phase 3: multipart bytes → MinIO private → scanner thực/quarantine → files metadata → authorization download. Không đánh READY khi chưa scan; sửa file_id trong mọi form sau khi endpoint này thực sự hoạt động.
 4. Tiếp tục Phase 4–8 đúng đặc tả: partnership/tuyển dụng/quota/placement, hồ sơ cuối kỳ, đề tài/versions/tuần/phản biện, hội đồng/lịch/rubric/điểm/khóa/công bố/phúc khảo, dashboard/export/backup restore.
 5. Docker đã truy cập được trong phiên tiếp theo. QA datn-qa đã build/up/PG17/MinIO/restart/persistence PASS; chưa diễn tập backup/restore hoặc nghiệm thu production.
@@ -102,3 +102,14 @@ Tiếp tục lát cắt auth thật → /me → frontend, bootstrap thủ công,
 - Build/up thành công; migrate/storage-init exit 0; db/minio/api/web/mailpit healthy. 12 test baseline PASS trên cả PG17/PG18 (fresh/adopt/repeat/drift).
 - check_qa_stack.py PASS: readiness HTTP thực, SPA fallback, proxy401, DB/object checksum giữ qua restart, bucket private, SMTP app → Mailpit. Marker QA đã dọn; 56 bảng ngoài roles rỗng, roles 8.
 - Chưa có scanner/files workflow, backup/restore hoặc nghiệm thu production. Tiếp tục Phase 2 bulk account import/UI rồi các phase còn thiếu.
+
+## Phase 2C — bulk tài khoản sinh viên từ nguồn chính thức
+
+- Commit hạ tầng đã chốt: `dfb25c5`. Không làm lại baseline/auth/học vụ trước đó.
+- API mới: POST /api/v1/academic/student-accounts/import (JSON), POST /import-file (CSV/XLSX bytes), POST /{user_id}/send-invite. TRAINING theo khoa/lớp, không ADMIN bypass hoặc nhập role từ file.
+- File có header student_code,full_name,email,username; class_id chọn từ catalog thật; source_verified=true và reason bắt buộc. Tối đa 500 hồ sơ/2 MB, cùng bảo vệ XLSX/formula/ZIP của parser đã có.
+- Preview lỗi theo dòng, không ghi/gửi thư. Token ký gắn actor/authz/payload/state; commit khóa đối chiếu lại, atomic. Trùng email/username/mã SV hoặc khác hồ sơ/scope không được merge/bịa/thay dữ liệu. Import lại đúng identity giữ nguyên user/status, không mở khóa hay grant thêm role.
+- Chỉ tạo users INVITED/password NULL + student_profiles + STUDENT scoped faculty + settings + audit/approval. Không eligibility/enrollment và không mật khẩu mặc định. **Commit import không gửi thư** (invitations_sent=0); gửi là thao tác riêng qua SMTP thật, chỉ báo sent sau commit/gửi được xác nhận. Lỗi gửi giữ tài khoản INVITED, không báo thành công giả.
+- Giữ trang TrainingImport/CSS/layout, thêm lựa chọn loại danh sách và panel dùng component hiện có; preview/commit/upload bytes thật, lỗi/loading rõ; gửi lời mời riêng có số lượng SMTP đã xác nhận. File gốc untracked chỉ lưu patch `docs/changes/phase2c-frontend.patch`; component/adapter mới là file riêng của phiên.
+- Test: **56 pytest PASS PG18** (21.14s), **56 PASS PG17 Docker** (21.92s), **8 test TS PASS**, lint/build/Ruff PASS. Edge auth + ghi danh + bulk account smoke PASS, gồm lỗi email, xác nhận nguồn, file bytes, preview/commit, chưa tự gửi email, explicit SMTP thật. PostgreSQL đối chiếu user INVITED/password NULL/mã 00077, không enrollment thừa; fixture rollback.
+- Coverage hiện tại **33/95** call FE khai báo trong OpenAPI, 62 còn thiếu (không phải nghiệm thu V1). Staff bulk/UI CRUD/role-scope/pagination và Phase3–8 chưa hoàn chỉnh.

@@ -73,6 +73,14 @@ Frontend: `npm.cmd ci`, `npm.cmd run lint`, `npm.cmd run build`, `npm.cmd test`.
 - Preview không ghi. Token ký 10 phút gắn payload và state; phải preview lại khi đổi file/quyết định/hồ sơ. Commit transaction toàn file; errors không bỏ qua âm thầm các dòng sai. Hết enrollment_deadline bị chặn.
 - Bulk cấp tài khoản từ CSV/XLSX, UI catalog/profile CRUD đầy đủ và pagination DataTable server còn cần triển khai; không báo hoàn thành các phần này.
 
+### Bulk tài khoản SV (đã triển khai Phase2C)
+
+- Trong TrainingImport chọn “Cấp tài khoản từ danh sách chính thức”. Chọn lớp có sẵn trong phạm vi TRAINING, ghi nguồn/lý do và xác nhận đã đối chiếu hồ sơ chính thức.
+- CSV UTF-8/XLSX có header `student_code,full_name,email,username`, tối đa 500 hồ sơ/2 MB; mã SV là text; không có mật khẩu hay role trong file. Tên chứa dấu phẩy phải được quote trong CSV.
+- POST /academic/student-accounts/import-file với multipart class_id/reason/source_verified/file/mode. JSON tương đương tại /import. Preview trả lỗi từng dòng và token 10 phút; COMMIT gửi lại cùng dữ liệu/token. Identity đã có đúng toàn bộ trường được giữ nguyên, mâu thuẫn không tự merge.
+- Kết quả chỉ tạo INVITED, password NULL, role STUDENT scoped khoa; không tự approved eligibility/enrollment. Không gửi email khi import. Sau đó nhấn gửi lời mời: POST /academic/student-accounts/{id}/send-invite, kiểm scope và SMTP thật; số sent chỉ tăng khi server xác nhận. Không chèn account demo.
+- Backup/outbox/bulk staff/UI CRUD danh mục và pagination đầy đủ vẫn cần làm. Patch phase2c áp dụng lên nguồn sau patch phase2b, không apply lại lên source đang sửa.
+
 ## Backup/restore
 
 Chưa có job backup và chưa nghiệm thu restore. Không hiển thị trạng thái backup thành công. Khi vận hành: bảo trì ngừng ghi, pg_dump custom-format bằng công cụ PostgreSQL đúng phiên bản và sao chép MinIO objects/metadata nhất quán; mã hóa, giới hạn truy cập, kiểm checksum. Phục hồi vào DB/bucket mới, kiểm `check_schema.py`, đếm bản ghi, file checksum và workflow trước khi đổi traffic. Không restore đè DB đang có dữ liệu. Tự động hóa và diễn tập restore còn TODO.

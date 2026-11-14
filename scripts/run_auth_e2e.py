@@ -5,7 +5,9 @@ Requires tests/e2e npm dependencies + installed Edge; uses isolated test cluster
 
 import os
 import secrets
+import socketserver
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -16,10 +18,18 @@ import uvicorn
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 ROOT = Path(__file__).resolve().parents[1]
-os.environ["DATABASE_URL"] = "postgresql+psycopg://datn_test@127.0.0.1:55432/datn_tests"
+test_url = make_url(
+    os.environ.get(
+        "TEST_DATABASE_URL", "postgresql+psycopg://datn_test@127.0.0.1:55432/datn_tests"
+    )
+)
+if test_url.username != "datn_test" or not test_url.database.startswith("datn_"):
+    raise RuntimeError("E2E chỉ chấp nhận database/user kiểm thử riêng")
+os.environ["DATABASE_URL"] = test_url.render_as_string(hide_password=False)
 os.environ["JWT_SECRET"] = secrets.token_urlsafe(48)
 os.environ["STORAGE_ACCESS_KEY"] = "test-only-storage"
 os.environ["STORAGE_SECRET_KEY"] = secrets.token_urlsafe(32)
@@ -115,6 +125,21 @@ with engine.connect() as connection:
     os.environ["DATN_E2E_START"] = now().date().isoformat()
     os.environ["DATN_E2E_END"] = (now() + timedelta(days=90)).date().isoformat()
     os.environ["DATN_E2E_DEADLINE"] = (now() + timedelta(days=10)).date().isoformat()
+    # Actual local SMTP receiver for browser invitation tests; no external emails.
+    sys.path.insert(0, str(ROOT / "backend"))
+    from app.core.config import get_settings
+    from tests.test_auth import SMTPHandler
+
+    smtp_sink = socketserver.ThreadingTCPServer(("127.0.0.1", 0), SMTPHandler)
+    smtp_sink.messages = []
+    smtp_thread = threading.Thread(target=smtp_sink.serve_forever, daemon=True)
+    smtp_thread.start()
+    os.environ["SMTP_HOST"] = "127.0.0.1"
+    os.environ["SMTP_PORT"] = str(smtp_sink.server_address[1])
+    os.environ["SMTP_SECURITY"] = "NONE"
+    os.environ["SMTP_USERNAME"] = ""
+    os.environ["SMTP_PASSWORD"] = ""
+    get_settings.cache_clear()
     app = create_app()
 
     def override_db():
@@ -189,6 +214,21 @@ with engine.connect() as connection:
                 == 1
             )
             assert db.scalar(text("SELECT status FROM course_offerings")) == "ACTIVE"
+            subprocess.run(
+                ["node", "student-accounts-smoke.mjs"],
+                cwd=ROOT / "tests/e2e",
+                env=os.environ.copy(),
+                check=True,
+                creationflags=flags,
+            )
+            bulk = db.execute(
+                text(
+                    "SELECT u.status,u.password_hash,sp.student_code FROM users u JOIN student_profiles sp ON sp.user_id=u.id WHERE u.username='e2e_bulk_student'"
+                )
+            ).one()
+            assert bulk == ("INVITED", None, "00077")
+            assert len(smtp_sink.messages) == 1
+            assert db.scalar(text("SELECT count(*) FROM course_enrollments")) == 1
             print(
                 "PASS PostgreSQL persisted browser profile mutation inside isolated outer transaction"
             )
@@ -197,6 +237,9 @@ with engine.connect() as connection:
             vite.wait(timeout=10)
             server.should_exit = True
             thread.join(timeout=10)
+            smtp_sink.shutdown()
+            smtp_sink.server_close()
+            smtp_thread.join(timeout=2)
             db.close()
             transaction.rollback()
 engine.dispose()

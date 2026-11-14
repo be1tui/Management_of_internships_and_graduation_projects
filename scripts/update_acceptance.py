@@ -22,6 +22,10 @@ evidence = {
     "TC-83": "test_login_me_logout_is_real_and_revokes_immediately",
     "TC-84": "test_role_status_and_authz_version_rechecked (backend); UI multi-tab chưa E2E",
 }
+partial = {
+    "UC-03": "test_student_accounts.py + student-accounts-smoke.mjs: bulk SV/CSV/XLSX đã PASS; UI CRUD danh mục/hồ sơ đầy đủ còn thiếu",
+    "UC-02": "test_academic.py + academic-smoke.mjs: offering/policy PASS; UI danh mục đầy đủ còn thiếu",
+}
 out = [
     "# Ma trận nghiệm thu V1.2",
     "",
@@ -41,11 +45,12 @@ for code in ids:
         "BACKEND_PASS"
         if code in evidence
         else "IN_PROGRESS"
-        if code in {"UC-01", "UC-37", "UC-38", "UC-39", "UC-40", "TC-31", "TC-42"}
+        if code in partial
+        or code in {"UC-01", "UC-37", "UC-38", "UC-39", "UC-40", "TC-31", "TC-42"}
         else "TODO"
     )
     out.append(
-        f"| {code} | {desc} | {status} | {evidence.get(code, 'Còn thiếu testcase đầy đủ/E2E' if status == 'IN_PROGRESS' else 'Chưa triển khai/kiểm thử backend')} |"
+        f"| {code} | {desc} | {status} | {evidence.get(code, partial.get(code, 'Còn thiếu testcase đầy đủ/E2E' if status == 'IN_PROGRESS' else 'Chưa triển khai/kiểm thử backend'))} |"
     )
 (ROOT / "docs/testing/acceptance-matrix.md").write_text(
     "\n".join(out) + "\n", encoding="utf-8"

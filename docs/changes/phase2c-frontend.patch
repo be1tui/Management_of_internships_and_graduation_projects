@@ -1,0 +1,38 @@
+diff --git a/frontend/src/pages/training/TrainingImportPage.tsx b/frontend/src/pages/training/TrainingImportPage.tsx
+--- a/frontend/src/pages/training/TrainingImportPage.tsx
++++ b/frontend/src/pages/training/TrainingImportPage.tsx
+@@ -9,10 +9,12 @@
+ import { FormField, Select, Textarea } from '../../components/ui/input';
+ 
+ import { extractApiErrorMessage } from '../../lib/api-client';
++import { StudentAccountsImportPanel } from './StudentAccountsImportPanel';
+ 
+ export function TrainingImportPage() {
+   const { toast } = useToast();
+   const queryClient = useQueryClient();
++  const [importKind, setImportKind] = useState<'ENROLLMENTS' | 'ACCOUNTS'>('ENROLLMENTS');
+   const [step, setStep] = useState<1 | 2 | 3>(1);
+   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+   const [rawCsv, setRawCsv] = useState('');
+@@ -57,8 +59,12 @@
+     reader.readAsText(file);
+   };
+ 
++  const kindSelector = <FormField label="Loại danh sách"><Select aria-label="Loại danh sách" value={importKind} onChange={(event) => setImportKind(event.target.value as 'ENROLLMENTS' | 'ACCOUNTS')}><option value="ENROLLMENTS">Ghi danh học phần</option><option value="ACCOUNTS">Cấp tài khoản từ danh sách chính thức</option></Select></FormField>;
++  if (importKind === 'ACCOUNTS') return <div className="space-y-6">{kindSelector}<StudentAccountsImportPanel /></div>;
++
+   return (
+     <div className="space-y-6">
++      {kindSelector}
+       <PageHeader
+         title="Import danh sách sinh viên (3 bước)"
+         description="CSV UTF-8/XLSX: kiểm tra hồ sơ chính thức và eligibility APPROVED/OVERRIDDEN trước khi ghi danh. Không tự tạo sinh viên từ file này."
+@@ -84,7 +90,7 @@
+           </div>
+         </CardHeader>
+         <CardContent className="space-y-4">
+-          {step === 1 && <FormField label="Đợt học phần" required><Select value={offeringId} onChange={(e) => setOfferingId(e.target.value)}><option value="">Chọn đợt học phần</option>{academic?.offerings.filter(o => ['OPEN', 'ACTIVE'].includes(o.status)).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></FormField>}
++          {step === 1 && <FormField label="Đợt học phần" required><Select aria-label="Đợt học phần ghi danh" value={offeringId} onChange={(e) => setOfferingId(e.target.value)}><option value="">Chọn đợt học phần</option>{academic?.offerings.filter(o => ['OPEN', 'ACTIVE'].includes(o.status)).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></FormField>}
+           {step === 1 && (
+             <>
+               <div className="flex flex-wrap items-center justify-between gap-2">

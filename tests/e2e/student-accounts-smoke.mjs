@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { chromium } from 'playwright';
+
+const browser = await chromium.launch({ headless: true, channel: 'msedge' });
+const context = await browser.newContext();
+const page = await context.newPage();
+const errors = [];
+page.on('pageerror', error => errors.push(error.message));
+try {
+  await page.goto('http://127.0.0.1:3001/login');
+  await page.locator('#identifier').fill('e2e_training');
+  await page.locator('#password').fill(process.env.DATN_E2E_PASSWORD);
+  await page.getByRole('button', { name: 'Đăng nhập hệ thống', exact: true }).click();
+  await page.waitForURL('**/training/offerings');
+  await page.goto('http://127.0.0.1:3001/training/import');
+  await page.getByRole('combobox', { name: 'Loại danh sách', exact: true }).selectOption('ACCOUNTS');
+  await page.getByRole('combobox', { name: 'Lớp theo hồ sơ chính thức', exact: true }).selectOption({ label: 'E2E_CLASS · E2E' });
+  await page.getByRole('textbox', { name: 'Nguồn danh sách / lý do nhập', exact: true }).fill('Danh sách đã đối chiếu hồ sơ chính thức trong E2E');
+  const previewButton = page.getByRole('button', { name: 'Kiểm tra hồ sơ từ máy chủ', exact: true });
+  await page.getByRole('textbox', { name: 'Nội dung CSV tài khoản', exact: true }).fill('student_code,full_name,email,username\n00077,"Hồ sơ, E2E nhập thật",invalid,e2e_bulk_student');
+  assert.equal(await previewButton.isEnabled(), false);
+  await page.getByRole('checkbox', { name: 'Tôi đã đối chiếu danh sách với hồ sơ chính thức của nhà trường', exact: true }).check();
+  const previewed = page.waitForResponse(r => r.url().endsWith('/academic/student-accounts/import-file'));
+  await previewButton.click();
+  assert.equal((await previewed).status(), 200);
+  await page.getByText('Email không hợp lệ', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Xác nhận nhập tài khoản chính thức', exact: true }).isEnabled(), false);
+  const csv = 'student_code,full_name,email,username\r\n00077,"Hồ sơ, E2E nhập thật",e2e_bulk_student@example.org,e2e_bulk_student\r\n';
+  await page.getByLabel('Tệp danh sách tài khoản', { exact: true }).setInputFiles({ name: 'official.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  const checked = page.waitForResponse(r => r.url().endsWith('/academic/student-accounts/import-file'));
+  await previewButton.click();
+  assert.equal((await checked).status(), 200);
+  await page.getByText('Sẽ tạo hồ sơ INVITED', { exact: true }).waitFor();
+  const committed = page.waitForResponse(r => r.url().endsWith('/academic/student-accounts/import-file'));
+  await page.getByRole('button', { name: 'Xác nhận nhập tài khoản chính thức', exact: true }).click();
+  const response = await committed;
+  assert.equal(response.status(), 200);
+  const data = (await response.json()).data;
+  assert.equal(data.imported_count, 1);
+  assert.equal(data.invitations_sent, 0);
+  await page.getByText('Lời mời được SMTP xác nhận: 0/1. Chưa gửi lời mời.', { exact: true }).waitFor();
+  const invitation = page.waitForResponse(r => r.url().endsWith('/send-invite'));
+  await page.getByRole('button', { name: 'Gửi lời mời cho tài khoản vừa tạo', exact: true }).click();
+  const mailed = await invitation;
+  assert.equal(mailed.status(), 200);
+  assert.equal((await mailed.json()).data.sent, true);
+  await page.getByText('Lời mời được SMTP xác nhận: 1/1.', { exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+  writeFileSync('../.runtime/student-accounts-e2e-result.json', JSON.stringify({ status: 'PASS', checks: ['official-source-required', 'row-errors', 'real-file-bytes', 'preview-before-commit', 'INVITED-without-password', 'no-auto-email', 'explicit-real-SMTP'] }, null, 2));
+} finally {
+  await context.close();
+  await browser.close();
+}

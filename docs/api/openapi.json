@@ -1823,6 +1823,140 @@
           }
         ]
       }
+    },
+    "/api/v1/academic/student-accounts/import": {
+      "post": {
+        "tags": [
+          "academic-accounts"
+        ],
+        "summary": "Import Json",
+        "operationId": "import_json_api_v1_academic_student_accounts_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudentAccountsImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/academic/student-accounts/import-file": {
+      "post": {
+        "tags": [
+          "academic-accounts"
+        ],
+        "summary": "Import File",
+        "operationId": "import_file_api_v1_academic_student_accounts_import_file_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_file_api_v1_academic_student_accounts_import_file_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/academic/student-accounts/{user_id}/send-invite": {
+      "post": {
+        "tags": [
+          "academic-accounts"
+        ],
+        "summary": "Send Invitation",
+        "operationId": "send_invitation_api_v1_academic_student_accounts__user_id__send_invite_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1887,6 +2021,58 @@
           "file"
         ],
         "title": "Body_import_file_api_v1_academic_enrollments_import_file_post"
+      },
+      "Body_import_file_api_v1_academic_student_accounts_import_file_post": {
+        "properties": {
+          "class_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Class Id"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 5,
+            "title": "Reason"
+          },
+          "source_verified": {
+            "type": "boolean",
+            "title": "Source Verified"
+          },
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "PREVIEW",
+              "COMMIT"
+            ],
+            "title": "Mode",
+            "default": "PREVIEW"
+          },
+          "preview_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "class_id",
+          "reason",
+          "source_verified",
+          "file"
+        ],
+        "title": "Body_import_file_api_v1_academic_student_accounts_import_file_post"
       },
       "ChangePassword": {
         "properties": {
@@ -3240,6 +3426,98 @@
           "faculty_id"
         ],
         "title": "StaffCreate"
+      },
+      "StudentAccountRow": {
+        "properties": {
+          "student_code": {
+            "type": "string",
+            "maxLength": 30,
+            "title": "Student Code"
+          },
+          "full_name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Full Name"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 250,
+            "title": "Email"
+          },
+          "username": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Username"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "student_code",
+          "full_name",
+          "email",
+          "username"
+        ],
+        "title": "StudentAccountRow"
+      },
+      "StudentAccountsImport": {
+        "properties": {
+          "class_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Class Id"
+          },
+          "source_verified": {
+            "type": "boolean",
+            "const": true,
+            "title": "Source Verified"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 5,
+            "title": "Reason"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "PREVIEW",
+              "COMMIT"
+            ],
+            "title": "Mode",
+            "default": "PREVIEW"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/StudentAccountRow"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Rows"
+          },
+          "preview_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Token"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "class_id",
+          "source_verified",
+          "reason",
+          "rows"
+        ],
+        "title": "StudentAccountsImport"
       },
       "StudentCreate": {
         "properties": {

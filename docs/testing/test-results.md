@@ -56,3 +56,12 @@ Chưa chạy migration/API/E2E ở thời điểm commit kiểm kê. Xem các c�
 - pytest tests/test_foundation.py -q: **12 PASS PG18** (1.29s); run_qa_tests.py tests/test_foundation.py: **12 PASS PG17** (0.94s), gồm adoption giữ dữ liệu và drift.
 - check_qa_stack.py **PASS**: readiness, proxy401, SPA, private bucket, restart db/minio/api/web giữ marker DB và checksum bytes, SMTP app→Mailpit. Đã dọn đúng marker và xác nhận 56 bảng rỗng/8 roles.
 - Backup/restore, file/scanner và full V1 chưa nghiệm thu. Kết quả trên là QA cục bộ, không phải deploy production.
+
+## Phase 2C — tài khoản chính thức CSV/XLSX
+
+- `pytest -q` PG18: **56 PASS**, 21.14s; `run_qa_tests.py` PG17 Docker: **56 PASS**, 21.92s. Một warning Starlette/httpx vẫn còn, không tắt test.
+- 10 ca mới: preview không ghi/mail, import INVITED không password/eligibility/enrollment, explicit SMTP+activation, exact reimport giữ status, lỗi dòng/email/username/duplicates, source confirmation, actor/scope/tamper, không lộ identity khác khoa, stale preview, DB constraint chặn dòng cuối rollback toàn file, CSV/XLSX bytes/mã 0 đầu, lỗi SMTP không báo sent, STUDENT bị 403/format422.
+- `run_auth_e2e.py`: **PASS** Edge/Vite/FastAPI/PG18 + SMTP receiver TCP thật; auth, ghi danh cũ vẫn PASS, bulk UI buộc xác nhận nguồn, preview email lỗi, upload CSV bytes, commit1/invitations_sent0, explicit gửi mail1. Python kiểm DB INVITED/NULL password/00077 và không tự ghi danh; mọi fixture rollback.
+- `npm.cmd test --prefix frontend`: **8 PASS**; lint/build PASS, CSS hash không đổi; bundle warning >500kB vẫn có. Ruff PASS.
+- New API OpenAPI/coverage cập nhật 33/95 declared; 62 missing. Không gọi kết quả coverage là nghiệm thu nghiệp vụ.
+- Chưa E2E bulk XLSX qua browser, concurrency nhiều connection, bulk staff, toàn 8 role hoặc Phase3–6.
