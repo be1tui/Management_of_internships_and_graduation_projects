@@ -10,7 +10,7 @@ BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa 
 | UC-40 | ## 2.8. Đổi mật khẩu, đăng xuất và quản lý phiên (UC-40) | IN_PROGRESS | Còn thiếu testcase đầy đủ/E2E |
 | UC-41 | Bổ sung use case: UC-37 Đăng nhập và xác thực đa vai trò; UC-38 Xem/cập nhật hồ sơ; UC-39 Quên/đặt lại mật khẩu; UC-40 Đổi mật khẩu, đăng xuất và quản lý phiên; UC-41 Kích hoạt qua lời mời. Các UC được hiện thực qua các API và bảng dữ liệu ở mục 10.8, 11.6, 12.5, 14.5, 16.3. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-01 | Quản trị Đăng nhập/đổi mật khẩu/khôi phục, RBAC, quản lý account. | IN_PROGRESS | Còn thiếu testcase đầy đủ/E2E |
-| UC-02 | Đào tạo Mở năm học, học kỳ, đợt, thời hạn, chính sách điểm. | IN_PROGRESS | test_academic.py + academic-smoke.mjs: offering/policy PASS; UI danh mục đầy đủ còn thiếu |
+| UC-02 | Đào tạo Mở năm học, học kỳ, đợt, thời hạn, chính sách điểm. | IN_PROGRESS | test_academic.py + academic-smoke.mjs + catalog-smoke.mjs: tạo/xem khoa/chương trình/lớp/học kỳ từ rỗng, offering/policy PASS; sửa/xóa danh mục còn thiếu |
 | UC-03 | Đào tạo Nhập danh sách SV, lớp/ngành, đăng ký học phần Excel. | IN_PROGRESS | test_student_accounts.py + student-accounts-smoke.mjs: bulk SV/CSV/XLSX đã PASS; UI CRUD danh mục/hồ sơ đầy đủ còn thiếu |
 | UC-04 | Khoa Lập GVHD và chỉ tiêu; phân công từng sinh viên. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-05 | Khoa Xác thực pháp nhân/hợp đồng liên kết doanh nghiệp. | TODO | Chưa triển khai/kiểm thử backend |

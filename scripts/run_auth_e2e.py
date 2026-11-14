@@ -87,39 +87,10 @@ with engine.connect() as connection:
     db.execute(
         text("INSERT INTO user_settings(user_id) VALUES (:uid)"), {"uid": trainer}
     )
-    faculty = db.scalar(
-        text(
-            "INSERT INTO faculties(code,name) VALUES ('E2E','Khoa kiểm thử E2E') RETURNING id"
-        )
-    )
-    program = db.scalar(
-        text(
-            "INSERT INTO programs(faculty_id,code,name) VALUES (:id,'E2E','Chương trình E2E') RETURNING id"
-        ),
-        {"id": faculty},
-    )
-    cls = db.scalar(
-        text(
-            "INSERT INTO student_classes(program_id,code,cohort) VALUES (:id,'E2E_CLASS','E2E') RETURNING id"
-        ),
-        {"id": program},
-    )
     student = db.scalar(
         text(
             "INSERT INTO users(username,email,status) VALUES ('e2e_student','e2e_student@example.org','INVITED') RETURNING id"
         )
-    )
-    db.execute(
-        text(
-            "INSERT INTO student_profiles(user_id,student_code,full_name,class_id) VALUES (:id,'E2E_SV','Tên, Sinh viên E2E',:class)"
-        ),
-        {"id": student, "class": cls},
-    )
-    db.execute(
-        text(
-            "INSERT INTO academic_terms(academic_year,semester,start_date,end_date) VALUES ('E2E',1,:start,:end)"
-        ),
-        {"start": now().date(), "end": (now() + timedelta(days=180)).date()},
     )
     db.commit()
     os.environ["DATN_E2E_START"] = now().date().isoformat()
@@ -192,6 +163,25 @@ with engine.connect() as connection:
                 db.scalar(text("SELECT phone FROM users WHERE id=:uid"), {"uid": uid})
                 == "0900123456"
             )
+            subprocess.run(
+                ["node", "catalog-smoke.mjs"],
+                cwd=ROOT / "tests/e2e",
+                env=os.environ.copy(),
+                check=True,
+                creationflags=flags,
+            )
+            for table in ["faculties", "programs", "student_classes", "academic_terms"]:
+                assert db.scalar(text(f"SELECT count(*) FROM {table}")) == 1
+            cls = db.scalar(
+                text("SELECT id FROM student_classes WHERE code='E2E_CLASS'")
+            )
+            db.execute(
+                text(
+                    "INSERT INTO student_profiles(user_id,student_code,full_name,class_id) VALUES (:id,'E2E_SV','Tên, Sinh viên E2E',:class)"
+                ),
+                {"id": student, "class": cls},
+            )
+            db.commit()
             subprocess.run(
                 ["node", "academic-smoke.mjs"],
                 cwd=ROOT / "tests/e2e",

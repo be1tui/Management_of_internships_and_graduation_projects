@@ -8,7 +8,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 |---|---|---|
 | 0 — Kiểm kê | DONE (kiểm kê tĩnh) | 100 source, 50 trang, 89 API, 57 bảng; ma trận và SHA256 baseline; còn kiểm chứng từng use case trong phase triển khai |
 | 1 — DB/lõi/Docker | IN_PROGRESS | Docker QA PG17/MinIO/API/Nginx/Mailpit health và restart/persistence PASS; còn backup/restore và nghiệm thu deploy |
-| 2 — Auth/học vụ | IN_PROGRESS | Bulk SV và phân trang admin đã test; còn UI CRUD danh mục/hồ sơ/eligibility, quản lý role/phạm vi và các luồng còn thiếu |
+| 2 — Auth/học vụ | IN_PROGRESS | Bulk SV, admin paging, eligibility và tạo/xem danh mục qua UI đã test; còn sửa/xóa danh mục, hồ sơ, role/phạm vi và các luồng còn thiếu |
 | 3 — File | TODO | Bytes/MinIO/scanner/download theo scope |
 | 4 — DN/thực tập | TODO | Partnership, quota, placement, hồ sơ/điểm TT |
 | 5 — Đồ án | TODO | Proposal/weekly/submission versions, phản biện |
@@ -33,7 +33,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 
 ## Bước tiếp theo
 
-Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility đã kiểm thử. Tiếp tục UI danh mục/hồ sơ và quản lý quyền/phạm vi còn thiếu của Phase2, rồi Phase3–8. Không tạo user demo trong app DB.
+Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility/tạo danh mục đã kiểm thử. Tiếp tục sửa/xóa danh mục có kiểm soát, UI hồ sơ và quản lý quyền/phạm vi còn thiếu của Phase2, rồi Phase3–8. Không tạo user demo trong app DB.
 
 ## Lát cắt Phase 1 đã code và kiểm thử
 
@@ -76,7 +76,7 @@ Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility đã k
 ## Trạng thái tiếp tục chính xác
 
 1. Không viết lại baseline/auth/học vụ đã test. Đọc progress, operations, coverage và acceptance-matrix; `git log --oneline` để lấy SHA Phase 2B.
-2. Bulk SV Phase2C và admin paging Phase2D đã xong lát cắt. Tiếp tục UI danh mục/hồ sơ/eligibility, quản lý role/phạm vi và invitation UI, concurrency/auth forms; cán bộ hiện cấp qua invite/profile API, chưa có bulk staff UI. Các DataTable nghiệp vụ khác nối server khi API tương ứng được triển khai.
+2. Phase2C/2D/2E và tạo/xem danh mục Phase2F đã kiểm thử. Tiếp tục sửa/xóa danh mục có kiểm soát, UI hồ sơ, quản lý role/phạm vi và invitation UI, concurrency/auth forms; cán bộ hiện cấp qua invite/profile API, chưa có bulk staff UI. Các DataTable nghiệp vụ khác nối server khi API tương ứng được triển khai.
 3. Phase 3: multipart bytes → MinIO private → scanner thực/quarantine → files metadata → authorization download. Không đánh READY khi chưa scan; sửa file_id trong mọi form sau khi endpoint này thực sự hoạt động.
 4. Tiếp tục Phase 4–8 đúng đặc tả: partnership/tuyển dụng/quota/placement, hồ sơ cuối kỳ, đề tài/versions/tuần/phản biện, hội đồng/lịch/rubric/điểm/khóa/công bố/phúc khảo, dashboard/export/backup restore.
 5. Docker đã truy cập được trong phiên tiếp theo. QA datn-qa đã build/up/PG17/MinIO/restart/persistence PASS; chưa diễn tập backup/restore hoặc nghiệm thu production.
@@ -141,3 +141,20 @@ Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility đã k
 - Trang import thêm lựa chọn điều kiện, panel dùng UI kit/DataTable/ApprovalModal hiện có, file bytes/preview lỗi/lưu/xét duyệt/filter/paging thật; đổi dữ liệu hoặc offering hủy preview cũ. Giữ routes/layout/CSS. Source gốc lưu bằng phase2e patch + SHA, component mới thuộc phiên.
 - **65 pytest PASS PG18** (24.79s), **65 PASS PG17 Docker** (26.54s), 8 TS PASS, lint/build/Ruff PASS. Lần regression trung gian có 5 lỗi setup fixture sau auto-fix Ruff xóa import; đã sửa cách đăng ký fixture, không bỏ test. E2E Edge PG17 PASS toàn bộ auth/bulk/admin và luồng học vụ: tạo đợt/policy → preview eligibility lỗi → upload CSV thật → PENDING → OVERRIDDEN qua modal có reason → ghi danh ACTIVE. Fixture rollback.
 - Giới hạn: chưa E2E upload XLSX qua browser (API XLSX đã PASS), chưa test concurrency nhiều connection, chưa UI CRUD danh mục/hồ sơ hoặc quản lý role/scope đầy đủ. Phase2 và toàn V1 vẫn chưa nghiệm thu.
+
+## Phase 2F — tạo/xem danh mục học vụ từ giao diện
+
+- Phase2E đã commit `63721d3`. Nút Danh mục học vụ trong trang Đợt học phần mở panel dùng Card/Input/Select/DataTable hiện có; không thêm route/sidebar hoặc sửa CSS/layout.
+- Khoa → chương trình → lớp → học kỳ tạo qua 4 API POST đã có; typed adapter mới, chọn quan hệ từ catalog thật, validate required/độ dài/ngày, hiển thị lỗi server và giữ form khi thất bại. Thành công chỉ sau API commit; invalidate catalog/offering để form ghi danh/bulk/policy nhận ID thật.
+- UI chỉ cho quyền TRAINING toàn trường tạo khoa/học kỳ; chương trình/lớp lấy faculty scope còn hiệu lực từ /me, không coi grant riêng offering là quyền tạo danh mục khoa. Backend tiếp tục là nơi quyết định quyền; không ADMIN bypass.
+- E2E mới bắt đầu khi cả 4 bảng danh mục rỗng, tạo bằng browser, thử mã khoa trùng nhận 409 và form còn nguyên, reload đọc lại DB. Runner đã bỏ seed danh mục; Python kiểm mỗi bảng đúng 1 dòng rồi dùng chính các ID đó cho academic/bulk/admin regression. Toàn fixture rollback. Typecheck/build/Ruff PASS; CSS asset hash không đổi. Sửa lỗi TS inference ban đầu và accessible label của trường bắt buộc trước khi PASS.
+- Chỉ phần tạo/xem đã hoàn thành; chưa sửa/xóa danh mục hoặc UI hồ sơ. Không coi Phase2 DONE. Coverage tĩnh hiện 40/102 call FE có path/method backend, 62 thiếu; không phải tỷ lệ nghiệm thu.
+- Docker build trực tiếp FAIL vì lockfile người dùng có sẵn thiếu package native/optional Linux. SHA Git của file giữ nguyên `617d783363c23b199434846f23da7cb498d0978f`; không stage/ghi đè. Script prepare_frontend_qa_context.py tạo context ignored dùng lock HEAD sau kiểm dependency/version/source/integrity giữ nguyên, không nâng version. Build/up bằng QA override đã PASS, migrate/storage-init exit0, stack healthy; check_qa_stack.py PASS readiness/proxy/private bucket/restart DB+object/SMTP và dọn marker. Cần sửa đồng bộ working-tree lock trước build/deploy trực tiếp; không gọi lần build lỗi là PASS.
+- Cuối phiên kiểm PG18 schema/count PASS: 56 bảng ngoài roles rỗng, roles 8; QA PG17 cũng sạch sau kiểm runtime. Trạng thái stop stack/cluster và commit tiếp tục ghi bên dưới.
+
+## Bàn giao sau Phase2E/2F
+
+- Commit Phase2E: `63721d3`. Phase2F được commit kế tiếp với tiêu đề “tạo danh mục khoa chương trình lớp và học kỳ trên giao diện”; lấy SHA bằng git log. Không viết lại các luồng đã PASS.
+- Đã stop toàn bộ project datn-qa (services exit0) và cluster test PG18 :55432; giữ volumes/data, không tác động host :5432. Env QA vẫn ignored; không push/commit secret.
+- Bước kế tiếp Phase2: sửa/xóa danh mục có kiểm tra tham chiếu và lưu quyết định, UI hồ sơ SV/cán bộ, quản lý role/scope/thời hạn và invitation UI, kiểm concurrency + auth forms + browser XLSX. Sau đó Phase3 files/scanner, Phase4–8. Chưa nghiệm thu V1.
+- Khi kiểm Docker lại: đọc G31 và operations, lock working tree còn lỗi optional packages, dùng QA context đã kiểm chứng nếu cần giữ nguyên thay đổi người dùng; đừng gọi npm install trong Docker để lách lock. Baseline patch frontend áp dụng nối tiếp 2/2b/2c/2d/2e/2f, không chạy lại script kết nối cũ lên source đã sửa.

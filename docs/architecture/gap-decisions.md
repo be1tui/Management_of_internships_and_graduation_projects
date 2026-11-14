@@ -61,3 +61,8 @@ Các ma trận sinh tĩnh là bằng chứng kiểm kê, không phải bằng ch
 
 - G28: điều kiện tham gia lấy từ quyết định học vụ chính thức, không suy từ GPA/credits. UI mới trong trang import, không thêm route/sidebar. CSV/XLSX header student_code,status,reason; chỉ import PENDING/APPROVED/REJECTED; OVERRIDDEN qua review có reason và approval_events. Nhập điều kiện không tạo user/enrollment.
 - G29: GET eligibility nay phân trang server mặc định 25, meta COUNT/search/status/sort; adapter mới nhận envelope. Review cần đợt OPEN/ACTIVE và expected_status; sửa lỗi preview lộ hồ sơ khác khoa, ghi audit review và lịch sử từng quyết định import. Không đổi DDL/trigger.
+
+## Cập nhật danh mục và kiểm tra đóng gói Phase2F
+
+- G30: tạo/xem khoa/chương trình/lớp/học kỳ từ trang Đợt học phần bằng API đã có, tối thiểu UI để khởi tạo hệ thống rỗng. Không thêm route/sidebar. Sửa/xóa danh mục có dữ liệu liên quan, hồ sơ và quản lý quyền vẫn chưa triển khai đầy đủ.
+- G31: lockfile working tree đã sửa từ trước phiên, thiếu platform packages khiến Docker npm ci FAIL. Giữ nguyên file người dùng. QA có script tạo build context riêng bằng lock HEAD; chỉ cho phép nếu root dependency và version/source/integrity package còn lại đều giống HEAD. Không đổi build production sang npm install, không nâng dependency ngầm. Cần sửa đồng bộ lock hiện tại trước deploy working tree; không gọi bản build lỗi là PASS.

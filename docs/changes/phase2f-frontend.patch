@@ -1,0 +1,35 @@
+diff --git a/frontend/src/pages/training/TrainingOfferingsPage.tsx b/frontend/src/pages/training/TrainingOfferingsPage.tsx
+--- a/frontend/src/pages/training/TrainingOfferingsPage.tsx
++++ b/frontend/src/pages/training/TrainingOfferingsPage.tsx
+@@ -14,12 +14,14 @@
+ import type { CourseOffering } from '../../types';
+ import { ApprovalModal } from '../../components/common/ApprovalModal';
+ import { extractApiErrorMessage } from '../../lib/api-client';
++import { AcademicCatalogPanel } from './AcademicCatalogPanel';
+ const NEXT_STATUS: Partial<Record<CourseOffering['status'], CourseOffering['status']>> = { DRAFT: 'OPEN', OPEN: 'ACTIVE', ACTIVE: 'CLOSED', CLOSED: 'ARCHIVED' };
+ 
+ export function TrainingOfferingsPage() {
+   const { toast } = useToast();
+   const queryClient = useQueryClient();
+   const [termId, setTermId] = useState('');
++  const [showCatalog, setShowCatalog] = useState(false);
+   const [facultyId, setFacultyId] = useState('');
+   const [transitionTarget, setTransitionTarget] = useState<CourseOffering | null>(null);
+   const { data: catalog } = useQuery({ queryKey: ['academic-catalog'], queryFn: () => gradesApi.getAcademicCatalog() });
+@@ -71,13 +73,14 @@
+         title="Quản lý Đợt học phần tích hợp (12 tín chỉ)"
+         description="Thiết lập học kỳ, thời hạn ghi danh và danh sách sinh viên đủ điều kiện tham gia học phần."
+         actions={
+-          <Button onClick={() => setOpenCreate(true)}>
++          <><Button variant="outline" onClick={() => setShowCatalog(value => !value)}>Danh mục học vụ</Button><Button onClick={() => setOpenCreate(true)}>
+             <Plus className="h-4 w-4" />
+             Mở đợt học phần mới
+-          </Button>
++          </Button></>
+         }
+       />
+ 
++      {showCatalog && <AcademicCatalogPanel />}
+       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+         {offerings.map((o) => (
+           <Card key={o.id}>

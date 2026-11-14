@@ -81,3 +81,11 @@ Chưa chạy migration/API/E2E ở thời điểm commit kiểm kê. Xem các c�
 - Full regression PG18 **65 PASS** (24.79s), PG17 Docker **65 PASS** (26.54s). Regression trung gian có 5 lỗi setup fixture do Ruff xóa import được dùng bằng cơ chế pytest; đã sửa đăng ký fixture và chạy lại đủ suite. Không bỏ testcase.
 - `run_qa_tests.py --browser` PASS: Edge/Vite/FastAPI → PG17. Auth/bulk SV/admin regression và academic flow từ tạo offering/policy đến upload CSV eligibility, lỗi mã UNKNOWN, PENDING → OVERRIDDEN qua modal, filter rỗng và enrollment ACTIVE qua UI. Python kiểm DB; toàn fixture rollback.
 - 8 TS PASS, lint/build/Ruff PASS. CSS asset vẫn index-DcZYCec2.css; chunk >500kB và Starlette/httpx deprecation còn tồn tại. XLSX API PASS, browser XLSX/concurrency nhiều connection chưa test.
+
+## Phase 2F — danh mục từ database rỗng
+
+- `run_qa_tests.py --browser` PASS PG17 với catalog-smoke mới: empty state bốn bảng, tạo khoa/chương trình/lớp/học kỳ bằng API từ UI, duplicate faculty 409 hiển thị lỗi và giữ form, reload thấy dữ liệu. Runner bỏ seed 4 bảng; Python kiểm count mỗi bảng=1 trước luồng mở đợt/policy/eligibility/enrollment và bulk/admin regression. Tất cả rollback sau test.
+- Lint/typecheck/build/Ruff PASS. Lần đầu TS inference mutation và E2E locator label có dấu required chưa đúng; đã sửa return async/accessible label và chạy lại browser đạt, không báo PASS cho lần lỗi. CSS asset index-DcZYCec2.css không đổi; bundle >500kB còn warning.
+- Không đổi backend/DDL ở lát cắt 2F, dùng lại 65 pytest PASS trên PG17/PG18 của 2E. Chưa E2E catalog với từng scope role; API scope có test_academic.py trước đó. Sửa/xóa danh mục/UI hồ sơ chưa triển khai.
+- Docker build working tree **FAIL** npm ci do lock người dùng đã thiếu native optional packages từ trước phiên. Đối chiếu version/source/integrity giữ nguyên với lock HEAD, tạo QA context riêng (không đổi file người dùng), build/up **PASS**; Linux lint/build PASS, JS/CSS asset khớp host. Lần tạo context trong restricted token có Access denied ở Dockerfile; chạy tạo context bằng cùng quyền Docker đã thành công.
+- `check_qa_stack.py` bản mới PASS PG17: canonical schema/readiness/SPA/API proxy401/private bucket/restart persistence/SMTP Mailpit; dọn marker. Check PG18 cuối phiên PASS schema/56 bảng rỗng/8 roles. Đây là QA code+lock đã commit, chưa nghiệm thu build trực tiếp working tree/production.

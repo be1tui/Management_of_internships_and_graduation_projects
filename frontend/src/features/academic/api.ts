@@ -49,6 +49,18 @@ export interface AccountImportResult {
 }
 
 export const academicApi = {
+  async createFaculty(input: { code: string; name: string }) {
+    return (await apiClient.post<ApiResponse<AcademicCatalog['faculties'][number]>>('/academic/faculties', input)).data.data;
+  },
+  async createProgram(input: { faculty_id: string; code: string; name: string }) {
+    return (await apiClient.post<ApiResponse<AcademicCatalog['programs'][number]>>('/academic/programs', input)).data.data;
+  },
+  async createClass(input: { program_id: string; code: string; cohort: string }) {
+    return (await apiClient.post<ApiResponse<Omit<AcademicCatalog['classes'][number], 'faculty_id'>>>('/academic/classes', input)).data.data;
+  },
+  async createTerm(input: { academic_year: string; semester: number; start_date: string; end_date: string }) {
+    return (await apiClient.post<ApiResponse<AcademicTerm>>('/academic/terms', input)).data.data;
+  },
   async eligibility(offeringId: string, params: { page: number; page_size: number; search?: string; sort?: string; status?: EligibilityStatus }) {
     return (await apiClient.get<ApiResponse<EligibilityCheck[]>>('/academic/eligibility', { params: { offering_id: offeringId, ...params } })).data;
   },

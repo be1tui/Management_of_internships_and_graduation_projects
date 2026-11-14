@@ -25,7 +25,7 @@ evidence = {
 partial = {
     "UC-34": "test_admin_pagination.py + admin-pagination-smoke.mjs: audit/search/filter/page PASS; backup/restore và lưu trữ vận hành còn thiếu",
     "UC-03": "test_student_accounts.py + student-accounts-smoke.mjs: bulk SV/CSV/XLSX đã PASS; UI CRUD danh mục/hồ sơ đầy đủ còn thiếu",
-    "UC-02": "test_academic.py + academic-smoke.mjs: offering/policy PASS; UI danh mục đầy đủ còn thiếu",
+    "UC-02": "test_academic.py + academic-smoke.mjs + catalog-smoke.mjs: tạo/xem khoa/chương trình/lớp/học kỳ từ rỗng, offering/policy PASS; sửa/xóa danh mục còn thiếu",
 }
 out = [
     "# Ma trận nghiệm thu V1.2",
