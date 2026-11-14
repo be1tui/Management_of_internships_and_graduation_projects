@@ -33,6 +33,7 @@ export function StudentAccountsImportPanel() {
         setResult(data);
         toast({ title: `Đã tạo ${data.imported_count} tài khoản, giữ nguyên ${data.skipped_count ?? 0} hồ sơ đã có`, description: 'Chưa gửi lời mời kích hoạt.', variant: 'success' });
         void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+        void queryClient.invalidateQueries({ queryKey: ['academic-students'] });
       }
     },
     onError: (err) => { setError(extractApiErrorMessage(err)); },

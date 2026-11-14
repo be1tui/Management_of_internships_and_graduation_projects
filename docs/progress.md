@@ -8,7 +8,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 |---|---|---|
 | 0 — Kiểm kê | DONE (kiểm kê tĩnh) | 100 source, 50 trang, 89 API, 57 bảng; ma trận và SHA256 baseline; còn kiểm chứng từng use case trong phase triển khai |
 | 1 — DB/lõi/Docker | IN_PROGRESS | Docker QA PG17/MinIO/API/Nginx/Mailpit health và restart/persistence PASS; còn backup/restore và nghiệm thu deploy |
-| 2 — Auth/học vụ | IN_PROGRESS | Bulk SV, admin paging, eligibility và CRUD danh mục có kiểm soát qua UI đã test; còn hồ sơ, role/phạm vi và các luồng còn thiếu |
+| 2 — Auth/học vụ | IN_PROGRESS | Bulk SV, admin paging, eligibility, CRUD danh mục, danh sách/đính chính tên/lời mời SV qua UI đã test; còn hồ sơ cán bộ, chuyển lớp/khoa, role/phạm vi và các luồng còn thiếu |
 | 3 — File | TODO | Bytes/MinIO/scanner/download theo scope |
 | 4 — DN/thực tập | TODO | Partnership, quota, placement, hồ sơ/điểm TT |
 | 5 — Đồ án | TODO | Proposal/weekly/submission versions, phản biện |
@@ -33,7 +33,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 
 ## Bước tiếp theo
 
-Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility/CRUD danh mục đã kiểm thử. Tiếp tục UI hồ sơ và quản lý quyền/phạm vi còn thiếu của Phase2, rồi Phase3–8. Không tạo user demo trong app DB.
+Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility/CRUD danh mục/hồ sơ SV đã kiểm thử. Tiếp tục hồ sơ cán bộ, chuyển lớp/khoa và quản lý quyền/phạm vi còn thiếu của Phase2, rồi Phase3–8. Không tạo user demo trong app DB.
 
 ## Lát cắt Phase 1 đã code và kiểm thử
 
@@ -167,5 +167,16 @@ Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility/CRUD d
 - **72 pytest PASS PG18** (31.71s), **72 PASS PG17 Docker** (34.36s), 8 TS PASS, lint/build/Ruff PASS. 7 test mới: CRUD 4 danh mục; stale sửa/xóa; reason; FK giữ hồ sơ; học kỳ đang dùng; RBAC/parent; 2 kết nối thật với 2 actor tranh revision, đúng 1 commit + 1 STALE_CATALOG và 1 audit. Edge E2E PG17 PASS sửa tên có reason/xóa khoa tạm/xóa khoa đang dùng bị409, cùng regression auth/academic/bulk/admin. Coverage 45/107 declared, 62 thiếu, không phải nghiệm thu.
 - Lần thử concurrency đầu sai fixture ACTIVE thiếu password; sau khi sửa, cleanup history bị trigger append-only chặn. Đã giữ trigger/lịch sử, disable actor/revoke session và đổi tên riêng DB test PG18 cũ thành datn_catalog_concurrency; tạo datn_tests mới rỗng, không DROP/TRUNCATE/import chồng. Test nay dùng datn_catalog_concurrency riêng trên PG17/PG18, giữ audit evidence và luôn disable actor/revoke session/remove role sau test. Không gọi DB concurrency là rỗng; DB test chính dùng rollback fixture.
 - Bước tiếp theo thay cho mục bàn giao cũ: UI hồ sơ SV/cán bộ, role/scope/thời hạn, invitation UI, concurrency auth/import, browser XLSX và Phase3–8. Chưa nghiệm thu V1. Lock người dùng giữ nguyên, QA dùng context riêng theo G31.
-- Đóng gói API/web với QA context lock chuẩn đã build PASS. Lệnh up stack + check_qa_stack lần cuối **CHƯA CHẠY**: automatic approval review không hoàn tất do tài khoản hết hạn mức; lệnh bị từ chối trước thực thi, không phải đánh giá unsafe. Không ghi kết quả runtime cũ thành PASS cho mã mới. PG17 db/minio/mailpit và PG18 test cluster đã được khởi động trong phiên, chưa xác nhận stop cuối phiên; không lặp mục stop của phiên trước như trạng thái hiện tại.
-- Phần 2G đã code/test đạt ở phạm vi nêu trên, còn chốt Git local và probe runtime cuối khi quyền thực thi khả dụng. Không làm lại mã; xem git status và message tests/.runtime/catalog-changes-commit.txt. Không stage frontend/package-lock.json (thay đổi trước phiên, SHA Git 617d783363c23b199434846f23da7cb498d0978f) hoặc nguồn gốc untracked.
+- Đóng gói API/web với QA context lock chuẩn build PASS. Lệnh up/check_qa_stack đầu bị automatic approval review chặn trước thực thi do usage limit; sau khi user tiếp tục, xét duyệt hoạt động lại. Đã up/check_qa_stack PASS bản 2G: readiness/SPA/proxy/private S3/restart persistence/SMTP và cleanup marker. Đây là kết quả chạy mới, không dùng lại probe cũ.
+- Phase2G đã commit `da62911`. Không làm lại mã. Không stage frontend/package-lock.json (thay đổi trước phiên, SHA Git 617d783363c23b199434846f23da7cb498d0978f) hoặc nguồn gốc untracked.
+
+## Phase 2H — danh sách hồ sơ SV, đính chính tên và lời mời sau reload
+
+- GET /api/v1/academic/students phân trang/count/search/sort server, filter class_id/account_status; JOIN hồ sơ/lớp/khoa/username/email thật. TRAINING toàn trường/khoa, không cấp quyền danh tính từ grant riêng offering; ADMIN/STUDENT không bypass. Không trả password/token/hash phiên.
+- PATCH /academic/students/{user_id} chỉ nhận full_name/expected_revision/reason; trim tên/lý do, lock theo thứ tự chung account import/invite rồi actor/session/profile. Stale409, scope404, parent/email/student_code/status không thuộc DTO422. Approval/audit trước/sau cùng commit; không tạo enrollment/eligibility/role hoặc đổi mật khẩu/email.
+- UI trong trang import chọn Hồ sơ và lời mời sinh viên, DataTable server/search/filter, chọn đính chính và modal reason. Mã SV giữ 0 đầu. Có gửi lại lời mời INVITED từ danh sách đã lưu sau reload, SMTP endpoint thật; lỗi/sent theo kết quả server. Bulk import invalidate danh sách hồ sơ. Không thêm route/sidebar/CSS; file gốc lưu patch phase2h + baseline SHA.
+- **75 pytest PASS PG18** (42.67s), **75 PASS PG17** (35.53s). Ba test mới kiểm 28 records/paging/count/filter/search literal/allowlist, không auth secrets, name correction/audit/identity unchanged/stale, reason/blank422, scope khoa/offering/ADMIN/STUDENT. Edge PG17 PASS auth/catalog/academic/bulk/profile/admin; đính chính tên → reload đọc DB → gửi lại invite, SMTP receiver xác nhận tổng 2 thư. Fixture rollback DB chính.
+- Lint/build/Ruff PASS; 8 TS PASS trong cùng phiên (không thay business-rules sau lần chạy). Linux API/web build QA context PASS, CSS asset giữ index-DcZYCec2.css. Coverage 47/109 declared, 62 thiếu, không phải nghiệm thu V1. Còn warning bundle >500kB/Starlette-httpx.
+- Tiếp tục hồ sơ cán bộ + validity/scope khi tạo staff, role/scope/thời hạn/invitation, chuyển lớp/khoa có đồng bộ lịch sử, concurrency auth/import, browser XLSX và Phase3–8. Chưa nghiệm thu toàn Phase2/V1.
+- Bản 2H đã up và check_qa_stack mới PASS readiness/SPA/proxy/private storage/restart DB+object/SMTP, marker đã dọn. Check PG18 schema/56 bảng ngoài roles rỗng/roles8 PASS; PG17 DB chính sạch trong probe. Verify hai DB concurrency PASS: audit được giữ, mọi actor DISABLED/session revoked/role grants0.
+- Cuối phiên đã stop datn-qa (services exit0) và riêng PG18 test cluster :55432, giữ data/volumes; host :5432 không bị sửa/dừng. Commit 2G `da62911`; phần 2H chốt commit tiếp theo với tiêu đề tra cứu hồ sơ sinh viên/đính chính tên/lời mời. Không viết lại phần đã PASS; không chạy script kết nối frontend cũ hoặc ghi đè baseline SHA.

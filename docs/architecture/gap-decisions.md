@@ -71,3 +71,9 @@ Các ma trận sinh tĩnh là bằng chứng kiểm kê, không phải bằng ch
 
 - G32: edit giữ parent khoa/chương trình cố định, chỉ sửa mã/tên/khóa hoặc học kỳ chưa có đợt. Chuyển khoa/chương trình hoặc sửa mốc học kỳ đang có đợt cần luồng quyết định riêng, không âm thầm chuyển qua CRUD. Delete bảo vệ bằng FK gốc, không CASCADE. Reason + audit before/after + approval và revision snapshot bắt buộc, FOR UPDATE chặn ghi đè đồng thời.
 - G33: concurrency test cần commit để kết nối khác nhìn thấy dữ liệu, trong khi approval/audit append-only không thể cleanup bằng DELETE. Dùng DB datn_catalog_concurrency riêng, actor vô hiệu hóa/session revoked/roles removed sau ca; giữ lịch sử như bằng chứng. Datn_tests/datn_adopt vẫn cô lập và rollback bình thường. Không áp dụng cleanup destructive hoặc nới trigger.
+
+## Hồ sơ sinh viên Phase2H
+
+- G34: TRAINING toàn trường/khoa có GET /academic/students phân trang/search/sort/filter theo lớp/account_status, DTO JOIN email/username/lớp/khoa và revision; không trả auth secrets. Grant riêng offering chỉ dùng nghiệp vụ offering, không cho sửa danh tính hoặc đọc toàn bộ hồ sơ khoa.
+- G35: PATCH /academic/students/{id} hiện chỉ đính chính full_name chính thức với reason/revision/lock/audit/approval. Mã SV, lớp, email/tài khoản không nhận trong DTO; chuyển lớp/khoa/đổi danh tính cần luồng riêng để đồng bộ role/enrollment/history. Không tự cấp thêm quyền, eligibility hay enrollment từ đính chính tên.
+- G36: danh sách hồ sơ trong trang import cho phép gửi lại lời mời INVITED sau reload bằng endpoint SMTP đã có; không phụ thuộc created_user_ids lưu tạm của bulk panel. Bulk commit invalidate academic-students. Không tạo seed hoặc giả sent khi server lỗi.

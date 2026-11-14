@@ -56,6 +56,15 @@ class ProgramEdit(FacultyCreate, CatalogDecision):
     pass  # Parent faculty is immutable here; transfer requires a separate decision flow.
 
 
+class StudentNameEdit(CatalogDecision):
+    full_name: str = Field(min_length=1, max_length=200)
+
+    @field_validator("full_name", mode="before")
+    @classmethod
+    def trim_name(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
 class ClassEdit(CatalogDecision):
     code: str = Field(min_length=1, max_length=50)
     cohort: str = Field(min_length=1, max_length=30)

@@ -1,7 +1,13 @@
 import { apiClient } from '../../lib/api-client';
-import type { AcademicTerm, ApiResponse } from '../../types';
+import type { AcademicTerm, ApiResponse, UserStatus } from '../../types';
 
 interface CatalogDecision { expected_revision: string; reason: string }
+
+export interface StudentProfile {
+  user_id: string; student_code: string; full_name: string; class_id: string; class_code: string;
+  cohort: string; faculty_id: string; faculty_name: string; username: string; email: string;
+  account_status: UserStatus; revision: string;
+}
 
 export interface AcademicCatalog {
   faculties: Array<{ id: string; code: string; name: string; revision: string }>;
@@ -51,6 +57,12 @@ export interface AccountImportResult {
 }
 
 export const academicApi = {
+  async studentProfiles(params: { page: number; page_size: number; search?: string; sort?: string; account_status?: UserStatus; class_id?: string }) {
+    return (await apiClient.get<ApiResponse<StudentProfile[]>>('/academic/students', { params })).data;
+  },
+  async correctStudentName(userId: string, input: CatalogDecision & { full_name: string }) {
+    return (await apiClient.patch<ApiResponse<StudentProfile>>(`/academic/students/${userId}`, input)).data.data;
+  },
   async editFaculty(id: string, input: CatalogDecision & { code: string; name: string }) {
     return (await apiClient.patch<ApiResponse<AcademicCatalog['faculties'][number]>>(`/academic/faculties/${id}`, input)).data;
   },

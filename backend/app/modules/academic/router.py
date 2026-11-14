@@ -8,9 +8,10 @@ from sqlalchemy.orm import Session
 from app.core.pagination import Page
 from app.core.permissions import Principal, require_role
 from app.db.session import get_db
-from app.modules.academic import repository, schemas, service
+from app.modules.academic import repository, schemas, service, student_profiles
 from app.modules.academic.catalog_changes import change_catalog
 from app.modules.academic.import_files import parse_eligibility_file, parse_enrollment_file
+from app.modules.admin.schemas import UserStatusFilter
 
 router = APIRouter(prefix="/api/v1/academic", tags=["academic"])
 training = require_role("TRAINING")
@@ -124,6 +125,41 @@ def staff(
     db: Session = Depends(get_db),
 ):
     return {"data": service.create_staff(db, principal, payload)}
+
+
+@router.get("/students")
+def list_students(
+    page: Annotated[Page, Query()],
+    search: str | None = Query(None, max_length=200),
+    account_status: UserStatusFilter | None = None,
+    class_id: UUID | None = None,
+    sort: Literal[
+        "student_code",
+        "-student_code",
+        "full_name",
+        "-full_name",
+        "class_code",
+        "-class_code",
+        "account_status",
+        "-account_status",
+    ] = "student_code",
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    rows, total = student_profiles.list_profiles(
+        db, principal, page, search, account_status, class_id, sort
+    )
+    return {"data": rows, "meta": page.meta(total)}
+
+
+@router.patch("/students/{user_id}")
+def correct_student_name(
+    user_id: UUID,
+    payload: schemas.StudentNameEdit,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": student_profiles.correct_name(db, principal, user_id, payload)}
 
 
 @router.get("/offerings")

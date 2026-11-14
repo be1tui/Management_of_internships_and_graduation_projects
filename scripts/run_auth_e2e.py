@@ -219,6 +219,22 @@ with engine.connect() as connection:
             assert bulk == ("INVITED", None, "00077")
             assert len(smtp_sink.messages) == 1
             assert db.scalar(text("SELECT count(*) FROM course_enrollments")) == 1
+            subprocess.run(
+                ["node", "student-profiles-smoke.mjs"],
+                cwd=ROOT / "tests/e2e",
+                env=os.environ.copy(),
+                check=True,
+                creationflags=flags,
+            )
+            assert (
+                db.scalar(
+                    text(
+                        "SELECT full_name FROM student_profiles WHERE student_code='00077'"
+                    )
+                )
+                == "Họ tên đã đính chính E2E"
+            )
+            assert len(smtp_sink.messages) == 2
             # More than the old 25-record API default to catch client-only pagination.
             for index in range(31):
                 pager_id = db.scalar(

@@ -24,7 +24,7 @@ evidence = {
 }
 partial = {
     "UC-34": "test_admin_pagination.py + admin-pagination-smoke.mjs: audit/search/filter/page PASS; backup/restore và lưu trữ vận hành còn thiếu",
-    "UC-03": "test_student_accounts.py + student-accounts-smoke.mjs: bulk SV/CSV/XLSX đã PASS; UI CRUD danh mục/hồ sơ đầy đủ còn thiếu",
+    "UC-03": "test_student_accounts.py + test_student_profiles.py + bulk/profile smoke: bulk SV, list/đính chính tên/audit/lời mời sau reload PASS; staff/chuyển lớp/khoa và hồ sơ đầy đủ còn thiếu",
     "UC-02": "test_academic.py + test_catalog_changes.py + academic/catalog smoke: CRUD danh mục có reason/scope/FK/revision và 2 connection PASS, offering/policy PASS; các luồng Phase2 khác còn thiếu",
 }
 out = [
