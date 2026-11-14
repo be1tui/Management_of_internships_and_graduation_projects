@@ -1,0 +1,108 @@
+diff --git a/frontend/src/pages/faculty/FacultyInternshipGradesPage.tsx b/frontend/src/pages/faculty/FacultyInternshipGradesPage.tsx
+--- a/frontend/src/pages/faculty/FacultyInternshipGradesPage.tsx
++++ b/frontend/src/pages/faculty/FacultyInternshipGradesPage.tsx
+@@ -13,12 +13,16 @@
+ import { FilePreview } from '../../components/files/FilePreview';
+ import { DataTable, type DataColumn } from '../../components/data-table/DataTable';
+ import { Button } from '../../components/ui/button';
++import { FormField, Input } from '../../components/ui/input';
+ 
+ export function FacultyInternshipGradesPage() {
+   const { toast } = useToast();
+   const queryClient = useQueryClient();
+   const [selected, setSelected] = useState<EnrichedPlacement | null>(null);
+   const [decision, setDecision] = useState<{ submission: InternshipSubmission; action: 'VERIFIED' | 'CHANGES_REQUESTED' } | null>(null);
++  const [officialScore, setOfficialScore] = useState('');
++  const [evaluatorName, setEvaluatorName] = useState('');
++  const [evaluationDecision, setEvaluationDecision] = useState<{ row: EnrichedPlacement; action: 'VERIFIED' | 'CHANGES_REQUESTED'; score: string; name: string } | null>(null);
+ 
+   const [page, setPage] = useState(1);
+   const [search, setSearch] = useState('');
+@@ -50,6 +54,26 @@
+     onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
+   });
+ 
++  const verifyEvaluationMutation = useMutation({
++    mutationFn: ({ snapshot, reason }: { snapshot: NonNullable<typeof evaluationDecision>; reason: string }) => {
++      const evaluation = snapshot.row.company_evaluation;
++      const submission = snapshot.row.submission;
++      if (!evaluation?.revision || !submission?.revision) throw new Error('Cần tải lại đúng phiếu và phiên bản hồ sơ.');
++      return internshipsApi.verifyCompanyEvaluation(evaluation.id, {
++        decision: snapshot.action, expected_revision: evaluation.revision, expected_submission_revision: submission.revision, reason,
++        score: snapshot.action === 'VERIFIED' ? snapshot.score : undefined,
++        evaluator_name: snapshot.action === 'VERIFIED' ? snapshot.name : undefined,
++      });
++    },
++    onSuccess: () => {
++      toast({ title: 'Đã ghi quyết định đối chiếu phiếu DN', description: 'Chưa phê duyệt điểm Thực tập hoặc công bố điểm.', variant: 'success' });
++      setEvaluationDecision(null); setSelected(null); setOfficialScore(''); setEvaluatorName('');
++      void queryClient.invalidateQueries({ queryKey: ['placements'] });
++      void queryClient.invalidateQueries({ queryKey: ['internship-history'] });
++    },
++    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
++  });
++
+   const columns: DataColumn<EnrichedPlacement>[] = [
+     {
+       key: 'student_name',
+@@ -107,6 +131,7 @@
+           variant="outline"
+           onClick={() => {
+             setSelected(r);
++            setOfficialScore(''); setEvaluatorName('');
+           }}
+         >
+           Đối chiếu hồ sơ
+@@ -196,8 +221,15 @@
+                 <>
+                   <FilePreview fileId={selected.company_evaluation.signed_file_id} fileName={selected.company_evaluation.signed_file_name} mimeType={selected.company_evaluation.signed_mime_type} sizeBytes={selected.company_evaluation.signed_size_bytes} />
+                   <p>Điểm sinh viên tự khai: {selected.company_evaluation.self_declared_score ?? 'Chưa khai'}. Đối chiếu hồ sơ không tự xác nhận điểm.</p>
+-                  <Button size="sm" disabled>Xác minh phiếu & Chốt điểm TT</Button>
+-                  <p>Quy trình xác minh điểm và phê duyệt điểm Thực tập chưa được mở.</p>
++                  {selected.company_evaluation.status === 'VERIFIED' && <p>Điểm trên phiếu đã đối chiếu: {formatScore(selected.company_evaluation.score)} · Người đánh giá: {selected.company_evaluation.evaluator_name}</p>}
++                  {selected.source === 'EXTERNAL' && selected.submission?.status === 'VERIFIED' && selected.company_evaluation.status === 'PENDING' ? <>
++                    <FormField label="Điểm trên phiếu đã đối chiếu (0–10)" required><Input aria-label="Điểm trên phiếu đã đối chiếu" type="number" min={0} max={10} step="0.01" value={officialScore} onChange={(e) => setOfficialScore(e.target.value)} /></FormField>
++                    <FormField label="Người đánh giá trên phiếu đã xác minh" required><Input aria-label="Người đánh giá trên phiếu đã xác minh" value={evaluatorName} onChange={(e) => setEvaluatorName(e.target.value)} /></FormField>
++                    <Button size="sm" disabled={!officialScore.trim() || evaluatorName.trim().length < 2 || verifyEvaluationMutation.isPending} onClick={() => setEvaluationDecision({ row: selected, action: 'VERIFIED', score: officialScore, name: evaluatorName.trim() })}>Xác minh phiếu DN</Button>
++                    <Button size="sm" variant="outline" disabled={verifyEvaluationMutation.isPending} onClick={() => setEvaluationDecision({ row: selected, action: 'CHANGES_REQUESTED', score: '', name: '' })}>Yêu cầu bổ sung phiếu DN</Button>
++                  </> : selected.company_evaluation.status === 'PENDING' && <p>Cần xác minh bộ hồ sơ đạt trước khi đối chiếu phiếu và điểm DN.</p>}
++                  <Button size="sm" disabled>Phê duyệt điểm TT</Button>
++                  <p>Phê duyệt điểm Thực tập là bước riêng chưa được mở; xác minh phiếu không công bố điểm cho sinh viên.</p>
+                 </>
+               ) : (
+                 <p className="text-slate-500">Chưa có phiếu đánh giá từ doanh nghiệp hoặc sinh viên.</p>
+@@ -224,6 +256,11 @@
+           }
+         }}
+       />
++      <ApprovalModal open={Boolean(evaluationDecision)} onOpenChange={(open) => !open && setEvaluationDecision(null)}
++        title={evaluationDecision?.action === 'VERIFIED' ? 'Xác minh điểm trên phiếu DN' : 'Yêu cầu bổ sung phiếu đánh giá DN'}
++        description={evaluationDecision ? `${evaluationDecision.row.student_name} · ${evaluationDecision.row.company_evaluation?.signed_file_name}. ${evaluationDecision.action === 'VERIFIED' ? `Điểm đối chiếu: ${evaluationDecision.score}; người đánh giá: ${evaluationDecision.name}.` : 'Bộ hồ sơ sẽ được mở để sinh viên nộp phiên bản bổ sung, giữ nguyên phiếu cũ.'} Ghi căn cứ liên hệ/đối chiếu; không phê duyệt điểm TT hoặc công bố điểm.` : undefined}
++        confirmLabel="Gửi quyết định phiếu DN" loading={verifyEvaluationMutation.isPending}
++        onSubmit={(reason) => { if (evaluationDecision) verifyEvaluationMutation.mutate({ snapshot: evaluationDecision, reason }); }} />
+     </div>
+   );
+ }
+diff --git a/frontend/src/features/internships/api.ts b/frontend/src/features/internships/api.ts
+--- a/frontend/src/features/internships/api.ts
++++ b/frontend/src/features/internships/api.ts
+@@ -179,7 +179,7 @@
+ 
+   async verifyCompanyEvaluation(
+     evaluationId: string,
+-    payload: { decision: 'VERIFIED' | 'CHANGES_REQUESTED'; score?: number; reason?: string },
++    payload: { decision: 'VERIFIED' | 'CHANGES_REQUESTED'; score?: string; evaluator_name?: string; reason: string; expected_revision: string; expected_submission_revision: string },
+   ) {
+     const res = await apiClient.patch<ApiResponse<CompanyEvaluation>>(
+       `/company-evaluations/${evaluationId}/verify`,
+diff --git a/frontend/src/types/models.ts b/frontend/src/types/models.ts
+--- a/frontend/src/types/models.ts
++++ b/frontend/src/types/models.ts
+@@ -415,6 +415,7 @@
+ }
+ 
+ export interface CompanyEvaluation {
++  revision?: string;
+   self_declared_score?: string | null;
+   signed_mime_type?: string;
+   signed_size_bytes?: number;

@@ -100,7 +100,7 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | internships.submitFinalInternship | POST `/internship-placements/${placementId}/final-submission` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | internships.submitCompanyEvaluation | POST `/internship-placements/${placementId}/evaluation` | TODO — chưa có API |
 | internships.verifySubmission | PATCH `/internship-submissions/${submissionId}/verify` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
-| internships.verifyCompanyEvaluation | PATCH `/company-evaluations/${evaluationId}/verify` | TODO — chưa có API |
+| internships.verifyCompanyEvaluation | PATCH `/company-evaluations/${evaluationId}/verify` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | internships.listPartnerships | GET `/enterprise-partnerships` | TODO — chưa có API |
 | internships.createPartnership | POST `/enterprise-partnerships` | TODO — chưa có API |
 | internships.approvePartnership | PATCH `/enterprise-partnerships/${id}/approve` | TODO — chưa có API |
@@ -129,7 +129,7 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | theses.assignReviewer | POST `/reviewer-assignments` | TODO — chưa có API |
 | theses.submitReviewerEvaluation | POST `/reviewer-assignments/${reviewerAssignmentId}/evaluation` | TODO — chưa có API |
 
-Tổng: 71/124 request frontend có method/path khai báo; 53 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
+Tổng: 72/124 request frontend có method/path khai báo; 52 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
 
 ## API backend bổ sung
 

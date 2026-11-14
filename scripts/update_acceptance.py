@@ -23,6 +23,7 @@ evidence = {
     "TC-84": "test_role_status_and_authz_version_rechecked (backend); UI multi-tab chưa E2E",
 }
 partial = {
+    "TC-11": "test_company_verification.py + company-verification-smoke.mjs: phiếu SV PENDING/NULL, Khoa đối chiếu score/reason/signer/CAS rồi VERIFIED, không tạo TT/công bố; grading_protection chặn nguồn đã dùng. Chưa API phê duyệt/khóa TT và correction.",
     "TC-12": "test_internship_submissions.py + internship-submission-smoke.mjs: 3 tài liệu/file_id/phiếu PENDING điểm NULL/review/version-history PASS; chưa chấm TT và partner flow",
     "UC-11": "test_external_requests.py + external-company-smoke.mjs: enrollment/READY file_id/consent-version/submit/list/replacement-history; còn kiểm race độc lập và nghiệm thu toàn luồng TT",
     "UC-12": "test_external_requests.py + external-company-smoke.mjs: FACULTY scope, VERIFYING/reason/revision, APPROVED mới tạo EXTERNAL placement, notifications; còn kiểm concurrency độc lập",

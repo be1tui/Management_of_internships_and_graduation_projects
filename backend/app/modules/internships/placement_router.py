@@ -8,10 +8,25 @@ from sqlalchemy.orm import Session
 from app.core.pagination import Page
 from app.core.permissions import Principal, require_principal
 from app.db.session import get_db
+from app.modules.internships import evaluation_service
 from app.modules.internships import placement_service as service
-from app.modules.internships.submission_schemas import FinalSubmission, SubmissionReview
+from app.modules.internships.submission_schemas import (
+    EvaluationReview,
+    FinalSubmission,
+    SubmissionReview,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["internship-submissions"])
+
+
+@router.patch("/company-evaluations/{evaluation_id}/verify")
+def verify_evaluation(
+    evaluation_id: UUID,
+    payload: EvaluationReview,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": evaluation_service.verify(db, principal, evaluation_id, payload)}
 
 
 @router.get("/internship-placements")

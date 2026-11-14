@@ -503,6 +503,43 @@ with engine.connect() as connection:
                 assert db.scalar(text("SELECT count(*) FROM internship_grades")) == 0
                 assert db.scalar(text("SELECT count(*) FROM final_grades")) == 0
             assert len(smtp_sink.messages) == 3
+            verification_result = subprocess.run(
+                ["node", "company-verification-smoke.mjs"],
+                cwd=ROOT / "tests/e2e",
+                env=os.environ.copy(),
+                capture_output=True,
+                check=False,
+                text=True,
+                encoding="utf-8",
+                creationflags=flags,
+            )
+            (ROOT / "tests/.runtime/company-verification-browser.log").write_text(
+                verification_result.stdout + verification_result.stderr,
+                encoding="utf-8",
+            )
+            assert verification_result.returncode == 0, (
+                "See tests/.runtime/company-verification-browser.log"
+            )
+            with lock:
+                assert (
+                    db.scalar(
+                        text(
+                            "SELECT count(*) FROM company_evaluations WHERE status='VERIFIED' AND score=0"
+                        )
+                    )
+                    == 1
+                )
+                assert (
+                    db.scalar(
+                        text(
+                            "SELECT count(*) FROM company_evaluations WHERE status='PENDING' AND score IS NULL"
+                        )
+                    )
+                    == 1
+                )
+                assert db.scalar(text("SELECT count(*) FROM internship_grades")) == 0
+                assert db.scalar(text("SELECT count(*) FROM final_grades")) == 0
+            assert len(smtp_sink.messages) == 3
         finally:
             vite.terminate()
             vite.wait(timeout=10)

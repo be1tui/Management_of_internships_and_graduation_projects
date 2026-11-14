@@ -9,6 +9,7 @@ from app.modules.academic.catalog_changes import with_revision
 from app.modules.admin.service import search_pattern
 from app.modules.files import service as files
 from app.modules.internships.external_service import faculty_scope
+from app.modules.internships.grading_protection import assert_source_mutable
 
 JOIN = """FROM internship_placements p JOIN course_enrollments ce ON ce.id=p.enrollment_id
     JOIN course_offerings o ON o.id=ce.offering_id JOIN student_profiles sp ON sp.user_id=ce.student_id
@@ -91,7 +92,7 @@ def submission(db, submission_id, scope):
         if scope == "student":
             # Official marks are not exposed through a document DTO before publication.
             evaluation["score"] = None
-        result["company_evaluation"] = evaluation
+        result["company_evaluation"] = with_revision("company_evaluations", evaluation)
     return with_revision("internship_submissions", result)
 
 
@@ -200,6 +201,7 @@ def ready_file(db, principal, file_id, kind):
 def submit(db, principal, placement_id, payload):
     lock_actor(db, principal)
     row = placement(db, principal, placement_id, "student", lock=True)
+    assert_source_mutable(db, placement_id, row["enrollment_id"])
     current = enriched(db, row, "student")
     if current["revision"] != payload.expected_revision:
         raise DomainError(
@@ -309,6 +311,7 @@ def review(db, principal, submission_id, payload):
         text("SELECT id FROM users WHERE id=:id FOR KEY SHARE"), {"id": initial["student_id"]}
     )
     row = placement(db, principal, pid, "faculty", lock=True)
+    assert_source_mutable(db, pid, row["enrollment_id"])
     latest = db.scalar(
         text(
             "SELECT id FROM internship_submissions WHERE placement_id=:id ORDER BY version DESC LIMIT 1"

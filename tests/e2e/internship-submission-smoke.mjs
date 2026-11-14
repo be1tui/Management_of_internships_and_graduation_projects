@@ -43,7 +43,7 @@ async function decide(button, status) {
   const downloadPromise = faculty.waitForEvent('download');
   await faculty.getByRole('button', { name: 'Tải', exact: true }).first().click();
   assert.deepEqual(readFileSync(await (await downloadPromise).path()), pdf);
-  assert.equal(await faculty.getByRole('button', { name: 'Xác minh phiếu & Chốt điểm TT', exact: true }).isDisabled(), true);
+  assert.equal(await faculty.getByRole('button', { name: 'Phê duyệt điểm TT', exact: true }).isDisabled(), true);
   await faculty.getByRole('button', { name: button, exact: true }).click();
   const modal = faculty.getByRole('dialog').filter({ has: faculty.getByRole('button', { name: 'Gửi quyết định hồ sơ', exact: true }) });
   await modal.locator('textarea').fill('Đối chiếu bộ hồ sơ, minh chứng và yêu cầu theo phiên bản E2E');

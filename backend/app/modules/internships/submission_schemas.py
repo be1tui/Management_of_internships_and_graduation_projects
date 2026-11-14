@@ -37,3 +37,23 @@ class SubmissionReview(Input):
     decision: Literal["VERIFIED", "CHANGES_REQUESTED"]
     expected_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
     reason: str = Field(min_length=3, max_length=2000)
+
+
+class EvaluationReview(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    decision: Literal["VERIFIED", "CHANGES_REQUESTED"]
+    expected_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    expected_submission_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    reason: str = Field(min_length=3, max_length=2000)
+    score: Decimal | None = Field(default=None, ge=0, le=10, max_digits=4, decimal_places=2)
+    evaluator_name: str | None = Field(default=None, min_length=2, max_length=200)
+
+    @model_validator(mode="after")
+    def verification(self):
+        if self.decision == "VERIFIED" and (self.score is None or self.evaluator_name is None):
+            raise ValueError("Cần điểm và tên người đánh giá đã được đối chiếu trên phiếu")
+        if self.decision == "CHANGES_REQUESTED" and (
+            self.score is not None or self.evaluator_name is not None
+        ):
+            raise ValueError("Yêu cầu bổ sung không được ghi điểm hay người đánh giá đã xác minh")
+        return self
