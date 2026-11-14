@@ -31,8 +31,17 @@ if test_url.username != "datn_test" or not test_url.database.startswith("datn_")
     raise RuntimeError("E2E chỉ chấp nhận database/user kiểm thử riêng")
 os.environ["DATABASE_URL"] = test_url.render_as_string(hide_password=False)
 os.environ["JWT_SECRET"] = secrets.token_urlsafe(48)
-os.environ["STORAGE_ACCESS_KEY"] = "test-only-storage"
-os.environ["STORAGE_SECRET_KEY"] = secrets.token_urlsafe(32)
+from dotenv import dotenv_values
+
+qa_values = dotenv_values(ROOT / "tests/.runtime/qa.env")
+assert qa_values["POSTGRES_USER"] == "datn_test"
+os.environ["STORAGE_ENDPOINT"] = "127.0.0.1:19000"
+os.environ["STORAGE_ACCESS_KEY"] = qa_values["MINIO_ROOT_USER"]
+os.environ["STORAGE_SECRET_KEY"] = qa_values["MINIO_ROOT_PASSWORD"]
+os.environ["STORAGE_BUCKET"] = "datn-file-tests"
+os.environ["STORAGE_SECURE"] = "false"
+os.environ["SCANNER_HOST"] = "127.0.0.1"
+os.environ["SCANNER_PORT"] = "13310"
 os.environ["COOKIE_SECURE"] = "false"
 os.environ["WEB_ORIGIN"] = "http://127.0.0.1:3001"
 os.environ["API_PROXY_TARGET"] = "http://127.0.0.1:8001"
@@ -111,6 +120,12 @@ with engine.connect() as connection:
     os.environ["SMTP_USERNAME"] = ""
     os.environ["SMTP_PASSWORD"] = ""
     get_settings.cache_clear()
+    from app.modules.files import scanner, storage
+
+    s3 = storage.client()
+    if not s3.bucket_exists(get_settings().storage_bucket):
+        s3.make_bucket(get_settings().storage_bucket)
+    assert scanner.command(b"PING") == "PONG"
     app = create_app()
 
     def override_db():
@@ -337,6 +352,29 @@ with engine.connect() as connection:
             print(
                 "PASS PostgreSQL persisted browser profile mutation inside isolated outer transaction"
             )
+            activation = httpx.post(
+                "http://127.0.0.1:8001/api/v1/auth/accept-invitation",
+                json={
+                    "token": email_token(smtp_sink.messages[:2]),
+                    "new_password": os.environ["DATN_E2E_PASSWORD"],
+                },
+                headers={"X-DATN-CSRF": "1", "Origin": os.environ["WEB_ORIGIN"]},
+            )
+            assert activation.status_code == 200, activation.status_code
+            from tests.test_files import pdf
+
+            pdf_path = ROOT / "tests/.runtime/e2e-cv.pdf"
+            pdf_path.write_bytes(pdf())
+            os.environ["DATN_E2E_CV_PATH"] = str(pdf_path)
+            subprocess.run(
+                ["node", "student-cvs-smoke.mjs"],
+                cwd=ROOT / "tests/e2e",
+                env=os.environ.copy(),
+                check=True,
+                creationflags=flags,
+            )
+            assert db.scalar(text("SELECT count(*) FROM student_cvs")) == 1
+            assert db.scalar(text("SELECT status FROM files")) == "READY"
         finally:
             vite.terminate()
             vite.wait(timeout=10)
@@ -345,7 +383,11 @@ with engine.connect() as connection:
             smtp_sink.shutdown()
             smtp_sink.server_close()
             smtp_thread.join(timeout=2)
-            db.close()
-            transaction.rollback()
+            try:
+                for key in db.scalars(text("SELECT object_key FROM files")):
+                    s3.remove_object(get_settings().storage_bucket, key)
+            finally:
+                db.close()
+                transaction.rollback()
 engine.dispose()
 print("All E2E users/sessions/audit rolled back; production database untouched")

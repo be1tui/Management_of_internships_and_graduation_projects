@@ -8,6 +8,8 @@ from app.modules.academic.account_router import router as academic_accounts_rout
 from app.modules.academic.router import router as academic_router
 from app.modules.admin.router import router as admin_router
 from app.modules.auth.router import router as auth_router
+from app.modules.files.cv_router import router as cv_router
+from app.modules.files.router import router as files_router
 from app.modules.health.router import router as health_router
 from app.modules.notifications.router import router as notifications_router
 
@@ -18,6 +20,8 @@ def create_app():
     app.add_middleware(RequestLoggingMiddleware)
     install_exception_handlers(app)
     app.include_router(health_router)
+    app.include_router(files_router)
+    app.include_router(cv_router)
     app.include_router(auth_router)
     app.include_router(admin_router)
     app.include_router(notifications_router)

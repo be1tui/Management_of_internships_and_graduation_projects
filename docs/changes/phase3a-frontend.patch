@@ -1,0 +1,417 @@
+diff --git a/frontend/src/components/files/FileUploadDropzone.tsx b/frontend/src/components/files/FileUploadDropzone.tsx
+--- a/frontend/src/components/files/FileUploadDropzone.tsx
++++ b/frontend/src/components/files/FileUploadDropzone.tsx
+@@ -2,7 +2,8 @@
+ import { UploadCloud, FileText, X, AlertCircle } from 'lucide-react';
+ import { UPLOAD_RULES, validateFileUpload, type UploadCategory } from '../../lib/business-rules';
+ import { formatFileSize } from '../../lib/format';
+-import { internshipsApi } from '../../features/internships/api';
++import { filesApi } from '../../features/files/api';
++import { extractApiErrorMessage } from '../../lib/api-client';
+ import type { FileRecord } from '../../types';
+ 
+ export interface UploadedFileItem {
+@@ -31,6 +32,8 @@
+   helperText,
+ }: FileUploadDropzoneProps) {
+   const inputRef = useRef<HTMLInputElement | null>(null);
++  const busyRef = useRef(false);
++  const [pending, setPending] = useState<FileRecord | null>(null);
+   const [dragOver, setDragOver] = useState(false);
+   const [uploading, setUploading] = useState(false);
+   const [progress, setProgress] = useState(0);
+@@ -39,7 +42,7 @@
+   const rule = UPLOAD_RULES[category];
+ 
+   const handleSelectedFiles = async (fileList: FileList | null) => {
+-    if (!fileList || fileList.length === 0) return;
++    if (busyRef.current || !fileList || fileList.length === 0) return;
+     setError(null);
+     const chosen = multiple ? Array.from(fileList) : [fileList[0]];
+     const nextUploaded: UploadedFileItem[] = [];
+@@ -53,35 +56,34 @@
+     }
+ 
+     setUploading(true);
+-    setProgress(25);
++    busyRef.current = true;
++    setPending(null);
++    if (!multiple) onChange([]);
++    setProgress(0);
+     try {
+       for (let i = 0; i < chosen.length; i += 1) {
+         const f = chosen[i];
+-        setProgress(Math.round(((i + 0.5) / chosen.length) * 85));
+-        const record: FileRecord = await internshipsApi.uploadFileMetadata({
+-          name: f.name,
+-          mime_type: f.type || 'application/octet-stream',
+-          size_bytes: f.size,
+-        });
+-        const previewUrl =
+-          f.type === 'application/pdf' || f.type.startsWith('image/')
+-            ? URL.createObjectURL(f)
+-            : undefined;
++        const record = await filesApi.upload(f, category, setProgress);
++        if (record.status !== 'READY' || !record.scanned_at) {
++          setPending(record);
++          throw new Error(`File ${record.original_name}: ${record.status}. Chưa được phép sử dụng.`);
++        }
+         nextUploaded.push({
+           file_id: record.id,
+           name: record.original_name,
+           size_bytes: record.size_bytes,
+           mime_type: record.mime_type,
+-          preview_url: previewUrl,
+         });
++        onChange(multiple ? [...files, ...nextUploaded] : [...nextUploaded]);
+       }
+       setProgress(100);
+       onChange(multiple ? [...files, ...nextUploaded] : nextUploaded);
+-    } catch {
+-      setError('Tải tệp lên thất bại. Vui lòng thử lại.');
++    } catch (err) {
++      setError(extractApiErrorMessage(err, 'Tải tệp lên thất bại. Vui lòng thử lại.'));
+     } finally {
+       setUploading(false);
+-      setTimeout(() => setProgress(0), 500);
++      busyRef.current = false;
++      setProgress(0);
+       if (inputRef.current) inputRef.current.value = '';
+     }
+   };
+@@ -122,6 +124,7 @@
+         <input
+           ref={inputRef}
+           type="file"
++          disabled={uploading}
+           className="hidden"
+           multiple={multiple}
+           accept={rule.extensions.join(',')}
+@@ -144,7 +147,7 @@
+               style={{ width: `${progress}%` }}
+             />
+           </div>
+-          <p className="text-xs text-slate-500 dark:text-slate-400">Đang tải lên... {progress}%</p>
++          <p className="text-xs text-slate-500 dark:text-slate-400">{progress < 100 ? `Đang tải lên... ${progress}%` : 'Đã gửi bytes, đang kiểm tra và quét ClamAV...'}</p>
+         </div>
+       )}
+ 
+@@ -156,6 +159,23 @@
+           <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+           <span>{error}</span>
+         </p>
++      )}
++      {pending?.status === 'FAILED' && (
++        <button type="button" disabled={uploading} className="text-xs text-indigo-600" onClick={async () => {
++          if (busyRef.current) return;
++          busyRef.current = true;
++          setUploading(true);
++          setError(null);
++          try {
++            const record = await filesApi.scan(pending.id);
++            setPending(record);
++            if (record.status !== 'READY' || !record.scanned_at) throw new Error(`Kết quả quét: ${record.status}. File vẫn bị chặn.`);
++            const item = { file_id: record.id, name: record.original_name, size_bytes: record.size_bytes, mime_type: record.mime_type };
++            onChange(multiple ? [...files, item] : [item]);
++            setPending(null);
++          } catch (err) { setError(extractApiErrorMessage(err)); }
++          finally { busyRef.current = false; setUploading(false); }
++        }}>Thử quét lại file đã lưu</button>
+       )}
+ 
+       {files.length > 0 && (
+@@ -176,6 +196,7 @@
+               </div>
+               <button
+                 type="button"
++                disabled={uploading}
+                 aria-label={`Xóa tệp ${item.name}`}
+                 onClick={() => onChange(files.filter((f) => f.file_id !== item.file_id))}
+                 className="rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-rose-600"
+diff --git a/frontend/src/components/files/FilePreview.tsx b/frontend/src/components/files/FilePreview.tsx
+--- a/frontend/src/components/files/FilePreview.tsx
++++ b/frontend/src/components/files/FilePreview.tsx
+@@ -1,10 +1,13 @@
+-import React, { useState } from 'react';
++import React, { useEffect, useState } from 'react';
+ import * as Dialog from '@radix-ui/react-dialog';
+-import { Eye, FileText, Download, X, ShieldCheck } from 'lucide-react';
++import { Eye, FileText, Download, X } from 'lucide-react';
++import { filesApi } from '../../features/files/api';
++import { extractApiErrorMessage } from '../../lib/api-client';
+ import { Button } from '../ui/button';
+ import { formatFileSize } from '../../lib/format';
+ 
+ export interface FilePreviewProps {
++  fileId?: string;
+   fileName: string;
+   sizeBytes?: number;
+   mimeType?: string;
+@@ -14,26 +17,37 @@
+ }
+ 
+ export function FilePreview({
++  fileId,
+   fileName,
+   sizeBytes,
+   mimeType,
+-  previewUrl,
+   subtitle,
+   watermarkText,
+ }: FilePreviewProps) {
+   const [open, setOpen] = useState(false);
++  const [previewUrl, setPreviewUrl] = useState<string>();
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState<string>();
++  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
+   const isImage = mimeType?.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(fileName);
+   const isPdf = mimeType === 'application/pdf' || /\.pdf$/i.test(fileName);
+ 
+-  const handleMockDownload = () => {
+-    const content = `Tài liệu mô phỏng: ${fileName}\nHệ thống Quản lý Thực tập & Đồ án Tốt nghiệp\n`;
+-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+-    const url = previewUrl || URL.createObjectURL(blob);
+-    const a = document.createElement('a');
+-    a.href = url;
+-    a.download = fileName;
+-    a.click();
+-    if (!previewUrl) URL.revokeObjectURL(url);
++  const load = async (download: boolean) => {
++    if (!fileId || busy) return;
++    setBusy(true);
++    setError(undefined);
++    try {
++      const blob = await filesApi.bytes(fileId);
++      const url = URL.createObjectURL(blob);
++      if (download) {
++        const a = document.createElement('a');
++        a.href = url;
++        a.download = fileName;
++        a.click();
++        setTimeout(() => URL.revokeObjectURL(url), 1000);
++      } else { setPreviewUrl(url); setOpen(true); }
++    } catch (err) { setError(extractApiErrorMessage(err)); }
++    finally { setBusy(false); }
+   };
+ 
+   return (
+@@ -48,22 +62,24 @@
+               {fileName}
+             </p>
+             <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+-              {sizeBytes ? formatFileSize(sizeBytes) : 'Tài liệu đã quét an toàn'}
++              {sizeBytes ? formatFileSize(sizeBytes) : 'Chưa có thông tin dung lượng'}
+               {subtitle ? ` · ${subtitle}` : ''}
+             </p>
+           </div>
+         </div>
+         <div className="flex items-center gap-1.5 shrink-0">
+-          <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
++          <Button variant="ghost" size="sm" disabled={!fileId || busy} onClick={() => void load(false)}>
+             <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+             Xem
+           </Button>
+-          <Button variant="outline" size="sm" onClick={handleMockDownload}>
++          <Button variant="outline" size="sm" disabled={!fileId || busy} onClick={() => void load(true)}>
+             <Download className="h-3.5 w-3.5" aria-hidden="true" />
+             Tải
+           </Button>
+         </div>
+       </div>
++      {!fileId && <p className="text-xs text-slate-500">Hồ sơ này chưa có file đã lưu để xem hoặc tải.</p>}
++      {error && <p role="alert" className="text-xs text-rose-600">{error}</p>}
+ 
+       <Dialog.Root open={open} onOpenChange={setOpen}>
+         <Dialog.Portal>
+@@ -75,11 +91,11 @@
+                   Xem trước: {fileName}
+                 </Dialog.Title>
+                 <Dialog.Description className="text-xs text-slate-500 dark:text-slate-400">
+-                  Chế độ xem an toàn (File status: READY)
++                  Nội dung được tải qua liên kết có thời hạn và kiểm tra quyền từ máy chủ.
+                 </Dialog.Description>
+               </div>
+               <div className="flex items-center gap-2">
+-                <Button variant="outline" size="sm" onClick={handleMockDownload}>
++                <Button variant="outline" size="sm" disabled={busy} onClick={() => void load(true)}>
+                   <Download className="h-3.5 w-3.5" />
+                   Tải xuống
+                 </Button>
+@@ -117,12 +133,8 @@
+                     {fileName}
+                   </h4>
+                   <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+-                    Tài liệu đã được kiểm tra virus và lưu trữ an toàn trên hệ thống. Trong môi trường kết nối backend thật, luồng tài liệu sẽ hiển thị qua presigned URL có giới hạn thời gian.
++                    Định dạng này không hỗ trợ xem trực tiếp. Chọn Tải xuống để nhận nội dung file đã lưu.
+                   </p>
+-                  <div className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+-                    <ShieldCheck className="h-3.5 w-3.5" />
+-                    <span>Đã xác thực định dạng & quyền truy cập</span>
+-                  </div>
+                   {watermarkText && (
+                     <p className="mt-4 text-[11px] text-slate-400 uppercase tracking-widest">
+                       {watermarkText}
+diff --git a/frontend/src/pages/student/CvsPage.tsx b/frontend/src/pages/student/CvsPage.tsx
+--- a/frontend/src/pages/student/CvsPage.tsx
++++ b/frontend/src/pages/student/CvsPage.tsx
+@@ -1,6 +1,7 @@
+ import React, { useState } from 'react';
+ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+-import { Lock, Star } from 'lucide-react';
++import { Lock } from 'lucide-react';
++import { extractApiErrorMessage } from '../../lib/api-client';
+ import { internshipsApi } from '../../features/internships/api';
+ import { formatDateTimeVN } from '../../lib/format';
+ import { useToast } from '../../hooks/use-toast';
+@@ -14,9 +15,8 @@
+   const { toast } = useToast();
+   const queryClient = useQueryClient();
+   const [uploaded, setUploaded] = useState<UploadedFileItem[]>([]);
+-  const [makeDefault, setMakeDefault] = useState(true);
+ 
+-  const { data: cvs = [] } = useQuery({
++  const { data: cvs = [], error: listError, isPending } = useQuery({
+     queryKey: ['student-cvs'],
+     queryFn: () => internshipsApi.listCVs(),
+   });
+@@ -25,23 +25,13 @@
+     mutationFn: () =>
+       internshipsApi.uploadCV({
+         file_id: uploaded[0].file_id,
+-        file_name: uploaded[0].name,
+-        size_bytes: uploaded[0].size_bytes,
+-        make_default: makeDefault,
+       }),
+     onSuccess: () => {
+       setUploaded([]);
+       toast({ title: 'Đã lưu phiên bản CV mới', variant: 'success' });
+       void queryClient.invalidateQueries({ queryKey: ['student-cvs'] });
+     },
+-  });
+-
+-  const setDefaultMutation = useMutation({
+-    mutationFn: (id: string) => internshipsApi.setDefaultCV(id),
+-    onSuccess: () => {
+-      toast({ title: 'Đã đặt CV mặc định', variant: 'success' });
+-      void queryClient.invalidateQueries({ queryKey: ['student-cvs'] });
+-    },
++    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
+   });
+ 
+   return (
+@@ -63,15 +53,7 @@
+               files={uploaded}
+               onChange={setUploaded}
+             />
+-            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+-              <input
+-                type="checkbox"
+-                checked={makeDefault}
+-                onChange={(e) => setMakeDefault(e.target.checked)}
+-                className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+-              />
+-              Đặt làm CV mặc định khi ứng tuyển
+-            </label>
++            <p className="text-xs text-slate-500">Chọn phiên bản CV cụ thể khi ứng tuyển.</p>
+             <Button
+               className="w-full"
+               disabled={uploaded.length === 0}
+@@ -92,6 +74,9 @@
+             </span>
+           </CardHeader>
+           <CardContent className="space-y-3">
++            {isPending && <p>Đang tải danh sách CV...</p>}
++            {listError && <p role="alert">{extractApiErrorMessage(listError)}</p>}
++            {!isPending && !listError && cvs.length === 0 && <p>Chưa có phiên bản CV đã lưu.</p>}
+             {cvs.map((cv) => (
+               <div
+                 key={cv.id}
+@@ -102,28 +87,12 @@
+                     <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 font-semibold tabular-nums">
+                       v{cv.version}
+                     </span>
+-                    {cv.is_default && (
+-                      <span className="inline-flex items-center gap-1 rounded bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 font-medium text-indigo-700 dark:text-indigo-300">
+-                        <Star className="h-3 w-3" />
+-                        Mặc định
+-                      </span>
+-                    )}
+                     <span className="text-slate-500 tabular-nums">
+                       Tải lên: {formatDateTimeVN(cv.created_at)}
+                     </span>
+                   </div>
+-                  {!cv.is_default && (
+-                    <Button
+-                      variant="outline"
+-                      size="sm"
+-                      loading={setDefaultMutation.isPending}
+-                      onClick={() => setDefaultMutation.mutate(cv.id)}
+-                    >
+-                      Đặt mặc định
+-                    </Button>
+-                  )}
+                 </div>
+-                <FilePreview fileName={cv.file_name} sizeBytes={cv.size_bytes} />
++                <FilePreview fileId={cv.file_id} fileName={cv.file_name} sizeBytes={cv.size_bytes} mimeType={cv.mime_type} subtitle={`Trạng thái: ${cv.file_status}`} />
+               </div>
+             ))}
+           </CardContent>
+diff --git a/frontend/src/features/internships/api.ts b/frontend/src/features/internships/api.ts
+--- a/frontend/src/features/internships/api.ts
++++ b/frontend/src/features/internships/api.ts
+@@ -5,7 +5,6 @@
+   CompanyEvaluation,
+   EnterprisePartnership,
+   ExternalCompanyRequest,
+-  FileRecord,
+   InternshipApplication,
+   InternshipPlacement,
+   InternshipPosting,
+@@ -66,9 +65,6 @@
+ 
+   async uploadCV(payload: {
+     file_id: string;
+-    file_name: string;
+-    size_bytes: number;
+-    make_default?: boolean;
+   }) {
+     const res = await apiClient.post<ApiResponse<StudentCV>>('/student-cvs', payload);
+     return res.data.data;
+@@ -221,8 +217,4 @@
+     return res.data.data;
+   },
+ 
+-  async uploadFileMetadata(payload: { name: string; mime_type: string; size_bytes: number }) {
+-    const res = await apiClient.post<ApiResponse<FileRecord>>('/files/upload', payload);
+-    return res.data.data;
+-  },
+ };
+diff --git a/frontend/src/types/models.ts b/frontend/src/types/models.ts
+--- a/frontend/src/types/models.ts
++++ b/frontend/src/types/models.ts
+@@ -131,12 +131,13 @@
+ export interface FileRecord {
+   id: string;
+   owner_id: string;
+-  object_key: string;
++  object_key?: string;
+   sha256: string;
+   original_name: string;
+   mime_type: string;
+   size_bytes: number;
+   status: FileStatus;
++  scanned_at?: string | null;
+   visibility: 'PRIVATE' | 'RESTRICTED' | 'PUBLIC';
+   created_at: string;
+   preview_url?: string;
+@@ -275,7 +276,9 @@
+   file_name: string;
+   size_bytes: number;
+   version: number;
+-  is_default: boolean;
++  is_default?: boolean;
++  mime_type?: string;
++  file_status?: FileStatus;
+   visibility: 'PRIVATE' | 'APPLICATION_ONLY';
+   created_at: string;
+ }

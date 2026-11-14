@@ -10,6 +10,8 @@ x-api-environment: &api-environment
   STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?Cần MINIO_ROOT_PASSWORD}
   STORAGE_BUCKET: datn-private
   STORAGE_SECURE: "false"
+  SCANNER_HOST: clamav
+  SCANNER_PORT: 3310
   SMTP_HOST: ${SMTP_HOST:-mailpit}
   SMTP_PORT: ${SMTP_PORT:-1025}
   SMTP_FROM: ${SMTP_FROM:-no-reply@datn.local}
@@ -21,6 +23,26 @@ x-api-build: &api-build
   context: ./backend
 
 services:
+  clamav:
+    image: clamav/clamav:1.5.4@sha256:45fe5149fbee5a46509c9848ef20d0c354b7b2323c9369f285939a37cf33422a
+    environment:
+      CLAMD_CONF_StreamMaxLength: 32M
+      CLAMD_CONF_MaxFileSize: 32M
+      CLAMD_CONF_MaxScanSize: 100M
+      CLAMD_CONF_MaxFiles: 1000
+      CLAMD_CONF_MaxRecursion: 16
+      CLAMD_CONF_AlertExceedsMax: "yes"
+      CLAMD_CONF_AlertEncrypted: "yes"
+      FRESHCLAM_CHECKS: 12
+    volumes:
+      - clamav_data:/var/lib/clamav
+    healthcheck:
+      test: [CMD, clamdcheck.sh]
+      interval: 15s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+    restart: unless-stopped
   db:
     image: postgres:17-bookworm
     environment:
@@ -74,6 +96,8 @@ services:
     build: *api-build
     environment: *api-environment
     depends_on:
+      clamav:
+        condition: service_healthy
       migrate:
         condition: service_completed_successfully
       storage-init:
@@ -110,5 +134,6 @@ services:
     restart: unless-stopped
 
 volumes:
+  clamav_data:
   postgres_data:
   minio_data:

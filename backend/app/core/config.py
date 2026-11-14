@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     storage_secret_key: SecretStr
     storage_bucket: str = "datn-private"
     storage_secure: bool = False
+    scanner_host: str = "clamav"
+    scanner_port: int = Field(default=3310, ge=1, le=65535)
+    scanner_timeout_seconds: int = Field(default=60, ge=1, le=120)
     smtp_host: str = "mailpit"
     smtp_port: int = Field(default=1025, ge=1, le=65535)
     smtp_from: str = "no-reply@datn.local"

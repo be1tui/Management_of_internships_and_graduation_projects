@@ -1,0 +1,7 @@
+{
+  "frontend/src/components/files/FileUploadDropzone.tsx": "4319008472c6dfa3f6ed963a7bbd9f351da7b2a62f5d8a639681ab78e7360870",
+  "frontend/src/components/files/FilePreview.tsx": "6e3b5f9b47cfe8aba9a7f8f43bf75aef8662eb015bc405af28b7691ac11accb7",
+  "frontend/src/pages/student/CvsPage.tsx": "9a1426b001860a1ceff15e15f51ce97e16728ada04c96e02ba9f4750b496eba7",
+  "frontend/src/features/internships/api.ts": "0326f957e5bc4de2904856f070bad5a8799802b2b8b60f697bb83b81a7680004",
+  "frontend/src/types/models.ts": "60bd064098cc7a9c214df6c1a22ff0e66e541409d59cb71833f2c1097bcf29ac"
+}

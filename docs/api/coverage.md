@@ -60,6 +60,9 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | defenses.submitCouncilScore | POST `/defense/schedules/${scheduleId}/scores` | TODO — chưa có API |
 | defenses.saveMinutes | POST `/defense/schedules/${scheduleId}/minutes` | TODO — chưa có API |
 | defenses.closeSession | PATCH `/defense/schedules/${scheduleId}/close` | TODO — chưa có API |
+| files.upload | POST `/files/upload` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| files.scan | POST `/files/${id}/scan` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| files.ticket | GET `/files/${id}/download` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | grades.getAcademicCatalog | GET `/academic/catalog` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | grades.transitionOffering | PATCH `/academic/offerings/${id}/status` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | grades.getMyGrades | GET `/grades/me` | TODO — chưa có API |
@@ -81,8 +84,8 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | internships.submitPosting | POST `/internship-postings/${id}/submit` | TODO — chưa có API |
 | internships.moderatePosting | PATCH `/internship-postings/${id}/moderate` | TODO — chưa có API |
 | internships.applyToPosting | POST `/internship-postings/${postingId}/apply` | TODO — chưa có API |
-| internships.listCVs | GET `/student-cvs` | TODO — chưa có API |
-| internships.uploadCV | POST `/student-cvs` | TODO — chưa có API |
+| internships.listCVs | GET `/student-cvs` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| internships.uploadCV | POST `/student-cvs` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | internships.setDefaultCV | PATCH `/student-cvs/${cvId}/default` | TODO — chưa có API |
 | internships.listApplications | GET `/internship-applications` | TODO — chưa có API |
 | internships.decideApplication | PATCH `/internship-applications/${id}/decision` | TODO — chưa có API |
@@ -99,7 +102,6 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | internships.createPartnership | POST `/enterprise-partnerships` | TODO — chưa có API |
 | internships.approvePartnership | PATCH `/enterprise-partnerships/${id}/approve` | TODO — chưa có API |
 | internships.inviteEnterpriseMember | POST `/enterprise-partnerships/${id}/invite-member` | TODO — chưa có API |
-| internships.uploadFileMetadata | POST `/files/upload` | TODO — chưa có API |
 | notifications.list | GET `/notifications` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | notifications.markAsRead | PATCH `/notifications/${id}/read` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | notifications.getDashboard<T = Record<string, unknown>> | GET `/dashboard/${role.toLowerCase()}` | TODO — chưa có API |
@@ -124,8 +126,8 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | theses.assignReviewer | POST `/reviewer-assignments` | TODO — chưa có API |
 | theses.submitReviewerEvaluation | POST `/reviewer-assignments/${reviewerAssignmentId}/evaluation` | TODO — chưa có API |
 
-Tổng: 57/119 request frontend có method/path khai báo; 62 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
+Tổng: 62/121 request frontend có method/path khai báo; 59 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
 
 ## API backend bổ sung
 
-Xem openapi.json cho các API quản lý danh mục, hồ sơ chính thức, eligibility, trạng thái đợt và import preview/commit chưa có wrapper UI đầy đủ. File/MinIO workflow, tuyển dụng, ĐATN, hội đồng/điểm và dashboard chưa triển khai.
+Xem openapi.json cho API danh mục/hồ sơ/eligibility/import và file metadata/list/content chưa có wrapper riêng. Phase3A file bytes/private MinIO/ClamAV/ticket tải theo chủ sở hữu và phiên bản CV đã có test API/Edge; ACL DN/GVHD/hội đồng phải bổ sung cùng nghiệp vụ tương ứng. Tuyển dụng, ĐATN, hội đồng/điểm và dashboard chưa triển khai. Không dùng DECLARED làm nghiệm thu.

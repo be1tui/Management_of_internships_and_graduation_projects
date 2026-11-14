@@ -78,8 +78,28 @@ def clean_database():
         assert conn.scalar(text("SELECT count(*) FROM roles")) == 8
 
 
+def check_scanner():
+    # Run inside the actual Linux API image against the internal scanner network.
+    subprocess.run(
+        [
+            "docker",
+            "exec",
+            "datn-qa-api-1",
+            "python",
+            "-c",
+            (
+                "import io; from pypdf import PdfWriter; from app.modules.files.scanner import scan; "
+                "writer=PdfWriter(); writer.add_blank_page(width=100,height=100); output=io.BytesIO(); writer.write(output); "
+                "assert scan(output.getvalue())[0]=='READY'; print('PASS Linux API -> real ClamAV, fresh signatures')"
+            ),
+        ],
+        check=True,
+    )
+
+
 ready()
 clean_database()
+check_scanner()
 for path in ["/", "/training/import"]:
     with urllib.request.urlopen("http://127.0.0.1:13000" + path, timeout=5) as response:
         assert response.status == 200 and b'<div id="root">' in response.read()
@@ -111,6 +131,7 @@ try:
         COMPOSE + ["restart", "db", "minio", "api", "web"], cwd=ROOT, check=True
     )
     ready()
+    check_scanner()
     with engine.connect() as conn:
         assert (
             conn.scalar(text("SELECT name FROM faculties WHERE id=:id"), {"id": marker})
@@ -153,4 +174,22 @@ with urllib.request.urlopen(
 print(
     "PASS: PG17 canonical schema, HTTP readiness, SPA fallback, same-origin API 401, DB/S3 restart persistence, private bucket, real SMTP→Mailpit; all DB/object markers cleaned"
 )
+token_marker = "qa_ticket_must_not_be_logged_" + uuid4().hex
+try:
+    urllib.request.urlopen(
+        "http://127.0.0.1:13000/api/v1/files/"
+        + str(uuid4())
+        + "/content?ticket="
+        + token_marker,
+        timeout=5,
+    )
+    raise AssertionError("Invalid download ticket must be rejected")
+except urllib.error.HTTPError as exc:
+    assert exc.code == 401
+for container in ["datn-qa-api-1", "datn-qa-web-1"]:
+    logs = subprocess.run(
+        ["docker", "logs", container], capture_output=True, check=True
+    )
+    assert token_marker.encode() not in logs.stdout + logs.stderr
+print("PASS download ticket rejected and excluded from API/Nginx logs")
 engine.dispose()

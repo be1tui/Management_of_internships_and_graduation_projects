@@ -1,5 +1,8 @@
 # Isolated QA deployment of the real production services; never app/production volumes.
 services:
+  clamav:
+    ports:
+      - "127.0.0.1:13310:3310"
   db:
     ports:
       - "127.0.0.1:55433:5432"

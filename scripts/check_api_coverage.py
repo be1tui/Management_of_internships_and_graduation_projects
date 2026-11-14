@@ -34,6 +34,10 @@ for path in sorted((ROOT / "frontend/src/features").glob("*/api.ts")):
         name = chunk.split("(", 1)[0]
         method = re.search(r"apiClient\.(get|post|patch|put|delete)", chunk)
         route = re.search(r"['`\"](/[^'`\"]+)['`\"]", chunk)
+        if not method and name == "bytes" and path.parent.name == "files":
+            # This helper fetches the signed content URL returned by ticket(),
+            # rather than declaring another literal apiClient route.
+            continue
         if not method or not route:
             raise RuntimeError(f"Cannot inventory {path}:{name}")
         exists = (method[1].upper(), normalize(route[1])) in declared
@@ -48,7 +52,7 @@ out += [
     "",
     "## API backend bổ sung",
     "",
-    "Xem openapi.json cho các API quản lý danh mục, hồ sơ chính thức, eligibility, trạng thái đợt và import preview/commit chưa có wrapper UI đầy đủ. File/MinIO workflow, tuyển dụng, ĐATN, hội đồng/điểm và dashboard chưa triển khai.",
+    "Xem openapi.json cho API danh mục/hồ sơ/eligibility/import và file metadata/list/content chưa có wrapper riêng. Phase3A file bytes/private MinIO/ClamAV/ticket tải theo chủ sở hữu và phiên bản CV đã có test API/Edge; ACL DN/GVHD/hội đồng phải bổ sung cùng nghiệp vụ tương ứng. Tuyển dụng, ĐATN, hội đồng/điểm và dashboard chưa triển khai. Không dùng DECLARED làm nghiệm thu.",
 ]
 (ROOT / "docs/api/coverage.md").write_text("\n".join(out) + "\n", encoding="utf-8")
 print(f"Current FE methods declared: {matched}/{total}; missing: {total - matched}")
