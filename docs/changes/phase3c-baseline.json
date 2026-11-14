@@ -1,0 +1,7 @@
+{
+  "frontend/src/pages/student/InternshipProfilePage.tsx": "c33507674fbdeee59cde2cd2eb00cb6d6130566a89cad839553186c4d481688b",
+  "frontend/src/pages/faculty/FacultyPlacementsPage.tsx": "223185a9078c0342e2740b716f8b985ed7a12cc80dbc8231794cb88138176764",
+  "frontend/src/pages/faculty/FacultyInternshipGradesPage.tsx": "daa60a21d6c73790a7332c6428fa613bf63b9f7aa5cc38c0964363d3627293a9",
+  "frontend/src/features/internships/api.ts": "a359946e0e100c17eaeaa3fc730809f8d7fd1228284e86322a8fc72b9cf92114",
+  "frontend/src/types/models.ts": "8a07a0e492ee1ac73dd0423273206dc3b573f25f8edbc932a19efc92f16fcb11"
+}

@@ -94,6 +94,8 @@ Phase3A file/CV: xem [contract và vận hành file](phase3-files.md). Compose n
 
 Phase3B: xem [luồng DN tự tìm và mapping SQL](phase3b-external.md). SV chọn lượt học đang hoạt động, upload giấy tiếp nhận rồi gửi hồ sơ; Khoa đúng scope chọn Bắt đầu xác minh, sau đó kết luận bằng modal lý do. APPROVED mới sinh placement, không mời/cấp member DN. CHANGES_REQUESTED bổ sung bằng hồ sơ mới liên kết hồ sơ cũ để giữ lịch sử. Log Node của smoke mới ở tests/.runtime/external-company-browser.log, kết quả ignored; không commit nội dung file/DB fixture.
 
+Phase3C: xem [bộ hồ sơ thực tập cuối kỳ](phase3c-internship-submissions.md). Placement EXTERNAL ACTIVE: SV nộp báo cáo/phiếu riêng và minh chứng file_id hoặc URL; Khoa đối chiếu đúng version với reason. Bổ sung tạo bản mới, không ghi đè hồ sơ cũ. Điểm tự khai không phải điểm chính thức, xác minh hồ sơ không tự xác nhận phiếu hoặc chốt TT. API read có paging/search, lịch sử endpoint riêng; chưa mở scope enterprise/PARTNER. Log smoke mới tests/.runtime/internship-submission-browser.log, fixture rollback/exact object cleanup.
+
 Chưa có job backup và chưa nghiệm thu restore. Không hiển thị trạng thái backup thành công. Khi vận hành: bảo trì ngừng ghi, pg_dump custom-format bằng công cụ PostgreSQL đúng phiên bản và sao chép MinIO objects/metadata nhất quán; mã hóa, giới hạn truy cập, kiểm checksum. Phục hồi vào DB/bucket mới, kiểm `check_schema.py`, đếm bản ghi, file checksum và workflow trước khi đổi traffic. Không restore đè DB đang có dữ liệu. Tự động hóa và diễn tập restore còn TODO.
 
 ## QA Docker riêng

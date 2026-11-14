@@ -1,0 +1,68 @@
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.core.pagination import Page
+from app.core.permissions import Principal, require_principal
+from app.db.session import get_db
+from app.modules.internships import placement_service as service
+from app.modules.internships.submission_schemas import FinalSubmission, SubmissionReview
+
+router = APIRouter(prefix="/api/v1", tags=["internship-submissions"])
+
+
+@router.get("/internship-placements")
+def placements(
+    page: Annotated[Page, Query()],
+    scope: Literal["student", "faculty", "enterprise"] = "student",
+    search: str | None = Query(None, max_length=200),
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    rows, total = service.listing(db, principal, scope, page, search)
+    return {"data": rows, "meta": page.meta(total)}
+
+
+@router.get("/internship-placements/{placement_id}/submissions")
+def history(
+    placement_id: UUID,
+    page: Annotated[Page, Query()],
+    scope: Literal["student", "faculty"] = "student",
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    service.placement(db, principal, placement_id, scope)
+    total = db.scalar(
+        text("SELECT count(*) FROM internship_submissions WHERE placement_id=:id"),
+        {"id": placement_id},
+    )
+    ids = db.scalars(
+        text(
+            "SELECT id FROM internship_submissions WHERE placement_id=:id ORDER BY version DESC OFFSET :offset LIMIT :limit"
+        ),
+        {"id": placement_id, "offset": page.offset, "limit": page.page_size},
+    )
+    return {"data": [service.submission(db, sid, scope) for sid in ids], "meta": page.meta(total)}
+
+
+@router.post("/internship-placements/{placement_id}/final-submission", status_code=201)
+def submit(
+    placement_id: UUID,
+    payload: FinalSubmission,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.submit(db, principal, placement_id, payload)}
+
+
+@router.patch("/internship-submissions/{submission_id}/verify")
+def verify(
+    submission_id: UUID,
+    payload: SubmissionReview,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.review(db, principal, submission_id, payload)}

@@ -79,6 +79,8 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | grades.createPolicy | POST `/academic/policies` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | grades.listEnrollments | GET `/academic/enrollments` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | grades.importEnrollmentCsv | POST `/academic/enrollments/import-file` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| internships.placementPage | GET `/internship-placements` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| internships.submissionHistory | GET `/internship-placements/${id}/submissions` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | internships.listPostings | GET `/internship-postings` | TODO — chưa có API |
 | internships.createPosting | POST `/internship-postings` | TODO — chưa có API |
 | internships.submitPosting | POST `/internship-postings/${id}/submit` | TODO — chưa có API |
@@ -94,10 +96,10 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | internships.externalEnrollments | GET `/external-company-requests/enrollments` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | internships.createExternalRequest | POST `/external-company-requests` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | internships.reviewExternalRequest | PATCH `/external-company-requests/${id}/review` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
-| internships.listPlacements | GET `/internship-placements` | TODO — chưa có API |
-| internships.submitFinalInternship | POST `/internship-placements/${placementId}/final-submission` | TODO — chưa có API |
+| internships.listPlacements | GET `/internship-placements` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| internships.submitFinalInternship | POST `/internship-placements/${placementId}/final-submission` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | internships.submitCompanyEvaluation | POST `/internship-placements/${placementId}/evaluation` | TODO — chưa có API |
-| internships.verifySubmission | PATCH `/internship-submissions/${submissionId}/verify` | TODO — chưa có API |
+| internships.verifySubmission | PATCH `/internship-submissions/${submissionId}/verify` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | internships.verifyCompanyEvaluation | PATCH `/company-evaluations/${evaluationId}/verify` | TODO — chưa có API |
 | internships.listPartnerships | GET `/enterprise-partnerships` | TODO — chưa có API |
 | internships.createPartnership | POST `/enterprise-partnerships` | TODO — chưa có API |
@@ -127,8 +129,8 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | theses.assignReviewer | POST `/reviewer-assignments` | TODO — chưa có API |
 | theses.submitReviewerEvaluation | POST `/reviewer-assignments/${reviewerAssignmentId}/evaluation` | TODO — chưa có API |
 
-Tổng: 66/122 request frontend có method/path khai báo; 56 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
+Tổng: 71/124 request frontend có method/path khai báo; 53 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
 
 ## API backend bổ sung
 
-Xem openapi.json cho API danh mục/hồ sơ/eligibility/import và file metadata/list/content chưa có wrapper riêng. Phase3A file bytes/private MinIO/ClamAV/ticket tải theo chủ sở hữu và phiên bản CV đã có test API/Edge; ACL DN/GVHD/hội đồng phải bổ sung cùng nghiệp vụ tương ứng. Tuyển dụng, ĐATN, hội đồng/điểm và dashboard chưa triển khai. Không dùng DECLARED làm nghiệm thu.
+Xem openapi.json cho API danh mục/hồ sơ/eligibility/import và file metadata/list/content. Phase3A file/CV; Phase3B external request/placement; Phase3C placement page và hồ sơ TT EXTERNAL cuối kỳ/file_id/history/review với ACL FACULTY đúng entity đã có test API/Edge. Scope enterprise của placements vẫn bị từ chối tới khi có quyền DN thật; DECLARED không khẳng định tất cả scope hoạt động. Xác minh phiếu/điểm TT, tuyển dụng/quota, ĐATN, hội đồng/điểm và dashboard còn thiếu. Không dùng DECLARED làm nghiệm thu.

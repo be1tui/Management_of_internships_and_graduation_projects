@@ -56,7 +56,7 @@ BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa 
 | TC-09 | SV đang thực tập không nộp báo cáo tuần Không tồn tại deadline báo cáo TT tuần. | TODO | Chưa triển khai/kiểm thử backend |
 | TC-10 | Nộp báo cáo TT thiếu phiếu DN Không cho thẩm định COMPLETED/GRADED. | TODO | Chưa triển khai/kiểm thử backend |
 | TC-11 | Phiếu DN do SV tải lên chưa xác minh Chưa cho khóa điểm TT. | TODO | Chưa triển khai/kiểm thử backend |
-| TC-12 | SV nộp đủ 3 loại hồ sơ TT Khoa duyệt và chấm được. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-12 | SV nộp đủ 3 loại hồ sơ TT Khoa duyệt và chấm được. | IN_PROGRESS | test_internship_submissions.py + internship-submission-smoke.mjs: 3 tài liệu/file_id/phiếu PENDING điểm NULL/review/version-history PASS; chưa chấm TT và partner flow |
 | TC-13 | SV đề xuất đề tài thiếu DOCX 422/400 theo schema. | TODO | Chưa triển khai/kiểm thử backend |
 | TC-14 | GVHD yêu cầu sửa đề tài SV được sửa, lưu lịch sử version. | TODO | Chưa triển khai/kiểm thử backend |
 | TC-15 | GVHD giao đề tài thay SV tự đề xuất Khoa chốt 1 assignment ACTIVE. | TODO | Chưa triển khai/kiểm thử backend |

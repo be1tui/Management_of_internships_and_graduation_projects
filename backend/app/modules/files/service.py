@@ -40,7 +40,7 @@ def dto(row):
 
 
 def readable(db, principal, file_id):
-    """Owner, or FACULTY assigned to an external request referencing this exact file."""
+    """Owner, or scoped FACULTY through an exact external/submission file reference."""
     row = db.execute(text("SELECT * FROM files WHERE id=:id"), {"id": file_id}).mappings().first()
     if row and row["owner_id"] == principal.user_id:
         return dict(row)
@@ -51,6 +51,22 @@ def readable(db, principal, file_id):
             """SELECT EXISTS(SELECT 1 FROM external_company_requests r
         JOIN course_enrollments ce ON ce.id=r.enrollment_id JOIN course_offerings o ON o.id=ce.offering_id
         WHERE r.evidence_file_id=:id AND ce.student_id=:owner AND """
+            + faculty_scope()
+            + ")"
+        ),
+        {"id": file_id, "owner": row["owner_id"], "actor": principal.user_id},
+    ):
+        return dict(row)
+    if row and db.scalar(
+        text(
+            """SELECT EXISTS(SELECT 1 FROM internship_placements p
+        JOIN course_enrollments ce ON ce.id=p.enrollment_id JOIN course_offerings o ON o.id=ce.offering_id
+        JOIN internship_submissions s ON s.placement_id=p.id
+        WHERE ce.student_id=:owner AND (s.report_file_id=:id OR EXISTS(
+            SELECT 1 FROM internship_evidences ev WHERE ev.submission_id=s.id AND ev.file_id=:id)
+            OR EXISTS(SELECT 1 FROM audit_logs a JOIN company_evaluations c ON c.id=(a.after_json->>'evaluation_id')::uuid
+                WHERE a.entity='internship_submissions' AND a.entity_id=s.id AND a.action='INTERNSHIP_SUBMITTED'
+                AND c.placement_id=p.id AND c.signed_file_id=:id)) AND """
             + faculty_scope()
             + ")"
         ),

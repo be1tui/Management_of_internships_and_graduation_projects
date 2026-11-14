@@ -468,6 +468,41 @@ with engine.connect() as connection:
                     db.scalar(text("SELECT count(*) FROM enterprise_partnerships")) == 0
                 )
             assert len(smtp_sink.messages) == 3
+            submission_result = subprocess.run(
+                ["node", "internship-submission-smoke.mjs"],
+                cwd=ROOT / "tests/e2e",
+                env=os.environ.copy(),
+                capture_output=True,
+                check=False,
+                text=True,
+                encoding="utf-8",
+                creationflags=flags,
+            )
+            (ROOT / "tests/.runtime/internship-submission-browser.log").write_text(
+                submission_result.stdout + submission_result.stderr, encoding="utf-8"
+            )
+            assert submission_result.returncode == 0, (
+                "See tests/.runtime/internship-submission-browser.log"
+            )
+            with lock:
+                assert list(
+                    db.scalars(
+                        text(
+                            "SELECT status FROM internship_submissions ORDER BY version"
+                        )
+                    )
+                ) == ["CHANGES_REQUESTED", "VERIFIED"]
+                assert (
+                    db.scalar(
+                        text(
+                            "SELECT count(*) FROM company_evaluations WHERE status='PENDING' AND score IS NULL"
+                        )
+                    )
+                    == 2
+                )
+                assert db.scalar(text("SELECT count(*) FROM internship_grades")) == 0
+                assert db.scalar(text("SELECT count(*) FROM final_grades")) == 0
+            assert len(smtp_sink.messages) == 3
         finally:
             vite.terminate()
             vite.wait(timeout=10)

@@ -52,7 +52,7 @@ out += [
     "",
     "## API backend bổ sung",
     "",
-    "Xem openapi.json cho API danh mục/hồ sơ/eligibility/import và file metadata/list/content chưa có wrapper riêng. Phase3A file bytes/private MinIO/ClamAV/ticket tải theo chủ sở hữu và phiên bản CV đã có test API/Edge; ACL DN/GVHD/hội đồng phải bổ sung cùng nghiệp vụ tương ứng. Tuyển dụng, ĐATN, hội đồng/điểm và dashboard chưa triển khai. Không dùng DECLARED làm nghiệm thu.",
+    "Xem openapi.json cho API danh mục/hồ sơ/eligibility/import và file metadata/list/content. Phase3A file/CV; Phase3B external request/placement; Phase3C placement page và hồ sơ TT EXTERNAL cuối kỳ/file_id/history/review với ACL FACULTY đúng entity đã có test API/Edge. Scope enterprise của placements vẫn bị từ chối tới khi có quyền DN thật; DECLARED không khẳng định tất cả scope hoạt động. Xác minh phiếu/điểm TT, tuyển dụng/quota, ĐATN, hội đồng/điểm và dashboard còn thiếu. Không dùng DECLARED làm nghiệm thu.",
 ]
 (ROOT / "docs/api/coverage.md").write_text("\n".join(out) + "\n", encoding="utf-8")
 print(f"Current FE methods declared: {matched}/{total}; missing: {total - matched}")
