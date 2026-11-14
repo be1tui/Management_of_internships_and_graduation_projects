@@ -98,6 +98,8 @@ Phase3C: xem [bộ hồ sơ thực tập cuối kỳ](phase3c-internship-submiss
 
 Phase4A: [đối chiếu phiếu DN](phase4a-company-verification.md). Khoa chỉ mở xác minh phiếu khi latest report VERIFIED; nhập điểm trên phiếu và signer đã đối chiếu, ghi căn cứ trong modal. Không prefill điểm tự khai. Yêu cầu bổ sung mở report để SV nộp version mới; xác minh phiếu không phê duyệt TT. GRADING_PROTECTED cần workflow correction riêng, không chỉnh trực tiếp dữ liệu lịch sử. Log smoke tests/.runtime/company-verification-browser.log (ignored).
 
+Phase4B: [phê duyệt điểm TT nội bộ](phase4b-internship-grade-approval.md). Khoa cần policy ACTIVE đã hiệu lực, đúng latestreport/phiếuVERIFIED, nhậpTT/reason riêng; snapshot CAS không nâng theo refetch. Duyệt nội bộ không công bố SV. Lịch sử chỉ Khoa, correction chưa mở. Log tests/.runtime/internship-grade-approval-browser.log; race archive giữ audit/actorsdisabled/fileDELETED, không xóaDB/vôhiệutrigger để dọn. Không chạy probe restart trong khi suites đang chạy; gradeAPI kiểmbytesS3 nguồn, storage lỗi thì chưa duyệt.
+
 Chưa có job backup và chưa nghiệm thu restore. Không hiển thị trạng thái backup thành công. Khi vận hành: bảo trì ngừng ghi, pg_dump custom-format bằng công cụ PostgreSQL đúng phiên bản và sao chép MinIO objects/metadata nhất quán; mã hóa, giới hạn truy cập, kiểm checksum. Phục hồi vào DB/bucket mới, kiểm `check_schema.py`, đếm bản ghi, file checksum và workflow trước khi đổi traffic. Không restore đè DB đang có dữ liệu. Tự động hóa và diễn tập restore còn TODO.
 
 ## QA Docker riêng

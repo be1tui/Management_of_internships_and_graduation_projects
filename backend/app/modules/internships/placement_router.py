@@ -8,15 +8,37 @@ from sqlalchemy.orm import Session
 from app.core.pagination import Page
 from app.core.permissions import Principal, require_principal
 from app.db.session import get_db
-from app.modules.internships import evaluation_service
+from app.modules.internships import evaluation_service, grade_service
 from app.modules.internships import placement_service as service
 from app.modules.internships.submission_schemas import (
     EvaluationReview,
     FinalSubmission,
+    InternshipGradeApprove,
     SubmissionReview,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["internship-submissions"])
+
+
+@router.post("/internship-placements/{placement_id}/grade", status_code=201)
+def approve_grade(
+    placement_id: UUID,
+    payload: InternshipGradeApprove,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": grade_service.approve(db, principal, placement_id, payload)}
+
+
+@router.get("/internship-placements/{placement_id}/grades")
+def grade_history(
+    placement_id: UUID,
+    page: Annotated[Page, Query()],
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    rows, total = grade_service.history(db, principal, placement_id, page)
+    return {"data": rows, "meta": page.meta(total)}
 
 
 @router.patch("/company-evaluations/{evaluation_id}/verify")

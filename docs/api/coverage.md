@@ -79,6 +79,8 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | grades.createPolicy | POST `/academic/policies` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | grades.listEnrollments | GET `/academic/enrollments` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | grades.importEnrollmentCsv | POST `/academic/enrollments/import-file` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| internships.approveInternshipGrade | POST `/internship-placements/${id}/grade` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| internships.internshipGradeHistory | GET `/internship-placements/${id}/grades` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | internships.placementPage | GET `/internship-placements` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | internships.submissionHistory | GET `/internship-placements/${id}/submissions` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | internships.listPostings | GET `/internship-postings` | TODO — chưa có API |
@@ -129,7 +131,7 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | theses.assignReviewer | POST `/reviewer-assignments` | TODO — chưa có API |
 | theses.submitReviewerEvaluation | POST `/reviewer-assignments/${reviewerAssignmentId}/evaluation` | TODO — chưa có API |
 
-Tổng: 72/124 request frontend có method/path khai báo; 52 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
+Tổng: 74/126 request frontend có method/path khai báo; 52 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
 
 ## API backend bổ sung
 

@@ -1,0 +1,56 @@
+diff --git a/frontend/src/pages/faculty/FacultyInternshipGradesPage.tsx b/frontend/src/pages/faculty/FacultyInternshipGradesPage.tsx
+--- a/frontend/src/pages/faculty/FacultyInternshipGradesPage.tsx
++++ b/frontend/src/pages/faculty/FacultyInternshipGradesPage.tsx
+@@ -2,6 +2,7 @@
+ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+ import { ShieldCheck } from 'lucide-react';
+ import { internshipsApi, type EnrichedPlacement } from '../../features/internships/api';
++import { InternshipGradeApproval } from '../../features/internships/InternshipGradeApproval';
+ import { extractApiErrorMessage } from '../../lib/api-client';
+ import type { InternshipSubmission } from '../../types';
+ import { formatScore } from '../../lib/format';
+@@ -228,13 +229,13 @@
+                     <Button size="sm" disabled={!officialScore.trim() || evaluatorName.trim().length < 2 || verifyEvaluationMutation.isPending} onClick={() => setEvaluationDecision({ row: selected, action: 'VERIFIED', score: officialScore, name: evaluatorName.trim() })}>Xác minh phiếu DN</Button>
+                     <Button size="sm" variant="outline" disabled={verifyEvaluationMutation.isPending} onClick={() => setEvaluationDecision({ row: selected, action: 'CHANGES_REQUESTED', score: '', name: '' })}>Yêu cầu bổ sung phiếu DN</Button>
+                   </> : selected.company_evaluation.status === 'PENDING' && <p>Cần xác minh bộ hồ sơ đạt trước khi đối chiếu phiếu và điểm DN.</p>}
+-                  <Button size="sm" disabled>Phê duyệt điểm TT</Button>
+-                  <p>Phê duyệt điểm Thực tập là bước riêng chưa được mở; xác minh phiếu không công bố điểm cho sinh viên.</p>
++                  <p>Xác minh phiếu là nguồn đối chiếu; quyết định điểm TT được ghi riêng bên dưới.</p>
+                 </>
+               ) : (
+                 <p className="text-slate-500">Chưa có phiếu đánh giá từ doanh nghiệp hoặc sinh viên.</p>
+               )}
+             </div>
++            <InternshipGradeApproval key={selected.id} placement={selected} onApproved={() => setSelected(null)} />
+           </div>
+         )}
+       </EntityDrawer>
+diff --git a/frontend/src/features/internships/api.ts b/frontend/src/features/internships/api.ts
+--- a/frontend/src/features/internships/api.ts
++++ b/frontend/src/features/internships/api.ts
+@@ -1,4 +1,5 @@
+ import { apiClient } from '../../lib/api-client';
++import type { InternshipGradeDecision, InternshipGradePolicy } from './grade-types';
+ import type { FinalInternshipInput } from './submission-types';
+ import type { ExternalEnrollment, ExternalRequestInput, ExternalDecision } from './external-types';
+ import type {
+@@ -16,12 +17,19 @@
+ } from '../../types';
+ 
+ export interface EnrichedPlacement extends InternshipPlacement {
++  grading_policy?: InternshipGradePolicy | null;
+   submission: InternshipSubmission | null;
+   company_evaluation: CompanyEvaluation | null;
+   internship_grade: { id: string; score: number | null; status: string } | null;
+ }
+ 
+ export const internshipsApi = {
++  async approveInternshipGrade(id: string, payload: { score: string; reason: string; expected_revision: string; expected_policy_revision: string }) {
++    return (await apiClient.post<ApiResponse<InternshipGradeDecision>>(`/internship-placements/${id}/grade`, payload, { timeout: 60_000 })).data.data;
++  },
++  async internshipGradeHistory(id: string, page: number) {
++    return (await apiClient.get<ApiResponse<InternshipGradeDecision[]>>(`/internship-placements/${id}/grades`, { params: { page, page_size: 10 } })).data;
++  },
+   async placementPage(scope: 'student' | 'faculty', params: { page: number; page_size: number; search?: string }) {
+     return (await apiClient.get<ApiResponse<EnrichedPlacement[]>>('/internship-placements', { params: { scope, ...params } })).data;
+   },

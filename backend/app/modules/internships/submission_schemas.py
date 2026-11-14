@@ -57,3 +57,11 @@ class EvaluationReview(Input):
         ):
             raise ValueError("Yêu cầu bổ sung không được ghi điểm hay người đánh giá đã xác minh")
         return self
+
+
+class InternshipGradeApprove(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    expected_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    expected_policy_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    score: Decimal = Field(ge=0, le=10, max_digits=4, decimal_places=2)
+    reason: str = Field(min_length=10, max_length=2000)

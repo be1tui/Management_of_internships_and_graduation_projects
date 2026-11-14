@@ -114,3 +114,9 @@ Các ma trận sinh tĩnh là bằng chứng kiểm kê, không phải bằng ch
 
 - G54: phiếu EXTERNAL đã gắn latest report VERIFIED được Khoa đối chiếu điểm/signer/reason thực với CAS phiếu+report. Không chuyển tự khai thành official score, không tự tạo TT. VERIFIED nguồn phiếu là terminal, sửa cần quy trình correction. CHANGES_REQUESTED giữ trường verifiedNULL, reviewer nằm approval/audit và mở report cho version bổ sung mới.
 - G55: khi TT APPROVED hoặc final_grade đã CALCULATED/APPROVED/LOCKED/PUBLISHED, chặn mutation nguồn report/submission/evaluation. Không xóa/đổi lịch sử để sửa; correction sẽ cần quyết định riêng ở phase tiếp. Revision DTO SV tính sau khi che official score để không cung cấp fingerprint trực tiếp từ điểm chưa công bố. Không sửa DA.sql.
+
+## Điểm TT nội bộ Phase4B
+
+- G56: Khoa nhập điểm TT0..10 và căn cứ riêng từ hồ sơ/phiếu đã VERIFIED, không tự đồng nhất điểm DN hay bịa công thức rubric. Policy ACTIVE phải có hiệu lực và CAS riêng; audit/approval chụp snapshot thật vì internship_grades không có cộtpolicy/version. Không ghi đè bản APPROVED, correction là workflow khác. Chặn tài khoản tựphêduyệtđiểmcủamình khi kiêm STUDENT/FACULTY để tránh xung đột lợi ích, không ADMINbypass.
+- G57: GET history điểm chỉFACULTYscope, reason/snapshot không gửiquanotificationSV. DTO SV chỉPUBLISHED snapshot, không approved TT. Phêduyệt không tựCOMPLETED/tạo final_grades thiếu nguồn. GradeAPI đọcbytes/checksum cácfile nguồn, không coi metadataREADY làđủ khiobject đã mất.
+- G58: concurrency approval kiểm thật2connection/2actor, serialize theo enrollment/placement/offering, database unique/trigger làràngbuộccuối; archivegiữappend-onlydecision, actors/sessions/grants vôhiệu vàfilemetadataDELETED đểkhôngquảngcáofileREADYsaucleanupobject. Fixturedữliệu từAPIQA cóđổicodeunique, khôngcopy/seedruntime hoặc xóaaudit.

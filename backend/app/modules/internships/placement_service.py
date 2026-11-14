@@ -108,6 +108,9 @@ def enriched(db, row, scope):
     result["company_evaluation"] = result["submission"]["company_evaluation"] if latest else None
     result["internship_grade"] = None
     if scope == "faculty":
+        from app.modules.internships.grade_service import active_policy
+
+        result["grading_policy"] = active_policy(db, row["offering_id"])
         grade = (
             db.execute(
                 text(

@@ -24,7 +24,7 @@ BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa 
 | UC-13 | Khoa Chốt nơi thực tập và xử lý chuyển nơi. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-14 | Sinh viên Nộp bộ hồ sơ TT cuối kỳ. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-15 | Doanh nghiệp Gửi phiếu chấm TT (DN có tài khoản). | TODO | Chưa triển khai/kiểm thử backend |
-| UC-16 | Khoa Kiểm chứng phiếu, duyệt điểm TT. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-16 | Khoa Kiểm chứng phiếu, duyệt điểm TT. | IN_PROGRESS | test_internship_grade_approval.py/test_grade_approval_concurrency.py + internship-grade-approval-smoke: verified sources/policy CAS/manual TT/reason/history/one real concurrent approval/hidden SV PASS; correction/rubric/partner/full grading publication chưa nghiệm thu |
 | UC-17 | Sinh viên Nộp đề xuất đề tài cùng DOCX đặc tả. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-18 | GVHD Gợi ý/giao đề tài cho SV. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-19 | GVHD Thẩm định đề xuất, trả nhận xét. | TODO | Chưa triển khai/kiểm thử backend |
