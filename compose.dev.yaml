@@ -1,0 +1,29 @@
+services:
+  db:
+    ports:
+      - "127.0.0.1:5433:5432"
+  minio:
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+  api:
+    environment:
+      COOKIE_SECURE: "false"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./backend/app:/app/app:ro
+    command: [python, -m, uvicorn, app.main:app, --host, 0.0.0.0, --port, "8000", --reload, --no-access-log]
+  web:
+    build:
+      target: development
+    environment:
+      VITE_API_BASE_URL: /api/v1
+      API_PROXY_TARGET: http://api:8000
+    ports: !override
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./frontend/src:/app/src:ro
+      - ./frontend/vite.config.ts:/app/vite.config.ts:ro
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://localhost:3000').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
