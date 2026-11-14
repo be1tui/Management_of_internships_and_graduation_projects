@@ -23,6 +23,7 @@ evidence = {
     "TC-84": "test_role_status_and_authz_version_rechecked (backend); UI multi-tab chưa E2E",
 }
 partial = {
+    "UC-34": "test_admin_pagination.py + admin-pagination-smoke.mjs: audit/search/filter/page PASS; backup/restore và lưu trữ vận hành còn thiếu",
     "UC-03": "test_student_accounts.py + student-accounts-smoke.mjs: bulk SV/CSV/XLSX đã PASS; UI CRUD danh mục/hồ sơ đầy đủ còn thiếu",
     "UC-02": "test_academic.py + academic-smoke.mjs: offering/policy PASS; UI danh mục đầy đủ còn thiếu",
 }

@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { chromium } from 'playwright';
+
+const browser = await chromium.launch({ headless: true, channel: 'msedge' });
+const context = await browser.newContext({ acceptDownloads: true });
+const page = await context.newPage();
+const errors = [];
+page.on('pageerror', error => errors.push(error.message));
+const matches = (response, endpoint, expected) => {
+  const url = new URL(response.url());
+  return url.pathname.endsWith(endpoint) && Object.entries(expected).every(([key, value]) => url.searchParams.get(key) === value);
+};
+try {
+  await page.goto('http://127.0.0.1:3001/login');
+  await page.locator('#identifier').fill('e2e_admin');
+  await page.locator('#password').fill(process.env.DATN_E2E_PASSWORD);
+  await page.getByRole('button', { name: 'Đăng nhập hệ thống', exact: true }).click();
+  await page.waitForURL('**/admin/users');
+  await page.getByRole('button', { name: 'Sau', exact: true }).waitFor();
+  const first = await page.evaluate(async () => {
+    const { apiClient } = await import('/src/lib/api-client.ts');
+    return (await apiClient.get('/admin/users', { params: { page: 1, page_size: 10, sort: '-created_at' } })).data;
+  });
+  assert(first.meta.total >= 35);
+  const nextPage = page.waitForResponse(response => matches(response, '/admin/users', { page: '2', page_size: '10' }));
+  await page.getByRole('button', { name: 'Sau', exact: true }).click();
+  const second = await (await nextPage).json();
+  assert.equal(second.data.length, 10);
+  assert(second.data.every(row => !first.data.some(previous => previous.id === row.id)));
+  await page.getByText(second.data[0].email, { exact: false }).first().waitFor();
+  assert.equal(await page.locator('tbody tr').count(), 10);
+  const sorted = page.waitForResponse(response => matches(response, '/admin/users', { page: '1', sort: 'full_name' }));
+  await page.getByRole('button', { name: 'Người dùng', exact: true }).click();
+  assert.equal((await sorted).status(), 200);
+  const filtered = page.waitForResponse(response => matches(response, '/admin/users', { page: '1', status: 'INVITED' }));
+  await page.getByRole('combobox', { name: 'Trạng thái tài khoản', exact: true }).selectOption('INVITED');
+  assert((await (await filtered).json()).data.every(row => row.status === 'INVITED'));
+  const searched = page.waitForResponse(response => matches(response, '/admin/users', { page: '1', search: 'pager_26' }));
+  await page.getByPlaceholder('Tìm họ tên, email, username, vai trò...').fill('pager_26');
+  const found = await (await searched).json();
+  assert.equal(found.meta.total, 1);
+  assert.equal(found.data[0].username, 'pager_26');
+  await page.getByText('pager_26@example.org', { exact: false }).waitFor();
+  assert.equal(await page.locator('tbody tr').count(), 1);
+  await page.goto('http://127.0.0.1:3001/admin/audit-logs');
+  const auditSearch = page.waitForResponse(response => matches(response, '/admin/audit-logs', { search: 'QA_PAGE_', page: '1' }));
+  await page.getByPlaceholder('Tìm hành động, đối tượng, người thực hiện...').fill('QA_PAGE_');
+  assert.equal((await (await auditSearch).json()).meta.total, 31);
+  const auditNext = page.waitForResponse(response => matches(response, '/admin/audit-logs', { search: 'QA_PAGE_', page: '2' }));
+  await page.getByRole('button', { name: 'Sau', exact: true }).click();
+  assert.equal((await (await auditNext).json()).data.length, 10);
+  const auditSorted = page.waitForResponse(response => matches(response, '/admin/audit-logs', { page: '1', sort: 'created_at' }));
+  await page.getByRole('button', { name: 'Thời gian', exact: true }).click();
+  assert.equal((await auditSorted).status(), 200);
+  const exactAudit = page.waitForResponse(response => matches(response, '/admin/audit-logs', { page: '1', search: 'QA_PAGE_30' }));
+  await page.getByPlaceholder('Tìm hành động, đối tượng, người thực hiện...').fill('QA_PAGE_30');
+  assert.equal((await (await exactAudit).json()).meta.total, 1);
+  await page.getByText('QA_PAGE_30', { exact: true }).waitFor();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Xuất trang hiện tại', exact: true }).click();
+  const download = await downloadPromise;
+  assert(download.suggestedFilename().endsWith('-trang-1.csv'));
+  const csv = readFileSync(await download.path(), 'utf8');
+  assert(csv.includes('QA_PAGE_30') && !csv.includes('QA_PAGE_29'));
+  assert.deepEqual(errors, []);
+  writeFileSync('../.runtime/admin-pagination-e2e-result.json', JSON.stringify({ status: 'PASS', checks: ['more-than-25-records', 'server-pages-no-overlap', 'server-sort-reset-page', 'status-filter', 'server-search-beyond-first-page', 'audit-server-pages-search-sort', 'CSV-current-page-explicit'] }, null, 2));
+} finally {
+  await context.close();
+  await browser.close();
+}

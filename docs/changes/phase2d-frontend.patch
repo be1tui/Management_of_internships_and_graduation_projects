@@ -1,0 +1,331 @@
+diff --git a/frontend/src/components/data-table/DataTable.tsx b/frontend/src/components/data-table/DataTable.tsx
+--- a/frontend/src/components/data-table/DataTable.tsx
++++ b/frontend/src/components/data-table/DataTable.tsx
+@@ -1,4 +1,4 @@
+-import React, { useMemo, useState } from 'react';
++import React, { useEffect, useMemo, useState } from 'react';
+ import {
+   ArrowDown,
+   ArrowUp,
+@@ -36,6 +36,18 @@
+   emptyDescription?: string;
+   onRowClick?: (row: T) => void;
+   selectedRowKey?: string | null;
++  server?: {
++    page: number;
++    total: number;
++    search: string;
++    sortKey: string | null;
++    sortDir: 'asc' | 'desc';
++    isLoading?: boolean;
++    error?: string | null;
++    onPageChange: (page: number) => void;
++    onSearchChange: (search: string) => void;
++    onSortChange: (key: string, direction: 'asc' | 'desc') => void;
++  };
+ }
+ 
+ export function DataTable<T>({
+@@ -51,11 +63,16 @@
+   emptyDescription = 'Hãy thử thay đổi bộ lọc hoặc từ khóa tìm kiếm.',
+   onRowClick,
+   selectedRowKey,
++  server,
+ }: DataTableProps<T>) {
+-  const [search, setSearch] = useState('');
+-  const [sortKey, setSortKey] = useState<string | null>(null);
+-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+-  const [page, setPage] = useState(1);
++  const [localSearch, setSearch] = useState('');
++  const [localSortKey, setSortKey] = useState<string | null>(null);
++  const [localSortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
++  const [localPage, setPage] = useState(1);
++  const search = server ? server.search : localSearch;
++  const sortKey = server ? server.sortKey : localSortKey;
++  const sortDir = server ? server.sortDir : localSortDir;
++  const page = server ? server.page : localPage;
+   const [showColsMenu, setShowColsMenu] = useState(false);
+   const [hiddenCols, setHiddenCols] = useState<Record<string, boolean>>(() => {
+     const init: Record<string, boolean> = {};
+@@ -71,13 +88,15 @@
+   );
+ 
+   const filtered = useMemo(() => {
++    if (server) return data;
+     const q = search.trim().toLowerCase();
+     if (!q) return data;
+     if (searchFilter) return data.filter((row) => searchFilter(row, q));
+     return data.filter((row) => JSON.stringify(row).toLowerCase().includes(q));
+-  }, [data, search, searchFilter]);
++  }, [data, search, searchFilter, server]);
+ 
+   const sorted = useMemo(() => {
++    if (server) return filtered;
+     if (!sortKey) return filtered;
+     const col = columns.find((c) => c.key === sortKey);
+     if (!col) return filtered;
+@@ -92,14 +111,22 @@
+         ? String(va).localeCompare(String(vb), 'vi')
+         : String(vb).localeCompare(String(va), 'vi');
+     });
+-  }, [filtered, sortKey, sortDir, columns]);
+-
+-  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
+-  const safePage = Math.min(page, totalPages);
+-  const pageRows = sorted.slice((safePage - 1) * pageSize, safePage * pageSize);
++  }, [filtered, sortKey, sortDir, columns, server]);
++
++  const totalCount = server ? server.total : sorted.length;
++  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
++  const safePage = server ? page : Math.min(page, totalPages);
++  const pageRows = server ? sorted : sorted.slice((safePage - 1) * pageSize, safePage * pageSize);
++  useEffect(() => {
++    if (server && !server.isLoading && !server.error && page > totalPages) server.onPageChange(totalPages);
++  }, [server, page, totalPages]);
+ 
+   const handleSort = (col: DataColumn<T>) => {
+     if (!col.sortable) return;
++    if (server) {
++      server.onSortChange(col.key, sortKey === col.key && sortDir === 'asc' ? 'desc' : 'asc');
++      return;
++    }
+     if (sortKey === col.key) {
+       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+     } else {
+@@ -127,7 +154,7 @@
+     const url = URL.createObjectURL(blob);
+     const a = document.createElement('a');
+     a.href = url;
+-    a.download = exportFileName || 'du-lieu.csv';
++    a.download = server ? (exportFileName || 'du-lieu.csv').replace(/\.csv$/i, `-trang-${safePage}.csv`) : (exportFileName || 'du-lieu.csv');
+     a.click();
+     URL.revokeObjectURL(url);
+   };
+@@ -145,7 +172,9 @@
+           <input
+             type="search"
+             value={search}
++            maxLength={server ? 200 : undefined}
+             onChange={(e) => {
++              if (server) { server.onSearchChange(e.target.value); return; }
+               setSearch(e.target.value);
+               setPage(1);
+             }}
+@@ -190,15 +219,15 @@
+             )}
+           </div>
+           {exportFileName && (
+-            <Button variant="outline" size="sm" onClick={handleExportCsv}>
++            <Button variant="outline" size="sm" disabled={Boolean(server && (server.isLoading || server.error || data.length === 0))} onClick={handleExportCsv}>
+               <Download className="h-3.5 w-3.5" aria-hidden="true" />
+-              Xuất CSV
++              {server ? 'Xuất trang hiện tại' : 'Xuất CSV'}
+             </Button>
+           )}
+         </div>
+       </div>
+ 
+-      {pageRows.length === 0 ? (
++      {server?.error ? <p role="alert" className="text-sm text-rose-600">{server.error}</p> : server?.isLoading ? <p role="status" className="text-sm text-slate-500">Đang tải dữ liệu...</p> : pageRows.length === 0 ? (
+         <EmptyState title={emptyTitle} description={emptyDescription} />
+       ) : (
+         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+@@ -275,18 +304,18 @@
+         </div>
+       )}
+ 
+-      {sorted.length > pageSize && (
++      {(totalCount > pageSize || (server && page > 1)) && (
+         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+           <span className="tabular-nums">
+-            Hiển thị {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, sorted.length)} trong{' '}
+-            {sorted.length} bản ghi
++            Hiển thị {totalCount === 0 ? 0 : Math.min((safePage - 1) * pageSize + 1, totalCount)}–{Math.min(safePage * pageSize, totalCount)} trong{' '}
++            {totalCount} bản ghi
+           </span>
+           <div className="flex items-center gap-1.5">
+             <Button
+               variant="outline"
+               size="sm"
+-              disabled={safePage <= 1}
+-              onClick={() => setPage((p) => Math.max(1, p - 1))}
++              disabled={safePage <= 1 || server?.isLoading}
++              onClick={() => server ? server.onPageChange(Math.max(1, safePage - 1)) : setPage((p) => Math.max(1, p - 1))}
+             >
+               Trước
+             </Button>
+@@ -296,8 +325,8 @@
+             <Button
+               variant="outline"
+               size="sm"
+-              disabled={safePage >= totalPages}
+-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
++              disabled={safePage >= totalPages || server?.isLoading}
++              onClick={() => server ? server.onPageChange(Math.min(totalPages, safePage + 1)) : setPage((p) => Math.min(totalPages, p + 1))}
+             >
+               Sau
+             </Button>
+diff --git a/frontend/src/features/admin/api.ts b/frontend/src/features/admin/api.ts
+--- a/frontend/src/features/admin/api.ts
++++ b/frontend/src/features/admin/api.ts
+@@ -1,5 +1,5 @@
+ import { apiClient } from '../../lib/api-client';
+-import type { ApiResponse, AuditLog, User, UserRoleAssignment, UserStatus } from '../../types';
++import type { ApiResponse, AuditLog, ListQueryParams, User, UserRoleAssignment, UserStatus } from '../../types';
+ 
+ export interface AdminUserRow extends User {
+   roles: UserRoleAssignment[];
+@@ -26,9 +26,9 @@
+ }
+ 
+ export const adminApi = {
+-  async listUsers() {
+-    const res = await apiClient.get<ApiResponse<AdminUserRow[]>>('/admin/users');
+-    return res.data.data;
++  async listUsers(params?: ListQueryParams) {
++    const res = await apiClient.get<ApiResponse<AdminUserRow[]>>('/admin/users', { params });
++    return res.data;
+   },
+ 
+   async changeUserStatus(userId: string, payload: { status: UserStatus; reason: string }) {
+@@ -46,11 +46,11 @@
+     return res.data.data;
+   },
+ 
+-  async listAuditLogs(search?: string) {
++  async listAuditLogs(params?: ListQueryParams) {
+     const res = await apiClient.get<ApiResponse<AuditLog[]>>('/admin/audit-logs', {
+-      params: { search },
++      params,
+     });
+-    return res.data.data;
++    return res.data;
+   },
+ 
+   async getSystemHealth() {
+diff --git a/frontend/src/pages/admin/AdminUsersPage.tsx b/frontend/src/pages/admin/AdminUsersPage.tsx
+--- a/frontend/src/pages/admin/AdminUsersPage.tsx
++++ b/frontend/src/pages/admin/AdminUsersPage.tsx
+@@ -1,5 +1,5 @@
+ import React, { useState } from 'react';
+-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
++import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+ import { Mail, ShieldAlert, Unlock } from 'lucide-react';
+ import { adminApi, type AdminUserRow } from '../../features/admin/api';
+ import { formatDateTimeVN } from '../../lib/format';
+@@ -10,19 +10,26 @@
+ import { ApprovalModal } from '../../components/common/ApprovalModal';
+ import { DataTable, type DataColumn } from '../../components/data-table/DataTable';
+ import { Button } from '../../components/ui/button';
++import { Select } from '../../components/ui/input';
++import { useServerTable } from '../../hooks/use-server-table';
++import { extractApiErrorMessage } from '../../lib/api-client';
+ 
+ export function AdminUsersPage() {
+   const { toast } = useToast();
+   const queryClient = useQueryClient();
++  const table = useServerTable();
++  const [status, setStatus] = useState<UserStatus | ''>('');
+   const [statusTarget, setStatusTarget] = useState<{
+     user: AdminUserRow;
+     nextStatus: UserStatus;
+   } | null>(null);
+ 
+-  const { data: users = [] } = useQuery({
+-    queryKey: ['admin-users'],
+-    queryFn: () => adminApi.listUsers(),
++  const usersQuery = useQuery({
++    queryKey: ['admin-users', table.params, status],
++    queryFn: () => adminApi.listUsers({ ...table.params, status: status || undefined }),
++    placeholderData: keepPreviousData,
+   });
++  const users = usersQuery.data?.data ?? [];
+ 
+   const statusMutation = useMutation({
+     mutationFn: ({ userId, status, reason }: { userId: string; status: UserStatus; reason: string }) =>
+@@ -35,6 +42,7 @@
+       setStatusTarget(null);
+       void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+     },
++    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
+   });
+ 
+   const inviteMutation = useMutation({
+@@ -42,6 +50,7 @@
+     onSuccess: (res) => {
+       toast({ title: 'Đã gửi lại lời mời kích hoạt', description: res.message, variant: 'success' });
+     },
++    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
+   });
+ 
+   const columns: DataColumn<AdminUserRow>[] = [
+@@ -87,6 +96,8 @@
+             size="sm"
+             variant="outline"
+             loading={inviteMutation.isPending}
++            disabled={r.status !== 'INVITED'}
++            title={r.status === 'INVITED' ? 'Gửi lời mời qua email đã được cấp' : 'Tài khoản không ở trạng thái chờ kích hoạt'}
+             onClick={() => inviteMutation.mutate(r.id)}
+           >
+             <Mail className="h-3.5 w-3.5" />
+@@ -105,6 +116,8 @@
+             <Button
+               size="sm"
+               variant="outline"
++              disabled={r.status === 'INVITED'}
++              title={r.status === 'INVITED' ? 'Cần kích hoạt qua lời mời đã xác minh' : undefined}
+               onClick={() => setStatusTarget({ user: r, nextStatus: 'ACTIVE' })}
+             >
+               <Unlock className="h-3.5 w-3.5" />
+@@ -128,6 +141,9 @@
+         columns={columns}
+         rowKey={(r) => r.id}
+         searchPlaceholder="Tìm họ tên, email, username, vai trò..."
++        pageSize={table.pageSize}
++        server={{ ...table, total: usersQuery.data?.meta?.total ?? 0, isLoading: usersQuery.isPending || usersQuery.isPlaceholderData, error: usersQuery.isError ? extractApiErrorMessage(usersQuery.error) : null }}
++        toolbarRight={<Select aria-label="Trạng thái tài khoản" value={status} onChange={(event) => { setStatus(event.target.value as UserStatus | ''); table.resetPage(); }}><option value="">Mọi trạng thái</option>{['INVITED', 'ACTIVE', 'LOCKED', 'SUSPENDED', 'DISABLED'].map(value => <option key={value} value={value}>{value}</option>)}</Select>}
+       />
+ 
+       <ApprovalModal
+diff --git a/frontend/src/pages/admin/AdminAuditLogsPage.tsx b/frontend/src/pages/admin/AdminAuditLogsPage.tsx
+--- a/frontend/src/pages/admin/AdminAuditLogsPage.tsx
++++ b/frontend/src/pages/admin/AdminAuditLogsPage.tsx
+@@ -1,5 +1,5 @@
+ import React, { useState } from 'react';
+-import { useQuery } from '@tanstack/react-query';
++import { keepPreviousData, useQuery } from '@tanstack/react-query';
+ import { adminApi } from '../../features/admin/api';
+ import { formatDateTimeVN } from '../../lib/format';
+ import type { AuditLog } from '../../types';
+@@ -7,14 +7,19 @@
+ import { EntityDrawer } from '../../components/common/EntityDrawer';
+ import { DataTable, type DataColumn } from '../../components/data-table/DataTable';
+ import { Button } from '../../components/ui/button';
++import { useServerTable } from '../../hooks/use-server-table';
++import { extractApiErrorMessage } from '../../lib/api-client';
+ 
+ export function AdminAuditLogsPage() {
+   const [selected, setSelected] = useState<AuditLog | null>(null);
++  const table = useServerTable();
+ 
+-  const { data: logs = [] } = useQuery({
+-    queryKey: ['admin-audit-logs'],
+-    queryFn: () => adminApi.listAuditLogs(),
++  const logsQuery = useQuery({
++    queryKey: ['admin-audit-logs', table.params],
++    queryFn: () => adminApi.listAuditLogs(table.params),
++    placeholderData: keepPreviousData,
+   });
++  const logs = logsQuery.data?.data ?? [];
+ 
+   const columns: DataColumn<AuditLog>[] = [
+     {
+@@ -71,6 +76,8 @@
+         rowKey={(r) => r.id}
+         searchPlaceholder="Tìm hành động, đối tượng, người thực hiện..."
+         exportFileName="audit-logs.csv"
++        pageSize={table.pageSize}
++        server={{ ...table, total: logsQuery.data?.meta?.total ?? 0, isLoading: logsQuery.isPending || logsQuery.isPlaceholderData, error: logsQuery.isError ? extractApiErrorMessage(logsQuery.error) : null }}
+       />
+ 
+       <EntityDrawer

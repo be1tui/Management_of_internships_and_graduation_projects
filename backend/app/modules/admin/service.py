@@ -16,24 +16,90 @@ def require_admin_after_lock(db, principal):
         raise DomainError(403, "FORBIDDEN", "Cần quyền quản trị hệ thống")
 
 
-def list_users(db, page, search=None):
-    condition = "(:search IS NULL OR u.username::text ILIKE :pattern OR u.email::text ILIKE :pattern OR COALESCE(sp.full_name,st.full_name,'') ILIKE :pattern)"
+def search_pattern(search):
+    # Search text is literal: '%'/'_' in real usernames are not wildcard operators.
+    value = (search or "").strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return "%" + value + "%"
+
+
+def sort_expression(sort, columns, tie_breaker):
+    key = sort.removeprefix("-")
+    if key not in columns:
+        raise DomainError(422, "INVALID_SORT", "Cột sắp xếp không được hỗ trợ")
+    direction = "DESC" if sort.startswith("-") else "ASC"
+    return f"{columns[key]} {direction} NULLS LAST, {tie_breaker} {direction}"
+
+
+def list_users(db, page, search=None, status=None, sort="-created_at"):
+    condition = """(CAST(:search AS text) IS NULL OR u.username::text ILIKE :pattern OR u.email::text ILIKE :pattern
+        OR COALESCE(sp.full_name,st.full_name,'') ILIKE :pattern
+        OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id
+            AND (r.code ILIKE :pattern OR r.name ILIKE :pattern)
+            AND (ur.valid_from IS NULL OR ur.valid_from<=now()) AND (ur.valid_to IS NULL OR ur.valid_to>now())))
+        AND (CAST(:status AS varchar) IS NULL OR u.status=:status)"""
     params = {
-        "search": search or None,
-        "pattern": f"%{search or ''}%",
+        "search": (search or "").strip() or None,
+        "pattern": search_pattern(search),
+        "status": status,
         "offset": page.offset,
         "limit": page.page_size,
     }
-    # Cast nullable bind explicitly; avoid unknown parameter type with psycopg.
-    condition = condition.replace(":search IS NULL", "CAST(:search AS text) IS NULL")
+    ordering = sort_expression(
+        sort,
+        {
+            "created_at": "u.created_at",
+            "full_name": "COALESCE(sp.full_name,st.full_name,u.username::text)",
+            "email": "u.email",
+            "username": "u.username",
+            "last_login_at": "u.last_login_at",
+            "status": "u.status",
+        },
+        "u.id",
+    )
     total = db.scalar(text(f"SELECT count(*) {USER_JOIN} WHERE {condition}"), params)
     rows = db.execute(
         text(
-            f"SELECT {USER_FIELDS} {USER_JOIN} WHERE {condition} ORDER BY u.created_at DESC,u.id OFFSET :offset LIMIT :limit"
+            f"SELECT {USER_FIELDS} {USER_JOIN} WHERE {condition} ORDER BY {ordering} OFFSET :offset LIMIT :limit"
         ),
         params,
     ).mappings()
     return [{**dict(row), "roles": active_roles(db, row["id"])} for row in rows], total
+
+
+def list_audit_logs(db, page, search=None, entity=None, action=None, sort="-created_at"):
+    actor_name = "COALESCE(sp.full_name,st.full_name,u.username::text)"
+    joins = """FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id
+        LEFT JOIN student_profiles sp ON sp.user_id=u.id LEFT JOIN staff_profiles st ON st.user_id=u.id"""
+    condition = f"""(CAST(:search AS text) IS NULL OR a.action ILIKE :pattern OR a.entity ILIKE :pattern
+        OR {actor_name} ILIKE :pattern OR u.email::text ILIKE :pattern)
+        AND (CAST(:entity AS varchar) IS NULL OR a.entity=:entity)
+        AND (CAST(:action AS varchar) IS NULL OR a.action=:action)"""
+    params = {
+        "search": (search or "").strip() or None,
+        "pattern": search_pattern(search),
+        "entity": entity,
+        "action": action,
+        "offset": page.offset,
+        "limit": page.page_size,
+    }
+    ordering = sort_expression(
+        sort,
+        {
+            "created_at": "a.created_at",
+            "action": "a.action",
+            "entity": "a.entity",
+            "actor_name": actor_name,
+        },
+        "a.id",
+    )
+    total = db.scalar(text(f"SELECT count(*) {joins} WHERE {condition}"), params)
+    rows = db.execute(
+        text(
+            f"SELECT a.*,{actor_name} actor_name {joins} WHERE {condition} ORDER BY {ordering} OFFSET :offset LIMIT :limit"
+        ),
+        params,
+    ).mappings()
+    return [dict(row) for row in rows], total
 
 
 def send_invite(db, user):

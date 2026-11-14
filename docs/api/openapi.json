@@ -685,6 +685,53 @@
               ],
               "title": "Search"
             }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "INVITED",
+                    "ACTIVE",
+                    "LOCKED",
+                    "SUSPENDED",
+                    "DISABLED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "created_at",
+                "-created_at",
+                "full_name",
+                "-full_name",
+                "email",
+                "-email",
+                "username",
+                "-username",
+                "last_login_at",
+                "-last_login_at",
+                "status",
+                "-status"
+              ],
+              "type": "string",
+              "default": "-created_at",
+              "title": "Sort"
+            }
           }
         ],
         "responses": {
@@ -906,6 +953,60 @@
                 }
               ],
               "title": "Search"
+            }
+          },
+          {
+            "name": "entity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entity"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "created_at",
+                "-created_at",
+                "action",
+                "-action",
+                "entity",
+                "-entity",
+                "actor_name",
+                "-actor_name"
+              ],
+              "type": "string",
+              "default": "-created_at",
+              "title": "Sort"
             }
           }
         ],

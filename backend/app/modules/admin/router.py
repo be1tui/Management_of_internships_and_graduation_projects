@@ -56,10 +56,12 @@ def system_health(
 def users(
     page: Annotated[Page, Query()],
     search: str | None = Query(None, max_length=200),
+    status: schemas.UserStatusFilter | None = None,
+    sort: schemas.UserSort = "-created_at",
     principal: Principal = Depends(require_role("ADMIN")),
     db: Session = Depends(get_db),
 ):
-    rows, total = service.list_users(db, page, search)
+    rows, total = service.list_users(db, page, search, status, sort)
     return {"data": rows, "meta": page.meta(total)}
 
 
@@ -96,24 +98,11 @@ def change_status(
 def audit_logs(
     page: Annotated[Page, Query()],
     search: str | None = Query(None, max_length=200),
+    entity: str | None = Query(None, max_length=60),
+    action: str | None = Query(None, max_length=60),
+    sort: schemas.AuditSort = "-created_at",
     principal: Principal = Depends(require_role("ADMIN")),
     db: Session = Depends(get_db),
 ):
-    condition = (
-        "(CAST(:search AS text) IS NULL OR a.action ILIKE :pattern OR a.entity ILIKE :pattern)"
-    )
-    params = {
-        "search": search or None,
-        "pattern": f"%{search or ''}%",
-        "offset": page.offset,
-        "limit": page.page_size,
-    }
-    total = db.scalar(text(f"SELECT count(*) FROM audit_logs a WHERE {condition}"), params)
-    rows = db.execute(
-        text(f"""SELECT a.*,COALESCE(sp.full_name,st.full_name,u.username::text) actor_name
-        FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id
-        LEFT JOIN student_profiles sp ON sp.user_id=u.id LEFT JOIN staff_profiles st ON st.user_id=u.id
-        WHERE {condition} ORDER BY a.created_at DESC,a.id OFFSET :offset LIMIT :limit"""),
-        params,
-    ).mappings()
-    return {"data": [dict(r) for r in rows], "meta": page.meta(total)}
+    rows, total = service.list_audit_logs(db, page, search, entity, action, sort)
+    return {"data": rows, "meta": page.meta(total)}

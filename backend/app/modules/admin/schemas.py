@@ -5,6 +5,32 @@ from pydantic import EmailStr, Field
 
 from app.modules.auth.schemas import Input, RoleRead, UserRead
 
+UserSort = Literal[
+    "created_at",
+    "-created_at",
+    "full_name",
+    "-full_name",
+    "email",
+    "-email",
+    "username",
+    "-username",
+    "last_login_at",
+    "-last_login_at",
+    "status",
+    "-status",
+]
+AuditSort = Literal[
+    "created_at",
+    "-created_at",
+    "action",
+    "-action",
+    "entity",
+    "-entity",
+    "actor_name",
+    "-actor_name",
+]
+UserStatusFilter = Literal["INVITED", "ACTIVE", "LOCKED", "SUSPENDED", "DISABLED"]
+
 
 class UserStatusUpdate(Input):
     status: Literal["ACTIVE", "LOCKED", "SUSPENDED", "DISABLED"]

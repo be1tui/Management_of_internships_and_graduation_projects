@@ -42,7 +42,7 @@ BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa 
 | UC-31 | Sinh viên Xem điểm và yêu cầu phúc khảo. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-32 | Đào tạo Xử lý phúc khảo, điều chỉnh hợp lệ. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-33 | Quản trị Xuất Excel/PDF, dashboard và thống kê. | TODO | Chưa triển khai/kiểm thử backend |
-| UC-34 | Quản trị Audit, log bảo mật, backup, lưu trữ. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-34 | Quản trị Audit, log bảo mật, backup, lưu trữ. | IN_PROGRESS | test_admin_pagination.py + admin-pagination-smoke.mjs: audit/search/filter/page PASS; backup/restore và lưu trữ vận hành còn thiếu |
 | UC-35 | Khoa Xuất danh sách DN, số lượng và kết quả TT. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-36 | Khoa Xem quá hạn tiến độ/tiến độ từng GVHD. | TODO | Chưa triển khai/kiểm thử backend |
 | TC-01 | DN chưa liên kết đăng nhập / đăng tin Bị từ chối 403 hoặc không có account. | TODO | Chưa triển khai/kiểm thử backend |

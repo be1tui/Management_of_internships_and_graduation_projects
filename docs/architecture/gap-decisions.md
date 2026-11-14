@@ -50,3 +50,9 @@ Các ma trận sinh tĩnh là bằng chứng kiểm kê, không phải bằng ch
 - G23: chưa có outbox bền vững. Import chỉ commit INVITED và không gửi mail; UI gửi lời mời bằng request riêng sau commit, theo từng user. Mỗi request trả sent chỉ khi SMTP nhận và transaction commit; lỗi gửi không ảnh hưởng tài khoản đã nhập. Không cần lưu plaintext action token/outbox giả hay thêm bảng giả.
 - G24: exact identity đã tồn tại cùng lớp được skip, giữ status/role; mọi identity mâu thuẫn hoặc khác scope phải kiểm duyệt riêng. Không dùng bulk import như API sửa hồ sơ/đổi email/mở khóa/grant quyền.
 - G25: bulk hiện dành STUDENT. Staff dùng invite/profile API trước đó; bulk staff/UI danh mục và quyền scope còn TODO, Phase2 chưa DONE.
+
+## Cập nhật admin pagination Phase2D
+
+- G16 đã xử lý cho AdminUsers/AdminAudit: server count/filter/sort/page và UI nhận meta; DataTable reusable có server mode. Những bảng nghiệp vụ chưa có API tiếp tục TODO.
+- G26: CSV từ DataTable server chỉ xuất những record của trang hiện tại; UI và filename nêu rõ phạm vi này. Export đầy đủ theo quyền/filter là việc Phase7, không gắn nhãn “toàn bộ” cho tập con.
+- G27: search literal ký tự %/_ thay wildcard; sort chọn từ allowlist cố định và UUID tie-breaker, không tiếp nhận tên cột SQL raw. Query role chỉ theo assignment còn thời hạn; 401/403 vẫn kiểm từ DB như cũ.

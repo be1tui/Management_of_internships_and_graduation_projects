@@ -20,9 +20,12 @@ environment["TEST_DATABASE_URL"] = URL.create(
     port=55433,
     database="datn_tests",
 ).render_as_string(hide_password=False)
+browser = sys.argv[1:] == ["--browser"]
 result = subprocess.run(
-    [sys.executable, "-X", "utf8", "-m", "pytest", "-q", *sys.argv[1:]],
-    cwd=root / "backend",
+    [sys.executable, "-X", "utf8", str(root / "scripts/run_auth_e2e.py")]
+    if browser
+    else [sys.executable, "-X", "utf8", "-m", "pytest", "-q", *sys.argv[1:]],
+    cwd=root if browser else root / "backend",
     env=environment,
     check=False,
 )

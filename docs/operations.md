@@ -71,7 +71,7 @@ Frontend: `npm.cmd ci`, `npm.cmd run lint`, `npm.cmd run build`, `npm.cmd test`.
 - Eligibility: POST /academic/eligibility/import với offering_id/rows{student_code,status,reason}, mode PREVIEW; dùng preview_token trả về cùng rows và mode COMMIT. Hoặc review riêng có expected_status/status/reason; OVERRIDDEN phải có giải trình. UI quản lý eligibility đầy đủ còn TODO.
 - Trang TrainingImport chỉ **ghi danh user đã có profile và eligibility**, không bulk tạo tài khoản. Chọn offering OPEN/ACTIVE; CSV UTF-8/XLSX 3 cột text `mã SV,họ tên,lớp`, không header; CSV tên có dấu phẩy cần dấu nháy kép. 1–500 dòng, file tối đa 2 MB, không công thức/macro/external links. XLSX mã SV phải lưu text để giữ số 0 đầu.
 - Preview không ghi. Token ký 10 phút gắn payload và state; phải preview lại khi đổi file/quyết định/hồ sơ. Commit transaction toàn file; errors không bỏ qua âm thầm các dòng sai. Hết enrollment_deadline bị chặn.
-- Bulk cấp tài khoản từ CSV/XLSX, UI catalog/profile CRUD đầy đủ và pagination DataTable server còn cần triển khai; không báo hoàn thành các phần này.
+- Bulk SV CSV/XLSX và admin paging đã triển khai bên dưới; bulk staff, UI catalog/profile/eligibility đầy đủ và các bảng nghiệp vụ còn cần làm.
 
 ### Bulk tài khoản SV (đã triển khai Phase2C)
 
@@ -80,6 +80,13 @@ Frontend: `npm.cmd ci`, `npm.cmd run lint`, `npm.cmd run build`, `npm.cmd test`.
 - POST /academic/student-accounts/import-file với multipart class_id/reason/source_verified/file/mode. JSON tương đương tại /import. Preview trả lỗi từng dòng và token 10 phút; COMMIT gửi lại cùng dữ liệu/token. Identity đã có đúng toàn bộ trường được giữ nguyên, mâu thuẫn không tự merge.
 - Kết quả chỉ tạo INVITED, password NULL, role STUDENT scoped khoa; không tự approved eligibility/enrollment. Không gửi email khi import. Sau đó nhấn gửi lời mời: POST /academic/student-accounts/{id}/send-invite, kiểm scope và SMTP thật; số sent chỉ tăng khi server xác nhận. Không chèn account demo.
 - Backup/outbox/bulk staff/UI CRUD danh mục và pagination đầy đủ vẫn cần làm. Patch phase2c áp dụng lên nguồn sau patch phase2b, không apply lại lên source đang sửa.
+
+### Admin server tables
+
+- /admin/users dùng page/page_size (1–100)/search/status/sort; sort gồm created_at/full_name/email/username/last_login_at/status, prefix - là DESC. /admin/audit-logs dùng search/entity/action/sort (created_at/action/entity/actor_name). Tổng meta là COUNT sau cùng filter.
+- UI AdminUsers và Audit dùng metadata server; đổi search/sort/status reset page1. Vai trò trong search chỉ là role còn hiệu lực. Input không có quyền vẫn 403; invalid sort/filter/page 422, không fallback mock.
+- CSV nút “Xuất trang hiện tại” chỉ chứa trang đang xem; export tất cả records chưa triển khai. Không dùng file này làm báo cáo tổng khi chưa tải đầy đủ.
+- E2E PG17: `backend/.venv/Scripts/python.exe -X utf8 scripts/run_qa_tests.py --browser`; source UI qua Vite/API host, DB PostgreSQL17 Docker, SMTP receiver TCP riêng. Docker Nginx/health/persistence có probe riêng; không đồng nhất hai kiểu kiểm thử.
 
 ## Backup/restore
 

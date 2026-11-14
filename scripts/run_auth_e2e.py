@@ -229,6 +229,37 @@ with engine.connect() as connection:
             assert bulk == ("INVITED", None, "00077")
             assert len(smtp_sink.messages) == 1
             assert db.scalar(text("SELECT count(*) FROM course_enrollments")) == 1
+            # More than the old 25-record API default to catch client-only pagination.
+            for index in range(31):
+                pager_id = db.scalar(
+                    text(
+                        "INSERT INTO users(username,email,status) VALUES (:name,:email,'INVITED') RETURNING id"
+                    ),
+                    {
+                        "name": f"pager_{index:02}",
+                        "email": f"pager_{index:02}@example.org",
+                    },
+                )
+                db.execute(
+                    text(
+                        "INSERT INTO user_roles(user_id,role_id) SELECT :id,id FROM roles WHERE code='STUDENT'"
+                    ),
+                    {"id": pager_id},
+                )
+                db.execute(
+                    text(
+                        "INSERT INTO audit_logs(actor_id,entity,entity_id,action) VALUES (:actor,'users',:id,:action)"
+                    ),
+                    {"actor": uid, "id": pager_id, "action": f"QA_PAGE_{index:02}"},
+                )
+            db.commit()
+            subprocess.run(
+                ["node", "admin-pagination-smoke.mjs"],
+                cwd=ROOT / "tests/e2e",
+                env=os.environ.copy(),
+                check=True,
+                creationflags=flags,
+            )
             print(
                 "PASS PostgreSQL persisted browser profile mutation inside isolated outer transaction"
             )

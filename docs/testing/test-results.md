@@ -65,3 +65,12 @@ Chưa chạy migration/API/E2E ở thời điểm commit kiểm kê. Xem các c�
 - `npm.cmd test --prefix frontend`: **8 PASS**; lint/build PASS, CSS hash không đổi; bundle warning >500kB vẫn có. Ruff PASS.
 - New API OpenAPI/coverage cập nhật 33/95 declared; 62 missing. Không gọi kết quả coverage là nghiệm thu nghiệp vụ.
 - Chưa E2E bulk XLSX qua browser, concurrency nhiều connection, bulk staff, toàn 8 role hoặc Phase3–6.
+
+## Phase 2D — server pagination admin và regression
+
+- `pytest -q` PG18: **60 PASS** (23.29s); `run_qa_tests.py` PG17 Docker: **60 PASS** (25.90s), một warning Starlette/httpx.
+- 4 test mới: 31 records vượt default25, các trang không lặp/mất và tổng đúng, status/role search chỉ role hiệu lực, sort stable/descending, literal %/underscore, sort SQL/invalid status/page422, audit paging/tìm người/entity/action và RBAC403.
+- `run_qa_tests.py --browser`: **PASS** Edge, PostgreSQL17 thật trong Docker; auth/ghi danh/bulk regression và admin pagination smoke. Tạo 31 fixture user + 4 user từ các smoke trước, page2 request thật page_size10, search pager_26 ở ngoài tập trang đầu, status INVITED, sort/resetpage; audit31records/paging/search/sort. CSV download chỉ chứa trang hiện tại, tên file -trang-1.csv. Mọi fixture rollback.
+- Lint/build Windows PASS, Ruff PASS. index.css/AppShell/router SHA **UNCHANGED**; asset CSS sinh tự động đổi hash nhẹ do class extraction, không redesign CSS source.
+- Warning bundle >500kB và Starlette/httpx còn tồn tại. Export toàn bộ dữ liệu và các bảng nghiệp vụ khác chưa nghiệm thu.
+- Docker QA bản mới rebuild + `check_qa_stack.py` chạy lại PASS, marker DB/object đã dọn. Kiểm tra cuối PG18 schema/count PASS: 56 bảng ngoài roles rỗng, roles 8. Đã stop project QA (giữ volumes) và riêng cluster test :55432; không tác động PostgreSQL host :5432.

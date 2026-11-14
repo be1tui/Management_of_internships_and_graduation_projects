@@ -1,0 +1,6 @@
+{
+  "frontend/src/components/data-table/DataTable.tsx": "37a193b08f7a6d2fade3626b1920bfeca3c0ba44d6f101c568d48febd06f7ace",
+  "frontend/src/features/admin/api.ts": "1cb2d717c54fa979ed9630b94483a5ae0ad2edb8da0afa9fa14b7e9851d198ec",
+  "frontend/src/pages/admin/AdminUsersPage.tsx": "2e6d4defa78a93cc0557f365988593475e36196a2ea1e0b6d69631e206ea8fc1",
+  "frontend/src/pages/admin/AdminAuditLogsPage.tsx": "6f9b8a788403270119b2b0534ec0ed3b9ae6c0fde47e85250a5263818d33c23a"
+}

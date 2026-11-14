@@ -8,7 +8,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 |---|---|---|
 | 0 — Kiểm kê | DONE (kiểm kê tĩnh) | 100 source, 50 trang, 89 API, 57 bảng; ma trận và SHA256 baseline; còn kiểm chứng từng use case trong phase triển khai |
 | 1 — DB/lõi/Docker | IN_PROGRESS | Docker QA PG17/MinIO/API/Nginx/Mailpit health và restart/persistence PASS; còn backup/restore và nghiệm thu deploy |
-| 2 — Auth/học vụ | IN_PROGRESS | Bulk tài khoản SV CSV/XLSX và UI/SMTP đã test; còn UI CRUD danh mục/hồ sơ/eligibility, quản lý role và phân trang server đầy đủ |
+| 2 — Auth/học vụ | IN_PROGRESS | Bulk SV và phân trang admin đã test; còn UI CRUD danh mục/hồ sơ/eligibility, quản lý role/phạm vi và các luồng còn thiếu |
 | 3 — File | TODO | Bytes/MinIO/scanner/download theo scope |
 | 4 — DN/thực tập | TODO | Partnership, quota, placement, hồ sơ/điểm TT |
 | 5 — Đồ án | TODO | Proposal/weekly/submission versions, phản biện |
@@ -33,7 +33,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 
 ## Bước tiếp theo
 
-Tiếp tục lát cắt auth thật → /me → frontend, bootstrap thủ công, không tạo user demo trong app DB. Sau đó học vụ/import/eligibility; tiếp tục Phase 3–8 theo ma trận.
+Không làm lại auth/baseline/ghi danh/bulk SV/admin paging đã kiểm thử. Tiếp tục UI danh mục/hồ sơ/eligibility và quản lý quyền/phạm vi còn thiếu của Phase2, rồi Phase3–8. Không tạo user demo trong app DB.
 
 ## Lát cắt Phase 1 đã code và kiểm thử
 
@@ -76,7 +76,7 @@ Tiếp tục lát cắt auth thật → /me → frontend, bootstrap thủ công,
 ## Trạng thái tiếp tục chính xác
 
 1. Không viết lại baseline/auth/học vụ đã test. Đọc progress, operations, coverage và acceptance-matrix; `git log --oneline` để lấy SHA Phase 2B.
-2. Bulk tài khoản SV CSV/XLSX đã xong lát cắt Phase2C. Tiếp tục UI danh mục/hồ sơ/eligibility, quản lý role/phạm vi và invitation UI, pagination server DataTable, kiểm thử concurrency/auth forms; cán bộ hiện cấp qua invite/profile API, chưa có bulk staff UI.
+2. Bulk SV Phase2C và admin paging Phase2D đã xong lát cắt. Tiếp tục UI danh mục/hồ sơ/eligibility, quản lý role/phạm vi và invitation UI, concurrency/auth forms; cán bộ hiện cấp qua invite/profile API, chưa có bulk staff UI. Các DataTable nghiệp vụ khác nối server khi API tương ứng được triển khai.
 3. Phase 3: multipart bytes → MinIO private → scanner thực/quarantine → files metadata → authorization download. Không đánh READY khi chưa scan; sửa file_id trong mọi form sau khi endpoint này thực sự hoạt động.
 4. Tiếp tục Phase 4–8 đúng đặc tả: partnership/tuyển dụng/quota/placement, hồ sơ cuối kỳ, đề tài/versions/tuần/phản biện, hội đồng/lịch/rubric/điểm/khóa/công bố/phúc khảo, dashboard/export/backup restore.
 5. Docker đã truy cập được trong phiên tiếp theo. QA datn-qa đã build/up/PG17/MinIO/restart/persistence PASS; chưa diễn tập backup/restore hoặc nghiệm thu production.
@@ -113,3 +113,21 @@ Tiếp tục lát cắt auth thật → /me → frontend, bootstrap thủ công,
 - Giữ trang TrainingImport/CSS/layout, thêm lựa chọn loại danh sách và panel dùng component hiện có; preview/commit/upload bytes thật, lỗi/loading rõ; gửi lời mời riêng có số lượng SMTP đã xác nhận. File gốc untracked chỉ lưu patch `docs/changes/phase2c-frontend.patch`; component/adapter mới là file riêng của phiên.
 - Test: **56 pytest PASS PG18** (21.14s), **56 PASS PG17 Docker** (21.92s), **8 test TS PASS**, lint/build/Ruff PASS. Edge auth + ghi danh + bulk account smoke PASS, gồm lỗi email, xác nhận nguồn, file bytes, preview/commit, chưa tự gửi email, explicit SMTP thật. PostgreSQL đối chiếu user INVITED/password NULL/mã 00077, không enrollment thừa; fixture rollback.
 - Coverage hiện tại **33/95** call FE khai báo trong OpenAPI, 62 còn thiếu (không phải nghiệm thu V1). Staff bulk/UI CRUD/role-scope/pagination và Phase3–8 chưa hoàn chỉnh.
+
+## Phase 2D — admin paging/search/sort/filter thực
+
+- GET /api/v1/admin/users hỗ trợ page/page_size/search/status/sort; tìm tên/email/username/role còn hiệu lực. GET /admin/audit-logs hỗ trợ page/page_size/search/entity/action/sort, JOIN tên người thực hiện. COUNT cùng filter với SELECT; sort allowlist + UUID tie-breaker + NULLS LAST.
+- Từ khóa %/_/backslash là literal; sort/status sai 422, TRAINING/STUDENT không được đọc admin. Không query identifier từ input raw.
+- DataTable thêm chế độ server tùy chọn: không lọc/sort/phân trang lại tập con, tổng từ meta; search/sort/filter reset trang, giữ loading/error/empty trung thực, clamp trang khi total giảm. Các bảng local cũ giữ chế độ local.
+- AdminUsers/AdminAudit nhận envelope meta và query key đầy đủ; status filter, errors thật, chặn nút invite/unlock ở trạng thái sai. CSV client ghi rõ “Xuất trang hiện tại” và tên file có số trang; export toàn bộ vẫn TODO Phase7.
+- Patch nguồn gốc: docs/changes/phase2d-frontend.patch + SHA baseline. Hook mới use-server-table.ts thuộc phiên; index.css/AppShell/router SHA không đổi. Build CSS asset có thay đổi nhỏ do extractor; không thay CSS source/layout/UI kit.
+- **60 pytest PASS PG18** (23.29s), **60 PASS PG17 Docker** (25.90s), 8 TS trước đó PASS, lint/build/Ruff PASS. 4 test paging mới: hơn 25 records, total/filter/role expiry, literal search, sort injection rejected, audit actor/filter, 403.
+- `run_qa_tests.py --browser` PASS Edge/Vite/API host→PG17 Docker: regression auth/ghi danh/bulk SV + 35 user tổng, trang2 không trùng/trang đủ10, sort/filter/search server, reset trang, audit pages/search/sort và CSV đúng trang. Fixture rollback toàn bộ, không cấp account runtime.
+- Tiếp theo: Phase2 UI danh mục/eligibility/role-scope/concurrency còn thiếu; sau đó Phase3 file/scanner và Phase4–8. Chưa nghiệm thu toàn V1.
+
+## Chốt trạng thái phiên tiếp tục
+
+- Commit mới đã có: `dfb25c5` (Docker runtime/PG17), `0c7ee78` (bulk tài khoản SV). Phân trang quản trị được chốt trong commit chức năng Phase2D kế tiếp; tra `git log --oneline` để lấy SHA.
+- QA đã rebuild bản mới và chạy lại `check_qa_stack.py`: PASS readiness, proxy, private storage, restart/persistence, SMTP; đã dọn marker và xác nhận 56 bảng ngoài roles rỗng, roles đúng 8 dòng. PG18 cũng đã kiểm tra schema/count sau regression, không còn fixture.
+- Project `datn-qa` đã stop an toàn, giữ nguyên volumes và env QA ignored; cluster test PG18 :55432 đã dừng. Không thay đổi PostgreSQL host :5432. Khi tiếp tục, khởi động đúng stack/cluster test theo operations, không tạo lại secret hoặc xóa volume.
+- Không push, không commit `.env` hay nguyên file nguồn gốc untracked. Frontend đã sửa trực tiếp; patch Phase2/2B/2C/2D và baseline lưu các thay đổi để đối chiếu/khôi phục theo thứ tự, không chạy lại script kết nối cũ trên source đã sửa.
