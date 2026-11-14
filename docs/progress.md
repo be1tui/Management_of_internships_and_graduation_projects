@@ -8,7 +8,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 |---|---|---|
 | 0 — Kiểm kê | DONE (kiểm kê tĩnh) | 100 source, 50 trang, 89 API, 57 bảng; ma trận và SHA256 baseline; còn kiểm chứng từng use case trong phase triển khai |
 | 1 — DB/lõi/Docker | IN_PROGRESS | Docker QA PG17/MinIO/API/Nginx/Mailpit health và restart/persistence PASS; còn backup/restore và nghiệm thu deploy |
-| 2 — Auth/học vụ | IN_PROGRESS | Bulk SV, admin paging, eligibility, CRUD danh mục, danh sách/đính chính tên/lời mời SV qua UI đã test; còn hồ sơ cán bộ, chuyển lớp/khoa, role/phạm vi và các luồng còn thiếu |
+| 2 — Auth/học vụ | IN_PROGRESS | Bulk SV, admin paging, eligibility, CRUD danh mục, hồ sơ SV và tạo/xem/sửa hồ sơ cán bộ qua UI đã test; còn role/phạm vi/thời hạn, invitation UI quản trị, chuyển lớp/khoa và các luồng còn thiếu |
 | 3 — File | TODO | Bytes/MinIO/scanner/download theo scope |
 | 4 — DN/thực tập | TODO | Partnership, quota, placement, hồ sơ/điểm TT |
 | 5 — Đồ án | TODO | Proposal/weekly/submission versions, phản biện |
@@ -33,7 +33,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 
 ## Bước tiếp theo
 
-Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility/CRUD danh mục/hồ sơ SV đã kiểm thử. Tiếp tục hồ sơ cán bộ, chuyển lớp/khoa và quản lý quyền/phạm vi còn thiếu của Phase2, rồi Phase3–8. Không tạo user demo trong app DB.
+Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility/CRUD danh mục/hồ sơ SV và cán bộ đã kiểm thử. Tiếp tục quản lý role/phạm vi/thời hạn và invitation UI quản trị, chuyển lớp/khoa còn thiếu của Phase2, rồi Phase3–8. Không tạo user demo trong app DB.
 
 ## Lát cắt Phase 1 đã code và kiểm thử
 
@@ -180,3 +180,17 @@ Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility/CRUD d
 - Tiếp tục hồ sơ cán bộ + validity/scope khi tạo staff, role/scope/thời hạn/invitation, chuyển lớp/khoa có đồng bộ lịch sử, concurrency auth/import, browser XLSX và Phase3–8. Chưa nghiệm thu toàn Phase2/V1.
 - Bản 2H đã up và check_qa_stack mới PASS readiness/SPA/proxy/private storage/restart DB+object/SMTP, marker đã dọn. Check PG18 schema/56 bảng ngoài roles rỗng/roles8 PASS; PG17 DB chính sạch trong probe. Verify hai DB concurrency PASS: audit được giữ, mọi actor DISABLED/session revoked/role grants0.
 - Cuối phiên đã stop datn-qa (services exit0) và riêng PG18 test cluster :55432, giữ data/volumes; host :5432 không bị sửa/dừng. Commit 2G `da62911`; phần 2H chốt commit tiếp theo với tiêu đề tra cứu hồ sơ sinh viên/đính chính tên/lời mời. Không viết lại phần đã PASS; không chạy script kết nối frontend cũ hoặc ghi đè baseline SHA.
+
+## Phase 2I — hồ sơ cán bộ và kiểm quyền còn hiệu lực
+
+- Tiếp tục từ `6148a99`, giữ nguyên thay đổi lockfile có sẵn (SHA Git 617d783363c23b199434846f23da7cb498d0978f). Không sửa DDL/seed/role grant từ thao tác hồ sơ.
+- POST /academic/staff đã sửa lỗi chấp nhận role hết hạn/chưa hiệu lực hoặc role offering thuộc khoa khác. Candidate phải là user INVITED/ACTIVE, có TRAINING/FACULTY/ADVISOR/REVIEWER/PANEL còn hiệu lực đúng khoa; role offering phải JOIN khoa offering. Kiểm lại dưới khóa trước INSERT, không chỉ dựa danh sách UI.
+- GET /academic/staff/candidates có page/count/search; GET /academic/staff có page/count/search/sort/faculty filter. Chỉ TRAINING khoa/toàn trường quản lý danh tính, không ADMIN bypass hoặc grant riêng offering. Candidate đã có profile không hiện lại, duplicate DB409. Read không trả auth secrets.
+- POST tạo hồ sơ nay **bắt buộc reason** (đổi contract có chủ đích), trim mã/tên/lý do và ghi approval/audit. PATCH /academic/staff/{user_id} sửa full_name/title/expertise/max_supervisions với reason/expected_revision, lock/revalidate/stale409 và audit before/after; không đổi mã cán bộ/khoa/account/role. NULL giới hạn là chưa xác định, 0 giữ nguyên0, integer theo miền vật lý SQL.
+- Trang import thêm Hồ sơ cán bộ: chọn khoa và tài khoản thực đã cấp quyền qua API candidates có paging/search, nhập thông tin chính thức, modal reason, xem/sửa/lưu/reload. Giữ UI kit/routes/sidebar/CSS; source gốc lưu patch phase2i + SHA. Không tạo account hoặc gửi email từ tạo profile; tài khoản INVITED vẫn phải kích hoạt bằng luồng invite có sẵn.
+- **84 pytest PASS PG18** (48.97s), **84 PASS PG17** (62.29s), thêm9ca cho 27 candidates/profiles/paging, validity/faculty/offering, INVITED/disabled/student-only, stale candidate/revision, validation/reason/immutable parent và audit/roles unchanged. **8 TS PASS**, lint/build/Ruff PASS. **7 Edge smoke PG17 PASS**, gồm account thật → profile mã000GV → sửa chuyên môn/giới hạn0 → reload và kiểm DB; SMTP vẫn2thư từ luồng SV, không email phát sinh từ profile.
+- E2E trung gian FAIL do thiếu option STAFF và test reload rồi goto ngay làm hủy refresh. Đã sửa option và thực hiện đúng một reload chờ auth khôi phục; không nới refresh reuse detection. Chỉ lần cuối được báo PASS. Concurrency auth/navigation gián đoạn vẫn thuộc việc chưa nghiệm thu.
+- Docker API/web Linux build bằng QA context lock chuẩn PASS; CSS asset index-DcZYCec2.css không đổi. Coverage 51/113 declared, 62 thiếu, không phải tỷ lệ nghiệm thu. Còn bundle >500kB/Starlette warning và build trực tiếp lock working tree chưa đạt như G31.
+- Tiếp theo: quản lý cấp/thu hồi role, scope và thời hạn, UI mời tài khoản quản trị/cán bộ; chuyển lớp/khoa có đồng bộ history; bulk staff nếu cần đối chiếu V1; concurrency auth/import và browser XLSX; Phase3 files/scanner rồi Phase4–8. Chưa nghiệm thu Phase2 hoặc toàn V1.
+- Probe mới bản 2I PASS readiness/SPA/proxy/private S3/DB+object restart persistence/SMTP Mailpit và cleanup marker. Datn_tests PG18 schema/56 bảng rỗng/roles8 PASS; PG17 main sạch trong probe. Cả hai DB concurrency vẫn giữ audit, mọi actor DISABLED/session revoked/role grants0.
+- Đã stop datn-qa (services exit0) và riêng cluster test PG18 :55432, giữ data/volumes; không đụng host :5432. Code 2I chốt commit với tiêu đề quản lý hồ sơ cán bộ/kiểm tra vai trò còn hiệu lực, lấy SHA bằng git log. Không làm lại 2H `6148a99` hoặc 2I đã PASS; không stage lock người dùng hay nguyên file gốc untracked. Khi tiếp tục khởi động đúng test stack/cluster theo operations, dùng QA context G31 nếu chưa sửa working-tree lock.

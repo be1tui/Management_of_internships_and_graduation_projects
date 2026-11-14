@@ -3,6 +3,14 @@ import type { AcademicTerm, ApiResponse, UserStatus } from '../../types';
 
 interface CatalogDecision { expected_revision: string; reason: string }
 
+export interface StaffProfile {
+  user_id: string; staff_code: string; faculty_id: string; faculty_name: string;
+  full_name: string | null; title: string | null; expertise: string | null; max_supervisions: number | null;
+  username: string; email: string; account_status: UserStatus; revision: string;
+}
+export interface StaffFields { full_name: string; title: string | null; expertise: string | null; max_supervisions: number | null }
+export interface StaffCandidate { id: string; username: string; email: string; status: 'INVITED' | 'ACTIVE' }
+
 export interface StudentProfile {
   user_id: string; student_code: string; full_name: string; class_id: string; class_code: string;
   cohort: string; faculty_id: string; faculty_name: string; username: string; email: string;
@@ -57,6 +65,18 @@ export interface AccountImportResult {
 }
 
 export const academicApi = {
+  async staffProfiles(params: { faculty_id: string; page: number; page_size: number; search?: string; sort?: string }) {
+    return (await apiClient.get<ApiResponse<StaffProfile[]>>('/academic/staff', { params })).data;
+  },
+  async staffCandidates(params: { faculty_id: string; page: number; page_size: number; search?: string }) {
+    return (await apiClient.get<ApiResponse<StaffCandidate[]>>('/academic/staff/candidates', { params })).data;
+  },
+  async createStaff(input: StaffFields & { user_id: string; faculty_id: string; staff_code: string; reason: string }) {
+    return (await apiClient.post<ApiResponse<StaffProfile>>('/academic/staff', input)).data.data;
+  },
+  async editStaff(userId: string, input: StaffFields & CatalogDecision) {
+    return (await apiClient.patch<ApiResponse<StaffProfile>>(`/academic/staff/${userId}`, input)).data.data;
+  },
   async studentProfiles(params: { page: number; page_size: number; search?: string; sort?: string; account_status?: UserStatus; class_id?: string }) {
     return (await apiClient.get<ApiResponse<StudentProfile[]>>('/academic/students', { params })).data;
   },

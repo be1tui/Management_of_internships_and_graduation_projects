@@ -525,30 +525,6 @@ def create_student(db, principal, payload):
 
 
 def create_staff(db, principal, payload):
-    training_actor(db, principal)
-    if not principal.permits("TRAINING", faculty_id=payload.faculty_id):
-        raise DomainError(403, "FORBIDDEN", "Không có quyền quản lý hồ sơ trong khoa")
-    if not db.scalar(
-        text("""SELECT ur.id FROM user_roles ur JOIN roles r ON r.id=ur.role_id
-        WHERE ur.user_id=:id AND r.code IN ('TRAINING','FACULTY','ADVISOR','REVIEWER','PANEL')
-        AND (ur.faculty_id IS NULL OR ur.faculty_id=:faculty) LIMIT 1"""),
-        {"id": payload.user_id, "faculty": payload.faculty_id},
-    ):
-        raise DomainError(
-            409,
-            "STAFF_ROLE_REQUIRED",
-            "Tài khoản cần có vai trò cán bộ đúng khoa trước khi tạo hồ sơ",
-        )
-    values = payload.model_dump()
-    columns = ",".join(values)
-    binds = ",".join(":" + key for key in values)
-    row = (
-        db.execute(
-            text(f"INSERT INTO staff_profiles({columns}) VALUES ({binds}) RETURNING *"), values
-        )
-        .mappings()
-        .one()
-    )
-    audit(db, principal.user_id, "STAFF_CREATED", row["user_id"], entity="staff_profiles")
-    db.commit()
-    return dict(row)
+    from app.modules.academic.staff_profiles import create_profile
+
+    return create_profile(db, principal, payload)

@@ -77,3 +77,9 @@ Các ma trận sinh tĩnh là bằng chứng kiểm kê, không phải bằng ch
 - G34: TRAINING toàn trường/khoa có GET /academic/students phân trang/search/sort/filter theo lớp/account_status, DTO JOIN email/username/lớp/khoa và revision; không trả auth secrets. Grant riêng offering chỉ dùng nghiệp vụ offering, không cho sửa danh tính hoặc đọc toàn bộ hồ sơ khoa.
 - G35: PATCH /academic/students/{id} hiện chỉ đính chính full_name chính thức với reason/revision/lock/audit/approval. Mã SV, lớp, email/tài khoản không nhận trong DTO; chuyển lớp/khoa/đổi danh tính cần luồng riêng để đồng bộ role/enrollment/history. Không tự cấp thêm quyền, eligibility hay enrollment từ đính chính tên.
 - G36: danh sách hồ sơ trong trang import cho phép gửi lại lời mời INVITED sau reload bằng endpoint SMTP đã có; không phụ thuộc created_user_ids lưu tạm của bulk panel. Bulk commit invalidate academic-students. Không tạo seed hoặc giả sent khi server lỗi.
+
+## Hồ sơ cán bộ Phase2I
+
+- G37: sửa lỗi qualification của POST staff: active time của role + khoa của role và offering phải cùng phù hợp, user INVITED/ACTIVE. Revalidate khi ghi, không nhận candidate cũ làm bằng chứng quyền. Profile không cấp role và không kích hoạt account. Hồ sơ lịch sử vẫn đọc/sửa metadata bởi TRAINING đúng khoa, không dùng profile như role grant.
+- G38: POST staff bắt buộc reason để có approval/audit; PATCH chỉ sửa tên/chức danh/chuyên môn/giới hạn có revision và reason, giữ mã/khoa cố định. Giới hạn hướng dẫn NULL=chưa xác định, 0 được giữ; bound INT32 theo SQL, không tự đặt quy chế tải hướng dẫn.
+- G39: UI dùng candidate account đã được cấp quyền từ DB, có search/paging/count để không giấu tập con. Cấp account/role qua module quản trị là bước riêng còn cần UI đầy đủ; không tạo user demo cho dropdown hoặc grant quyền từ hồ sơ.

@@ -4,6 +4,10 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 
 | Module/function | Method/path FE | Backend |
 |---|---|---|
+| academic.staffProfiles | GET `/academic/staff` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| academic.staffCandidates | GET `/academic/staff/candidates` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| academic.createStaff | POST `/academic/staff` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| academic.editStaff | PATCH `/academic/staff/${userId}` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | academic.studentProfiles | GET `/academic/students` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | academic.correctStudentName | PATCH `/academic/students/${userId}` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | academic.editFaculty | PATCH `/academic/faculties/${id}` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
@@ -114,7 +118,7 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | theses.assignReviewer | POST `/reviewer-assignments` | TODO — chưa có API |
 | theses.submitReviewerEvaluation | POST `/reviewer-assignments/${reviewerAssignmentId}/evaluation` | TODO — chưa có API |
 
-Tổng: 47/109 request frontend có method/path khai báo; 62 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
+Tổng: 51/113 request frontend có method/path khai báo; 62 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
 
 ## API backend bổ sung
 

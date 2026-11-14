@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.pagination import Page
 from app.core.permissions import Principal, require_role
 from app.db.session import get_db
-from app.modules.academic import repository, schemas, service, student_profiles
+from app.modules.academic import repository, schemas, service, staff_profiles, student_profiles
 from app.modules.academic.catalog_changes import change_catalog
 from app.modules.academic.import_files import parse_eligibility_file, parse_enrollment_file
 from app.modules.admin.schemas import UserStatusFilter
@@ -125,6 +125,48 @@ def staff(
     db: Session = Depends(get_db),
 ):
     return {"data": service.create_staff(db, principal, payload)}
+
+
+@router.get("/staff")
+def list_staff(
+    page: Annotated[Page, Query()],
+    faculty_id: UUID | None = None,
+    search: str | None = Query(None, max_length=200),
+    sort: Literal[
+        "staff_code",
+        "-staff_code",
+        "full_name",
+        "-full_name",
+        "max_supervisions",
+        "-max_supervisions",
+    ] = "staff_code",
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    rows, total = staff_profiles.list_profiles(db, principal, page, faculty_id, search, sort)
+    return {"data": rows, "meta": page.meta(total)}
+
+
+@router.get("/staff/candidates")
+def staff_candidates(
+    faculty_id: UUID,
+    page: Annotated[Page, Query()],
+    search: str | None = Query(None, max_length=200),
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    rows, total = staff_profiles.candidates(db, principal, faculty_id, page, search)
+    return {"data": rows, "meta": page.meta(total)}
+
+
+@router.patch("/staff/{user_id}")
+def edit_staff(
+    user_id: UUID,
+    payload: schemas.StaffEdit,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": staff_profiles.edit_profile(db, principal, user_id, payload)}
 
 
 @router.get("/students")

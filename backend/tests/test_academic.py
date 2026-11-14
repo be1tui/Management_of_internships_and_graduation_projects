@@ -461,6 +461,7 @@ def test_enrollment_deadline_and_staff_profile_rules(client, db, school, create_
     payload = {
         "user_id": str(advisor["id"]),
         "staff_code": "TEST_STAFF",
+        "reason": "Tạo hồ sơ cán bộ từ nguồn chính thức",
         "full_name": "Giảng viên kiểm thử",
         "faculty_id": school["faculties"][0]["id"],
         "max_supervisions": 5,

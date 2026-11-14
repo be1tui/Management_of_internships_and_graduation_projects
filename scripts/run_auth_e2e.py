@@ -235,6 +235,20 @@ with engine.connect() as connection:
                 == "Họ tên đã đính chính E2E"
             )
             assert len(smtp_sink.messages) == 2
+            subprocess.run(
+                ["node", "staff-profiles-smoke.mjs"],
+                cwd=ROOT / "tests/e2e",
+                env=os.environ.copy(),
+                check=True,
+                creationflags=flags,
+            )
+            assert db.execute(
+                text(
+                    "SELECT staff_code,max_supervisions,expertise FROM staff_profiles WHERE user_id=:id"
+                ),
+                {"id": trainer},
+            ).one() == ("000GV", 0, "Quản lý học vụ chính thức")
+            assert len(smtp_sink.messages) == 2
             # More than the old 25-record API default to catch client-only pagination.
             for index in range(31):
                 pager_id = db.scalar(

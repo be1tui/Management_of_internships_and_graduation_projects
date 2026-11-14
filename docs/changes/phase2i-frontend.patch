@@ -1,0 +1,27 @@
+diff --git a/frontend/src/pages/training/TrainingImportPage.tsx b/frontend/src/pages/training/TrainingImportPage.tsx
+--- a/frontend/src/pages/training/TrainingImportPage.tsx
++++ b/frontend/src/pages/training/TrainingImportPage.tsx
+@@ -12,11 +12,12 @@
+ import { StudentAccountsImportPanel } from './StudentAccountsImportPanel';
+ import { EligibilityPanel } from './EligibilityPanel';
+ import { StudentProfilesPanel } from './StudentProfilesPanel';
++import { StaffProfilesPanel } from './StaffProfilesPanel';
+ 
+ export function TrainingImportPage() {
+   const { toast } = useToast();
+   const queryClient = useQueryClient();
+-  const [importKind, setImportKind] = useState<'ENROLLMENTS' | 'ACCOUNTS' | 'ELIGIBILITY' | 'PROFILES'>('ENROLLMENTS');
++  const [importKind, setImportKind] = useState<'ENROLLMENTS' | 'ACCOUNTS' | 'ELIGIBILITY' | 'PROFILES' | 'STAFF'>('ENROLLMENTS');
+   const [step, setStep] = useState<1 | 2 | 3>(1);
+   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+   const [rawCsv, setRawCsv] = useState('');
+@@ -61,7 +62,8 @@
+     reader.readAsText(file);
+   };
+ 
+-  const kindSelector = <FormField label="Loại danh sách"><Select aria-label="Loại danh sách" value={importKind} onChange={(event) => setImportKind(event.target.value as typeof importKind)}><option value="ENROLLMENTS">Ghi danh học phần</option><option value="ACCOUNTS">Cấp tài khoản từ danh sách chính thức</option><option value="ELIGIBILITY">Điều kiện tham gia học phần</option><option value="PROFILES">Hồ sơ và lời mời sinh viên</option></Select></FormField>;
++  const kindSelector = <FormField label="Loại danh sách"><Select aria-label="Loại danh sách" value={importKind} onChange={(event) => setImportKind(event.target.value as typeof importKind)}><option value="ENROLLMENTS">Ghi danh học phần</option><option value="ACCOUNTS">Cấp tài khoản từ danh sách chính thức</option><option value="ELIGIBILITY">Điều kiện tham gia học phần</option><option value="PROFILES">Hồ sơ và lời mời sinh viên</option><option value="STAFF">Hồ sơ cán bộ</option></Select></FormField>;
++  if (importKind === 'STAFF') return <div className="space-y-6">{kindSelector}<StaffProfilesPanel /></div>;
+   if (importKind === 'PROFILES') return <div className="space-y-6">{kindSelector}<StudentProfilesPanel /></div>;
+   if (importKind === 'ELIGIBILITY') return <div className="space-y-6">{kindSelector}<EligibilityPanel /></div>;
+   if (importKind === 'ACCOUNTS') return <div className="space-y-6">{kindSelector}<StudentAccountsImportPanel /></div>;

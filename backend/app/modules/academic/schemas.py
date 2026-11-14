@@ -197,7 +197,25 @@ class StaffCreate(Input):
     faculty_id: UUID
     title: str | None = Field(default=None, max_length=100)
     expertise: str | None = Field(default=None, max_length=5000)
-    max_supervisions: int | None = Field(default=None, ge=0)
+    max_supervisions: int | None = Field(default=None, ge=0, le=2147483647)
+    reason: str = Field(min_length=5, max_length=2000)
+
+    @field_validator("staff_code", "full_name", "reason", mode="before")
+    @classmethod
+    def trim_text(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class StaffEdit(CatalogDecision):
+    full_name: str = Field(min_length=1, max_length=200)
+    title: str | None = Field(default=None, max_length=100)
+    expertise: str | None = Field(default=None, max_length=5000)
+    max_supervisions: int | None = Field(default=None, ge=0, le=2147483647)
+
+    @field_validator("full_name", mode="before")
+    @classmethod
+    def trim_name(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 class StudentAccountRow(Input):
