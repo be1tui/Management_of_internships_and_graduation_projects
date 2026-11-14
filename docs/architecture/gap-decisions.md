@@ -29,3 +29,11 @@ Các ma trận sinh tĩnh là bằng chứng kiểm kê, không phải bằng ch
 - G14: SMTP sync thực trong transaction; invite không commit khi gửi lỗi. Quên password giữ response điều kiện chống enumeration, token failed bị invalid và audit. Outbox/retry/MinIO scanner còn TODO.
 - G15: khi bootstrap trực tiếp xác minh mailbox bằng quy trình vận hành ngoài hệ thống (operator chịu trách nhiệm); người dùng khác phải token invite được gửi thực.
 - G16: admin users và audit API đã phân trang server; DataTable FE còn cần điều khiển pagination/search server, không coi màn hình dữ liệu lớn hoàn chỉnh.
+
+## Cập nhật Phase 2B
+
+- G10: import ghi danh đã có CSV/XLSX server PREVIEW → signed token → COMMIT, không tự tạo user/profile cho mã chưa tồn tại. Hồ sơ chính thức được cấp qua POST academic/students + SMTP invite. Bulk account import và UI danh mục/eligibility còn thiếu.
+- G17: policy digits=1 đúng final_display_score NUMERIC(3,1) gốc; chưa tự mở số chữ số vượt schema. Trọng số dùng Decimal; không sửa nội dung policy cũ khi ban hành bản mới.
+- G18: chưa có bảng import batches. Token preview stateless ký HMAC, hạn 10 phút, gắn user/authz_version/payload/source-state; commit revalidate có locks và atomic. Bản ghi ACTIVE được skip idempotent qua preview mới. Không stamp/seed hoặc thêm bảng để hợp thức dữ liệu mock.
+- G19: ORM được phản chiếu lazy từ schema vật lý đủ 57 bảng; không generate schema bằng model/create_all. DTO auth whitelist tách khỏi DB; module nghiệp vụ tiếp tục bổ sung DTO typed/OpenAPI và contract tests. Chưa đủ model/schema/service/module cho toàn V1.
+- G20: API catalogs/profiles hiện hỗ trợ CREATE/READ cần cho lát cắt, chưa đầy đủ UPDATE/archive/UI quản lý; không coi chữ CRUD trong lộ trình là đã hoàn tất toàn bộ.

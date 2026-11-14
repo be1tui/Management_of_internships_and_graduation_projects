@@ -63,6 +63,16 @@ Frontend: `npm.cmd ci`, `npm.cmd run lint`, `npm.cmd run build`, `npm.cmd test`.
 - E2E: `npm.cmd ci --prefix tests/e2e`, cài Edge, rồi `backend/.venv/Scripts/python.exe -X utf8 scripts/run_auth_e2e.py`. Script dùng test DB cố định và rollback tất cả dữ liệu browser; không dùng app DB.
 - File frontend gốc vẫn untracked theo baseline ban đầu. Patch của phiên ở docs/changes/phase2-frontend.patch; `git apply` chỉ cần khi phục hồi nguồn gốc. Không apply lại lên source đã sửa. Script connect_frontend_auth kiểm SHA trước khi sửa, giữ bản gốc trong tests/.runtime (không commit).
 
+## Học vụ và import ghi danh
+
+- TRAINING tạo faculty/program/class/term qua Swagger; user scoped chỉ quản lý đúng khoa/đợt được cấp. Admin cần grant TRAINING thực nếu làm tác vụ học vụ.
+- POST /academic/students cần email/username/mã SV/lớp/họ tên chính thức và reason, gửi invite thực trước commit. Không lấy nguồn mock làm hồ sơ. POST /academic/staff cần user đã có role cán bộ và khoa đúng.
+- Mở đợt trên UI Đào tạo bằng khoa/học kỳ thật. Đợt được tạo DRAFT; chuyển OPEN có quyết định, ban hành policy đúng offering rồi ACTIVE. Không gắn term/faculty giả mặc định.
+- Eligibility: POST /academic/eligibility/import với offering_id/rows{student_code,status,reason}, mode PREVIEW; dùng preview_token trả về cùng rows và mode COMMIT. Hoặc review riêng có expected_status/status/reason; OVERRIDDEN phải có giải trình. UI quản lý eligibility đầy đủ còn TODO.
+- Trang TrainingImport chỉ **ghi danh user đã có profile và eligibility**, không bulk tạo tài khoản. Chọn offering OPEN/ACTIVE; CSV UTF-8/XLSX 3 cột text `mã SV,họ tên,lớp`, không header; CSV tên có dấu phẩy cần dấu nháy kép. 1–500 dòng, file tối đa 2 MB, không công thức/macro/external links. XLSX mã SV phải lưu text để giữ số 0 đầu.
+- Preview không ghi. Token ký 10 phút gắn payload và state; phải preview lại khi đổi file/quyết định/hồ sơ. Commit transaction toàn file; errors không bỏ qua âm thầm các dòng sai. Hết enrollment_deadline bị chặn.
+- Bulk cấp tài khoản từ CSV/XLSX, UI catalog/profile CRUD đầy đủ và pagination DataTable server còn cần triển khai; không báo hoàn thành các phần này.
+
 ## Backup/restore
 
 Chưa có job backup và chưa nghiệm thu restore. Không hiển thị trạng thái backup thành công. Khi vận hành: bảo trì ngừng ghi, pg_dump custom-format bằng công cụ PostgreSQL đúng phiên bản và sao chép MinIO objects/metadata nhất quán; mã hóa, giới hạn truy cập, kiểm checksum. Phục hồi vào DB/bucket mới, kiểm `check_schema.py`, đếm bản ghi, file checksum và workflow trước khi đổi traffic. Không restore đè DB đang có dữ liệu. Tự động hóa và diễn tập restore còn TODO.

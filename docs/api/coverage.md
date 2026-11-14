@@ -1,0 +1,104 @@
+# Coverage contract hiện tại
+
+DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định DTO, permission hay workflow đã nghiệm thu. TODO là request FE chưa có backend, hiện lỗi thật và không fallback mock. Baseline ban đầu 89 calls; bảng này phản ánh source sau kết nối.
+
+| Module/function | Method/path FE | Backend |
+|---|---|---|
+| admin.listUsers | GET `/admin/users` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| admin.changeUserStatus | PATCH `/admin/users/${userId}/status` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| admin.resendInvite | POST `/admin/users/${userId}/resend-invite` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| admin.listAuditLogs | GET `/admin/audit-logs` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| admin.getSystemHealth | GET `/admin/system-health` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.confirmEmailChange | POST `/auth/confirm-email-change` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.login | POST `/auth/login` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.refresh | POST `/auth/refresh` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.logout | POST `/auth/logout` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.logoutAll | POST `/auth/logout-all` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.forgotPassword | POST `/auth/forgot-password` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.resetPassword | POST `/auth/reset-password` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.acceptInvitation | POST `/auth/accept-invitation` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.getMe | GET `/me` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.updateMe | PATCH `/me` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.requestEmailChange | POST `/me/request-email-change` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.changePassword | POST `/me/change-password` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.getSessions | GET `/me/sessions` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.revokeSession | DELETE `/me/sessions/${sessionId}` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.getSettings | GET `/me/settings` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| auth.updateSettings | PATCH `/me/settings` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| defenses.listPanels | GET `/defense/panels` | TODO — chưa có API |
+| defenses.createPanel | POST `/defense/panels` | TODO — chưa có API |
+| defenses.listSchedules | GET `/defense/schedules` | TODO — chưa có API |
+| defenses.createSchedule | POST `/defense/schedules` | TODO — chưa có API |
+| defenses.reschedule | PATCH `/defense/schedules/${scheduleId}/reschedule` | TODO — chưa có API |
+| defenses.submitCouncilScore | POST `/defense/schedules/${scheduleId}/scores` | TODO — chưa có API |
+| defenses.saveMinutes | POST `/defense/schedules/${scheduleId}/minutes` | TODO — chưa có API |
+| defenses.closeSession | PATCH `/defense/schedules/${scheduleId}/close` | TODO — chưa có API |
+| grades.getAcademicCatalog | GET `/academic/catalog` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| grades.transitionOffering | PATCH `/academic/offerings/${id}/status` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| grades.getMyGrades | GET `/grades/me` | TODO — chưa có API |
+| grades.listGrades | GET `/grades` | TODO — chưa có API |
+| grades.recalculateAll | POST `/grades/recalculate` | TODO — chưa có API |
+| grades.transitionGrade | POST `/grades/${id}/${action}` | TODO — chưa có API |
+| grades.submitAppeal | POST `/grades/${gradeId}/appeals` | TODO — chưa có API |
+| grades.listAppeals | GET `/grade-appeals` | TODO — chưa có API |
+| grades.resolveAppeal | PATCH `/grade-appeals/${id}/resolve` | TODO — chưa có API |
+| grades.listChangeRequests | GET `/grade-change-requests` | TODO — chưa có API |
+| grades.applyChangeRequest | POST `/grade-change-requests/${id}/apply` | TODO — chưa có API |
+| grades.getAcademicOfferings | GET `/academic/offerings` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| grades.createOffering | POST `/academic/offerings` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| grades.createPolicy | POST `/academic/policies` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| grades.listEnrollments | GET `/academic/enrollments` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| grades.importEnrollmentCsv | POST `/academic/enrollments/import-file` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| internships.listPostings | GET `/internship-postings` | TODO — chưa có API |
+| internships.createPosting | POST `/internship-postings` | TODO — chưa có API |
+| internships.submitPosting | POST `/internship-postings/${id}/submit` | TODO — chưa có API |
+| internships.moderatePosting | PATCH `/internship-postings/${id}/moderate` | TODO — chưa có API |
+| internships.applyToPosting | POST `/internship-postings/${postingId}/apply` | TODO — chưa có API |
+| internships.listCVs | GET `/student-cvs` | TODO — chưa có API |
+| internships.uploadCV | POST `/student-cvs` | TODO — chưa có API |
+| internships.setDefaultCV | PATCH `/student-cvs/${cvId}/default` | TODO — chưa có API |
+| internships.listApplications | GET `/internship-applications` | TODO — chưa có API |
+| internships.decideApplication | PATCH `/internship-applications/${id}/decision` | TODO — chưa có API |
+| internships.confirmOffer | POST `/internship-applications/${id}/confirm` | TODO — chưa có API |
+| internships.listExternalRequests | GET `/external-company-requests` | TODO — chưa có API |
+| internships.createExternalRequest | POST `/external-company-requests` | TODO — chưa có API |
+| internships.reviewExternalRequest | PATCH `/external-company-requests/${id}/review` | TODO — chưa có API |
+| internships.listPlacements | GET `/internship-placements` | TODO — chưa có API |
+| internships.submitFinalInternship | POST `/internship-placements/${placementId}/final-submission` | TODO — chưa có API |
+| internships.submitCompanyEvaluation | POST `/internship-placements/${placementId}/evaluation` | TODO — chưa có API |
+| internships.verifySubmission | PATCH `/internship-submissions/${submissionId}/verify` | TODO — chưa có API |
+| internships.verifyCompanyEvaluation | PATCH `/company-evaluations/${evaluationId}/verify` | TODO — chưa có API |
+| internships.listPartnerships | GET `/enterprise-partnerships` | TODO — chưa có API |
+| internships.createPartnership | POST `/enterprise-partnerships` | TODO — chưa có API |
+| internships.approvePartnership | PATCH `/enterprise-partnerships/${id}/approve` | TODO — chưa có API |
+| internships.inviteEnterpriseMember | POST `/enterprise-partnerships/${id}/invite-member` | TODO — chưa có API |
+| internships.uploadFileMetadata | POST `/files/upload` | TODO — chưa có API |
+| notifications.list | GET `/notifications` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| notifications.markAsRead | PATCH `/notifications/${id}/read` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| notifications.getDashboard<T = Record<string, unknown>> | GET `/dashboard/${role.toLowerCase()}` | TODO — chưa có API |
+| theses.listTopics | GET `/thesis/topics` | TODO — chưa có API |
+| theses.listAdvisors | GET `/thesis/advisors` | TODO — chưa có API |
+| theses.listProposals | GET `/thesis/proposals` | TODO — chưa có API |
+| theses.createProposal | POST `/thesis/proposals` | TODO — chưa có API |
+| theses.advisorReviewProposal | PATCH `/thesis/proposals/${id}/advisor-review` | TODO — chưa có API |
+| theses.facultyApproveProposal | PATCH `/thesis/proposals/${id}/faculty-approve` | TODO — chưa có API |
+| theses.listAssignments | GET `/thesis/assignments` | TODO — chưa có API |
+| theses.reassignAdvisor | PATCH `/thesis/assignments/${assignmentId}/advisor` | TODO — chưa có API |
+| theses.setDefenseEligibility | PATCH `/thesis/assignments/${assignmentId}/defense-eligibility` | TODO — chưa có API |
+| theses.getWeeklyCalendar | GET `/thesis/assignments/${assignmentId}/weekly-calendar` | TODO — chưa có API |
+| theses.listWeeklyReports | GET `/weekly-reports` | TODO — chưa có API |
+| theses.createWeeklyReportVersion | POST `/thesis/assignments/${assignmentId}/weekly-reports/${weekNo}/versions` | TODO — chưa có API |
+| theses.reviewWeeklyVersion | POST `/weekly-report-versions/${versionId}/review` | TODO — chưa có API |
+| theses.getThesisSubmission | GET `/thesis/assignments/${assignmentId}/submissions` | TODO — chưa có API |
+| theses.submitThesisFinal | POST `/thesis/assignments/${assignmentId}/submissions` | TODO — chưa có API |
+| theses.listAdvisorEvaluations | GET `/advisor-evaluations` | TODO — chưa có API |
+| theses.submitAdvisorEvaluation | POST `/thesis/assignments/${assignmentId}/advisor-evaluation` | TODO — chưa có API |
+| theses.listReviewerAssignments | GET `/reviewer-assignments` | TODO — chưa có API |
+| theses.assignReviewer | POST `/reviewer-assignments` | TODO — chưa có API |
+| theses.submitReviewerEvaluation | POST `/reviewer-assignments/${reviewerAssignmentId}/evaluation` | TODO — chưa có API |
+
+Tổng: 30/92 request frontend có method/path khai báo; 62 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
+
+## API backend bổ sung
+
+Xem openapi.json cho các API quản lý danh mục, hồ sơ chính thức, eligibility, trạng thái đợt và import preview/commit chưa có wrapper UI đầy đủ. File/MinIO workflow, tuyển dụng, ĐATN, hội đồng/điểm và dashboard chưa triển khai.

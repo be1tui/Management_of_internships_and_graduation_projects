@@ -1,6 +1,7 @@
 import logging
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -25,7 +26,7 @@ def error_response(request: Request, status: int, code: str, message: str, detai
             "error": {
                 "code": code,
                 "message": message,
-                "details": details or {},
+                "details": jsonable_encoder(details or {}),
                 "request_id": request_id,
             }
         },

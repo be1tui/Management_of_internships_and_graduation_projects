@@ -8,13 +8,13 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 |---|---|---|
 | 0 — Kiểm kê | DONE (kiểm kê tĩnh) | 100 source, 50 trang, 89 API, 57 bảng; ma trận và SHA256 baseline; còn kiểm chứng từng use case trong phase triển khai |
 | 1 — DB/lõi/Docker | IN_PROGRESS | Baseline/lõi được kiểm thử PG18: 12 PASS; Compose config PASS; Docker build/runtime/PG17 còn BLOCKED |
-| 2 — Auth/học vụ | IN_PROGRESS | Auth/hồ sơ/session/mời/SMTP đã test thật; học vụ/import/eligibility chưa triển khai |
+| 2 — Auth/học vụ | IN_PROGRESS | Auth + danh mục/mở đợt/policy/eligibility/ghi danh CSV-XLSX đã test; còn bulk import tài khoản và UI CRUD danh mục/hồ sơ đầy đủ |
 | 3 — File | TODO | Bytes/MinIO/scanner/download theo scope |
 | 4 — DN/thực tập | TODO | Partnership, quota, placement, hồ sơ/điểm TT |
 | 5 — Đồ án | TODO | Proposal/weekly/submission versions, phản biện |
 | 6 — Hội đồng/điểm | TODO | Lịch đồng thời, rubric, khóa/công bố/phúc khảo |
-| 7 — Hỗ trợ | TODO | Dashboard SQL, notification, audit, export |
-| 8 — E2E | TODO | Cắt mock, nối toàn FE, Playwright/contract/persistence |
+| 7 — Hỗ trợ | IN_PROGRESS (một phần) | Notification owner/audit/admin health đã có; dashboard SQL/export/backup còn TODO |
+| 8 — E2E | IN_PROGRESS (một phần) | Đã cắt mock entry và E2E admin/training; 6 role và workflows V1/persistence còn TODO |
 
 ## Git và dữ liệu gốc
 
@@ -58,3 +58,30 @@ Tiếp tục lát cắt auth thật → /me → frontend, bootstrap thủ công,
 - Test: **30 pytest PASS**, **8 test TS PASS** (escalation giải quyết tsx ENOMEM), typecheck/build PASS; Edge headless qua Vite → FastAPI → PostgreSQL kiểm đăng nhập admin, list user, lưu phone/reload, refresh HttpOnly, không token storage; mọi dữ liệu E2E rollback.
 - Giới hạn: chưa test browser đủ 8 role hoặc mọi auth form, chưa test Docker/SMTP deploy, phân trang FE vẫn còn client DataTable cần nối server; không coi Phase 2 toàn bộ DONE.
 - Commit hạ tầng: `8f3b3e7`. Tiếp theo danh mục học vụ và eligibility/import có preview trước commit.
+
+## Lát cắt Phase 2B — học vụ, eligibility và ghi danh
+
+- API `/api/v1/academic`: GET catalog; POST faculties/programs/classes/terms/students/staff; GET/POST offerings; PATCH offerings/{id}/status; POST policies; GET enrollments; POST enrollments/import và enrollments/import-file; GET eligibility; POST eligibility/import; PATCH eligibility/{id}/review; GET eligibility/me.
+- Scope TRAINING lấy từ roles trong DB theo khoa/đợt/thời hạn, không tin role/query frontend. Danh mục khác khoa không lộ; scoped trainer không tự tạo khoa toàn trường. ADMIN không tự có quyền học vụ.
+- Hồ sơ sinh viên tạo từ mã/email/lớp chính thức qua API, user INVITED và SMTP thực; tạo staff từ user có vai trò cán bộ đúng khoa. Không tạo user/profile mới từ file ghi danh thiếu email xác minh.
+- Đợt DRAFT → OPEN → ACTIVE → CLOSED → ARCHIVED có expected_status, reason, approval; ACTIVE cần policy. Policy Decimal, tổng trọng số chính xác 1, version mới, bản ACTIVE cũ FROZEN, không sửa nội dung bản cũ.
+- CSV UTF-8 và XLSX thực (3 cột text mã SV/họ tên/lớp, không header; 1–500 dòng, tối đa 2 MB). Parser server hỗ trợ BOM/quoted commas; chặn công thức, macro/external links và ZIP quá ngưỡng. Không sinh dữ liệu từ SAMPLE_CSV.
+- Preview không ghi DB. Token ký 10 phút gắn actor/authz_version/payload và trạng thái nguồn; commit khóa offering/profile theo thứ tự cố định, kiểm lại eligibility và dữ liệu. Payload bị sửa/preview stale bị từ chối. Toàn file atomic, không tạo user bịa cho mã chưa tồn tại.
+- Eligibility APPROVED/OVERRIDDEN mới tạo enrollment ACTIVE, có reason/reviewer/audit; DB trigger và partial unique còn nguyên. Học lại tăng attempt, giữ lịch sử/user cũ. Import lặp có preview mới bỏ qua enrollment đang ACTIVE.
+- 4 file FE Đào tạo nối API thật qua `docs/changes/phase2b-frontend.patch`; layout/CSS giữ nguyên. UI chọn khoa/học kỳ/đợt thật; thêm thao tác trạng thái theo ApprovalModal hiện có; policy gửi offering_id; import preview server, không split CSV trên trình duyệt.
+- Kiểm thử: **46 pytest PASS** (13.30s), **8 test TS PASS**, lint/build PASS. Edge headless admin + training PASS: tạo đợt UI → OPEN → ban hành policy → ACTIVE → eligibility API → preview/commit CSV UI; DB xác minh enrollment/policy/status, rollback toàn bộ fixture.
+- `docs/api/coverage.md`: **30/92** lời gọi FE hiện có method/path backend khai báo, **62 thiếu**. Con số này không phải nghiệm thu. Backend có thêm API học vụ chưa có wrapper UI đầy đủ.
+- README ban đầu trống; nay có hướng dẫn chạy mới do phiên tạo, được commit. Tài liệu/mã FE gốc khác vẫn untracked theo quy tắc bảo toàn nguồn ban đầu.
+
+## Trạng thái tiếp tục chính xác
+
+1. Không viết lại baseline/auth/học vụ đã test. Đọc progress, operations, coverage và acceptance-matrix; `git log --oneline` để lấy SHA Phase 2B.
+2. Hoàn tất Phase 2 còn thiếu: bulk preview/commit tài khoản chính thức CSV/XLSX (khác import ghi danh), UI quản lý danh mục/hồ sơ và eligibility, pagination server cho DataTable, E2E đủ auth forms/role scopes/concurrency.
+3. Phase 3: multipart bytes → MinIO private → scanner thực/quarantine → files metadata → authorization download. Không đánh READY khi chưa scan; sửa file_id trong mọi form sau khi endpoint này thực sự hoạt động.
+4. Tiếp tục Phase 4–8 đúng đặc tả: partnership/tuyển dụng/quota/placement, hồ sơ cuối kỳ, đề tài/versions/tuần/phản biện, hội đồng/lịch/rubric/điểm/khóa/công bố/phúc khảo, dashboard/export/backup restore.
+5. Docker daemon chưa có; phải chạy build/up/PG17/MinIO/persistence/restore khi môi trường sẵn. Hiện chỉ Compose config PASS và PostgreSQL18 test trên host, không suy ra Docker PASS.
+6. Source gốc `.env.example`, `.gitignore`, hướng dẫn, docs/nguon, frontend/src/package/vite... vẫn untracked. Chỉ commit patch thay đổi của phiên; không `git add .`. `.env` và `.env.*` thật không được commit.
+7. `scripts/connect_frontend_auth.py` và `connect_frontend_academic.py` có kiểm tra baseline để tránh ghi đè source thay đổi. Không chạy lại sau khi sửa tay thêm; merge patch theo pha. Không chạy audit_repository.py lên source đã thay vì sẽ đổi baseline.
+8. Test cluster riêng: chạy lại start_test_postgres.py nếu đã dừng; tests dùng datn_tests/datn_adopt trên :55432, mọi fixture rollback. Không dùng DB host :5432. Cần quyền chạy DLL/mạng ngoài sandbox cho pytest/Edge trên máy này; không nới kiểm thử để né lỗi môi trường.
+
+**Chưa nghiệm thu V1. Các module bắt buộc Phase 3–6 và phần còn thiếu Phase 2/7/8 vẫn phải hoàn thành.**

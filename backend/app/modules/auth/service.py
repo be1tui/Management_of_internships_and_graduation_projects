@@ -24,12 +24,12 @@ from app.modules.auth import repository as repo
 logger = logging.getLogger("datn.auth")
 
 
-def audit(db, actor, action, entity_id=None):
+def audit(db, actor, action, entity_id=None, entity="users"):
     db.execute(
         text(
-            "INSERT INTO audit_logs(actor_id,entity,entity_id,action) VALUES (:uid,'users',:id,:action)"
+            "INSERT INTO audit_logs(actor_id,entity,entity_id,action) VALUES (:uid,:entity,:id,:action)"
         ),
-        {"uid": actor, "id": entity_id or actor, "action": action},
+        {"uid": actor, "id": entity_id or actor, "action": action, "entity": entity},
     )
 
 

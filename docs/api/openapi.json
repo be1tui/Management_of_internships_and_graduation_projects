@@ -1035,6 +1035,794 @@
           }
         }
       }
+    },
+    "/api/v1/academic/catalog": {
+      "get": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Catalog",
+        "operationId": "catalog_api_v1_academic_catalog_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/academic/faculties": {
+      "post": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Faculty",
+        "operationId": "faculty_api_v1_academic_faculties_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FacultyCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/academic/programs": {
+      "post": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Program",
+        "operationId": "program_api_v1_academic_programs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProgramCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/academic/classes": {
+      "post": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Student Class",
+        "operationId": "student_class_api_v1_academic_classes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClassCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/academic/terms": {
+      "post": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Term",
+        "operationId": "term_api_v1_academic_terms_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TermCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/academic/students": {
+      "post": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Student",
+        "operationId": "student_api_v1_academic_students_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/academic/staff": {
+      "post": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Staff",
+        "operationId": "staff_api_v1_academic_staff_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/academic/offerings": {
+      "get": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Offerings",
+        "operationId": "offerings_api_v1_academic_offerings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Create Offering",
+        "operationId": "create_offering_api_v1_academic_offerings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferingCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/academic/offerings/{offering_id}/status": {
+      "patch": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Offering Status",
+        "operationId": "offering_status_api_v1_academic_offerings__offering_id__status_patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offering_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Offering Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferingTransition"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/academic/policies": {
+      "post": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Policy",
+        "operationId": "policy_api_v1_academic_policies_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/academic/enrollments": {
+      "get": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Enrollments",
+        "operationId": "enrollments_api_v1_academic_enrollments_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "offering_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Offering Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/academic/enrollments/import": {
+      "post": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Import Enrollments",
+        "operationId": "import_enrollments_api_v1_academic_enrollments_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportEnrollments"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/academic/eligibility/import": {
+      "post": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Import Eligibility",
+        "operationId": "import_eligibility_api_v1_academic_eligibility_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportEligibility"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/academic/enrollments/import-file": {
+      "post": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Import File",
+        "operationId": "import_file_api_v1_academic_enrollments_import_file_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_file_api_v1_academic_enrollments_import_file_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/academic/eligibility": {
+      "get": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Eligibility",
+        "operationId": "eligibility_api_v1_academic_eligibility_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offering_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Offering Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/academic/eligibility/{eligibility_id}/review": {
+      "patch": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Review",
+        "operationId": "review_api_v1_academic_eligibility__eligibility_id__review_patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "eligibility_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Eligibility Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EligibilityReview"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/academic/eligibility/me": {
+      "get": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "My Eligibility",
+        "operationId": "my_eligibility_api_v1_academic_eligibility_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1060,6 +1848,46 @@
         ],
         "title": "AcceptInvitation"
       },
+      "Body_import_file_api_v1_academic_enrollments_import_file_post": {
+        "properties": {
+          "offering_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Offering Id"
+          },
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "PREVIEW",
+              "COMMIT"
+            ],
+            "title": "Mode",
+            "default": "PREVIEW"
+          },
+          "preview_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "offering_id",
+          "file"
+        ],
+        "title": "Body_import_file_api_v1_academic_enrollments_import_file_post"
+      },
       "ChangePassword": {
         "properties": {
           "current_password": {
@@ -1081,6 +1909,35 @@
         ],
         "title": "ChangePassword"
       },
+      "ClassCreate": {
+        "properties": {
+          "program_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Program Id"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Code"
+          },
+          "cohort": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Cohort"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "program_id",
+          "code",
+          "cohort"
+        ],
+        "title": "ClassCreate"
+      },
       "ConfirmEmailChange": {
         "properties": {
           "token": {
@@ -1097,6 +1954,76 @@
         ],
         "title": "ConfirmEmailChange"
       },
+      "EligibilityReview": {
+        "properties": {
+          "expected_status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "OVERRIDDEN"
+            ],
+            "title": "Expected Status"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "APPROVED",
+              "REJECTED",
+              "OVERRIDDEN"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 5,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_status",
+          "status",
+          "reason"
+        ],
+        "title": "EligibilityReview"
+      },
+      "EligibilityRow": {
+        "properties": {
+          "student_code": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Student Code"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ],
+            "title": "Status",
+            "default": "PENDING"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 5,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "student_code",
+          "reason"
+        ],
+        "title": "EligibilityRow"
+      },
       "EmailChange": {
         "properties": {
           "new_email": {
@@ -1111,6 +2038,46 @@
           "new_email"
         ],
         "title": "EmailChange"
+      },
+      "EnrollmentRow": {
+        "properties": {
+          "student_code": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Student Code"
+          },
+          "full_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "class_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "student_code"
+        ],
+        "title": "EnrollmentRow"
       },
       "Envelope_MeRead_": {
         "properties": {
@@ -1164,6 +2131,29 @@
         ],
         "title": "Envelope[list[SessionRead]]"
       },
+      "FacultyCreate": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "FacultyCreate"
+      },
       "ForgotPassword": {
         "properties": {
           "identifier": {
@@ -1192,6 +2182,98 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "ImportEligibility": {
+        "properties": {
+          "offering_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Offering Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "PREVIEW",
+              "COMMIT"
+            ],
+            "title": "Mode",
+            "default": "PREVIEW"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/EligibilityRow"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Rows"
+          },
+          "preview_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Token"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "offering_id",
+          "rows"
+        ],
+        "title": "ImportEligibility"
+      },
+      "ImportEnrollments": {
+        "properties": {
+          "offering_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Offering Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "PREVIEW",
+              "COMMIT"
+            ],
+            "title": "Mode",
+            "default": "PREVIEW"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/EnrollmentRow"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Rows"
+          },
+          "preview_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Token"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "offering_id",
+          "rows"
+        ],
+        "title": "ImportEnrollments"
       },
       "InviteUser": {
         "properties": {
@@ -1327,6 +2409,291 @@
         ],
         "title": "MeRead"
       },
+      "OfferingCreate": {
+        "properties": {
+          "term_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Term Id"
+          },
+          "faculty_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Faculty Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "start_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start At"
+          },
+          "end_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End At"
+          },
+          "enrollment_deadline": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Enrollment Deadline"
+          },
+          "internship_submission_deadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Internship Submission Deadline"
+          },
+          "thesis_submission_deadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thesis Submission Deadline"
+          },
+          "reviewer_required": {
+            "type": "boolean",
+            "title": "Reviewer Required",
+            "default": true
+          },
+          "offer_reservation_hours": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Offer Reservation Hours",
+            "default": 72
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "term_id",
+          "faculty_id",
+          "name",
+          "start_at",
+          "end_at",
+          "enrollment_deadline"
+        ],
+        "title": "OfferingCreate"
+      },
+      "OfferingTransition": {
+        "properties": {
+          "expected_status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "OPEN",
+              "ACTIVE",
+              "CLOSED"
+            ],
+            "title": "Expected Status"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "ACTIVE",
+              "CLOSED",
+              "ARCHIVED"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 5,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_status",
+          "status",
+          "reason"
+        ],
+        "title": "OfferingTransition"
+      },
+      "PolicyConfig": {
+        "properties": {
+          "min_pass_tt": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Min Pass Tt",
+            "default": 5
+          },
+          "min_pass_datn": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Min Pass Datn",
+            "default": 5
+          },
+          "min_pass_council": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Min Pass Council",
+            "default": 5
+          },
+          "min_pass_final": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Min Pass Final",
+            "default": 5
+          },
+          "round_mode": {
+            "type": "string",
+            "const": "ROUND_HALF_UP",
+            "title": "Round Mode",
+            "default": "ROUND_HALF_UP"
+          },
+          "digits": {
+            "type": "integer",
+            "const": 1,
+            "title": "Digits",
+            "default": 1
+          },
+          "required_panel_members": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Required Panel Members",
+            "default": 3
+          },
+          "max_redefenses_in_offering": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Max Redefenses In Offering",
+            "default": 1
+          },
+          "max_weekly_revisions": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Max Weekly Revisions",
+            "default": 3
+          },
+          "revision_days": {
+            "type": "integer",
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Revision Days",
+            "default": 7
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PolicyConfig"
+      },
+      "PolicyCreate": {
+        "properties": {
+          "offering_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Offering Id"
+          },
+          "credits_tt": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Credits Tt",
+            "default": 4
+          },
+          "credits_datn": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Credits Datn",
+            "default": 8
+          },
+          "weight_tt": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Weight Tt",
+            "default": "0.4"
+          },
+          "weight_datn": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Weight Datn",
+            "default": "0.6"
+          },
+          "advisor_weight": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Advisor Weight",
+            "default": "0.4"
+          },
+          "council_weight": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Council Weight",
+            "default": "0.6"
+          },
+          "policy_json": {
+            "$ref": "#/components/schemas/PolicyConfig"
+          },
+          "activate": {
+            "type": "boolean",
+            "title": "Activate",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "offering_id"
+        ],
+        "title": "PolicyCreate"
+      },
       "ProfileUpdate": {
         "properties": {
           "phone": {
@@ -1397,6 +2764,35 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ProfileUpdate"
+      },
+      "ProgramCreate": {
+        "properties": {
+          "faculty_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Faculty Id"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "faculty_id",
+          "code",
+          "name"
+        ],
+        "title": "ProgramCreate"
       },
       "ResetPassword": {
         "properties": {
@@ -1773,6 +3169,162 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SettingsUpdate"
+      },
+      "StaffCreate": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id"
+          },
+          "staff_code": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Staff Code"
+          },
+          "full_name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Full Name"
+          },
+          "faculty_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Faculty Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "expertise": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expertise"
+          },
+          "max_supervisions": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Supervisions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "user_id",
+          "staff_code",
+          "full_name",
+          "faculty_id"
+        ],
+        "title": "StaffCreate"
+      },
+      "StudentCreate": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 3,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "title": "Username"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "title": "Email"
+          },
+          "student_code": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Student Code"
+          },
+          "full_name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Full Name"
+          },
+          "class_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Class Id"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 5,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "username",
+          "email",
+          "student_code",
+          "full_name",
+          "class_id",
+          "reason"
+        ],
+        "title": "StudentCreate"
+      },
+      "TermCreate": {
+        "properties": {
+          "academic_year": {
+            "type": "string",
+            "maxLength": 12,
+            "minLength": 1,
+            "title": "Academic Year"
+          },
+          "semester": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Semester"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "academic_year",
+          "semester",
+          "start_date",
+          "end_date"
+        ],
+        "title": "TermCreate"
       },
       "TokenRead": {
         "properties": {

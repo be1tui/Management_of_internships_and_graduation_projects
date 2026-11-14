@@ -94,7 +94,7 @@ BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa 
 | TC-46 | Reuse refresh token sau rotation Phát hiện sử dụng lại, revoke session/family. | BACKEND_PASS | test_refresh_rotation_reuse_revokes_family |
 | TC-47 | Đổi quyền quản trị khi người dùng đang đăng nhập Phiên cũ không còn quyền cao, backend trả 403. | BACKEND_PASS | test_role_status_and_authz_version_rechecked |
 | TC-49 | Tạo 2 enrollment ACTIVE cùng offering/SV khác attempt_no 409 và partial unique chặn ngay tại DB | TODO | Chưa triển khai/kiểm thử backend |
-| TC-86 | Import hai đợt có cùng mã SV Không tạo hai user; ghi enrollment theo offering đúng | TODO | Chưa triển khai/kiểm thử backend |
+| TC-86 | Import hai đợt có cùng mã SV Không tạo hai user; ghi enrollment theo offering đúng | BACKEND_PASS | test_second_offering_reuses_official_user_and_keeps_attempt_history |
 | TC-50 | Học lại ở offering khác Tạo enrollment attempt mới; điểm kỳ cũ không đổi | TODO | Chưa triển khai/kiểm thử backend |
 | TC-51 | Chốt một topic cho 2 SV trong cùng offering Giao dịch thứ hai 409; không tạo assignment | TODO | Chưa triển khai/kiểm thử backend |
 | TC-52 | Chốt cùng topic vào offering khác Có thể tạo nếu khoa duyệt và topic thuộc offering đó/clone topic hợp lệ | TODO | Chưa triển khai/kiểm thử backend |
@@ -114,7 +114,7 @@ BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa 
 | TC-66 | DN liên kết EXPIRED giữa kỳ Không đăng tuyển/xem CV mới; placement cũ không bị xóa | TODO | Chưa triển khai/kiểm thử backend |
 | TC-67 | DN đã hết liên kết nộp phiếu cho placement cũ Chỉ kênh trường xác minh đặc biệt, không mở role tuyển | TODO | Chưa triển khai/kiểm thử backend |
 | TC-68 | SV chưa APPROVED eligibility nộp đơn 403/409, giải thích lý do cho chính SV | TODO | Chưa triển khai/kiểm thử backend |
-| TC-69 | Đào tạo OVERRIDE eligibility Có reason, reviewer, timestamp và audit | TODO | Chưa triển khai/kiểm thử backend |
+| TC-69 | Đào tạo OVERRIDE eligibility Có reason, reviewer, timestamp và audit | BACKEND_PASS | test_eligibility_override_reason_and_student_ownership |
 | TC-70 | Upload file chưa SCANNED/READY vào CV 409 FILE_NOT_READY | TODO | Chưa triển khai/kiểm thử backend |
 | TC-71 | API file trả object_key từ client đoán 403/404, không truy cập trực tiếp storage | TODO | Chưa triển khai/kiểm thử backend |
 | TC-72 | Tạo lịch trùng phòng hoàn toàn/đè một phần 409 DEFENSE_TIME_CONFLICT | TODO | Chưa triển khai/kiểm thử backend |

@@ -1,0 +1,151 @@
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID
+
+from pydantic import AwareDatetime, EmailStr, Field, model_validator
+
+from app.modules.auth.schemas import Input
+
+
+class FacultyCreate(Input):
+    code: str = Field(min_length=1, max_length=30)
+    name: str = Field(min_length=1, max_length=200)
+
+
+class ProgramCreate(Input):
+    faculty_id: UUID
+    code: str = Field(min_length=1, max_length=30)
+    name: str = Field(min_length=1, max_length=200)
+
+
+class ClassCreate(Input):
+    program_id: UUID
+    code: str = Field(min_length=1, max_length=50)
+    cohort: str = Field(min_length=1, max_length=30)
+
+
+class TermCreate(Input):
+    academic_year: str = Field(min_length=1, max_length=12)
+    semester: int = Field(ge=1, le=3)
+    start_date: date
+    end_date: date
+
+    @model_validator(mode="after")
+    def dates(self):
+        if self.end_date < self.start_date:
+            raise ValueError("Ngày kết thúc phải sau ngày bắt đầu")
+        return self
+
+
+class OfferingCreate(Input):
+    term_id: UUID
+    faculty_id: UUID
+    name: str = Field(min_length=1, max_length=180)
+    start_at: AwareDatetime
+    end_at: AwareDatetime
+    enrollment_deadline: AwareDatetime
+    internship_submission_deadline: AwareDatetime | None = None
+    thesis_submission_deadline: AwareDatetime | None = None
+    reviewer_required: bool = True
+    offer_reservation_hours: int = Field(default=72, ge=1)
+
+    @model_validator(mode="after")
+    def dates(self):
+        if self.end_at <= self.start_at or self.enrollment_deadline > self.end_at:
+            raise ValueError("Mốc thời gian đợt học phần không hợp lệ")
+        for deadline in [self.internship_submission_deadline, self.thesis_submission_deadline]:
+            if deadline and not self.start_at <= deadline <= self.end_at:
+                raise ValueError("Hạn nộp phải trong thời gian đợt")
+        return self
+
+
+class OfferingTransition(Input):
+    expected_status: Literal["DRAFT", "OPEN", "ACTIVE", "CLOSED"]
+    status: Literal["OPEN", "ACTIVE", "CLOSED", "ARCHIVED"]
+    reason: str = Field(min_length=5, max_length=2000)
+
+
+class PolicyConfig(Input):
+    min_pass_tt: float = Field(default=5, ge=0, le=10, allow_inf_nan=False)
+    min_pass_datn: float = Field(default=5, ge=0, le=10, allow_inf_nan=False)
+    min_pass_council: float = Field(default=5, ge=0, le=10, allow_inf_nan=False)
+    min_pass_final: float = Field(default=5, ge=0, le=10, allow_inf_nan=False)
+    round_mode: Literal["ROUND_HALF_UP"] = "ROUND_HALF_UP"
+    digits: Literal[1] = 1  # final_display_score NUMERIC(3,1) in authoritative SQL
+    required_panel_members: int = Field(default=3, ge=1, le=20)
+    max_redefenses_in_offering: int = Field(default=1, ge=0, le=20)
+    max_weekly_revisions: int = Field(default=3, ge=0, le=100)
+    revision_days: int = Field(default=7, ge=1, le=365)
+
+
+class PolicyCreate(Input):
+    offering_id: UUID
+    credits_tt: int = Field(default=4, ge=1)
+    credits_datn: int = Field(default=8, ge=1)
+    weight_tt: Decimal = Field(default=Decimal("0.4"), ge=0, le=1, decimal_places=4)
+    weight_datn: Decimal = Field(default=Decimal("0.6"), ge=0, le=1, decimal_places=4)
+    advisor_weight: Decimal = Field(default=Decimal("0.4"), ge=0, le=1, decimal_places=4)
+    council_weight: Decimal = Field(default=Decimal("0.6"), ge=0, le=1, decimal_places=4)
+    policy_json: PolicyConfig = Field(default_factory=PolicyConfig)
+    activate: bool = False
+
+    @model_validator(mode="after")
+    def weights(self):
+        if self.weight_tt + self.weight_datn != Decimal(
+            "1"
+        ) or self.advisor_weight + self.council_weight != Decimal("1"):
+            raise ValueError("Tổng trọng số mỗi nhóm phải đúng 1.0000")
+        return self
+
+
+class EligibilityRow(Input):
+    student_code: str = Field(min_length=1, max_length=30)
+    status: Literal["PENDING", "APPROVED", "REJECTED"] = "PENDING"
+    reason: str = Field(min_length=5, max_length=2000)
+
+
+class EnrollmentRow(Input):
+    student_code: str = Field(min_length=1, max_length=30)
+    # Display fields from the original frontend must match the official profile if supplied.
+    full_name: str | None = Field(default=None, max_length=200)
+    class_code: str | None = Field(default=None, max_length=50)
+
+
+class ImportEligibility(Input):
+    offering_id: UUID
+    mode: Literal["PREVIEW", "COMMIT"] = "PREVIEW"
+    rows: list[EligibilityRow] = Field(min_length=1, max_length=500)
+    preview_token: str | None = Field(default=None, max_length=3000)
+
+
+class ImportEnrollments(Input):
+    offering_id: UUID
+    mode: Literal["PREVIEW", "COMMIT"] = "PREVIEW"
+    rows: list[EnrollmentRow] = Field(min_length=1, max_length=500)
+    preview_token: str | None = Field(default=None, max_length=3000)
+
+
+class EligibilityReview(Input):
+    expected_status: Literal["PENDING", "APPROVED", "REJECTED", "OVERRIDDEN"]
+    status: Literal["APPROVED", "REJECTED", "OVERRIDDEN"]
+    reason: str = Field(min_length=5, max_length=2000)
+
+
+class StudentCreate(Input):
+    username: str = Field(min_length=3, max_length=100, pattern=r"^[A-Za-z0-9_.-]+$")
+    email: EmailStr
+    student_code: str = Field(min_length=1, max_length=30)
+    full_name: str = Field(min_length=1, max_length=200)
+    class_id: UUID
+    reason: str = Field(min_length=5, max_length=2000)
+
+
+class StaffCreate(Input):
+    user_id: UUID
+    staff_code: str = Field(min_length=1, max_length=30)
+    full_name: str = Field(min_length=1, max_length=200)
+    faculty_id: UUID
+    title: str | None = Field(default=None, max_length=100)
+    expertise: str | None = Field(default=None, max_length=5000)
+    max_supervisions: int | None = Field(default=None, ge=0)

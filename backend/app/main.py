@@ -4,6 +4,7 @@ from fastapi import FastAPI
 
 from app.core.exceptions import install_exception_handlers
 from app.core.logging import RequestLoggingMiddleware
+from app.modules.academic.router import router as academic_router
 from app.modules.admin.router import router as admin_router
 from app.modules.auth.router import router as auth_router
 from app.modules.health.router import router as health_router
@@ -19,6 +20,7 @@ def create_app():
     app.include_router(auth_router)
     app.include_router(admin_router)
     app.include_router(notifications_router)
+    app.include_router(academic_router)
     return app
 
 

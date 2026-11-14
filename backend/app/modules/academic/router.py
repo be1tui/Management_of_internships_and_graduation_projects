@@ -1,0 +1,191 @@
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.core.pagination import Page
+from app.core.permissions import Principal, require_role
+from app.db.session import get_db
+from app.modules.academic import repository, schemas, service
+from app.modules.academic.import_files import parse_enrollment_file
+
+router = APIRouter(prefix="/api/v1/academic", tags=["academic"])
+training = require_role("TRAINING")
+
+
+@router.get("/catalog")
+def catalog(principal: Principal = Depends(training), db: Session = Depends(get_db)):
+    return {"data": repository.catalog(db, principal)}
+
+
+@router.post("/faculties", status_code=201)
+def faculty(
+    payload: schemas.FacultyCreate,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.catalog_create(db, principal, "faculties", payload)}
+
+
+@router.post("/programs", status_code=201)
+def program(
+    payload: schemas.ProgramCreate,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.catalog_create(db, principal, "programs", payload)}
+
+
+@router.post("/classes", status_code=201)
+def student_class(
+    payload: schemas.ClassCreate,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.catalog_create(db, principal, "student_classes", payload)}
+
+
+@router.post("/terms", status_code=201)
+def term(
+    payload: schemas.TermCreate,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.catalog_create(db, principal, "academic_terms", payload)}
+
+
+@router.post("/students", status_code=201)
+def student(
+    payload: schemas.StudentCreate,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.create_student(db, principal, payload)}
+
+
+@router.post("/staff", status_code=201)
+def staff(
+    payload: schemas.StaffCreate,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.create_staff(db, principal, payload)}
+
+
+@router.get("/offerings")
+def offerings(principal: Principal = Depends(training), db: Session = Depends(get_db)):
+    return {"data": repository.offerings(db, principal)}
+
+
+@router.post("/offerings", status_code=201)
+def create_offering(
+    payload: schemas.OfferingCreate,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.create_offering(db, principal, payload)}
+
+
+@router.patch("/offerings/{offering_id}/status")
+def offering_status(
+    offering_id: UUID,
+    payload: schemas.OfferingTransition,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.transition_offering(db, principal, offering_id, payload)}
+
+
+@router.post("/policies", status_code=201)
+def policy(
+    payload: schemas.PolicyCreate,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.create_policy(db, principal, payload)}
+
+
+@router.get("/enrollments")
+def enrollments(
+    page: Annotated[Page, Query()],
+    offering_id: UUID | None = None,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    rows, total = repository.enrollments(db, principal, page, offering_id)
+    return {"data": rows, "meta": page.meta(total)}
+
+
+@router.post("/enrollments/import")
+def import_enrollments(
+    payload: schemas.ImportEnrollments,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.import_rows(db, principal, payload, "ENROLLMENTS")}
+
+
+@router.post("/eligibility/import")
+def import_eligibility(
+    payload: schemas.ImportEligibility,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.import_rows(db, principal, payload, "ELIGIBILITY")}
+
+
+@router.post("/enrollments/import-file")
+def import_file(
+    offering_id: Annotated[UUID, Form()],
+    file: Annotated[UploadFile, File()],
+    mode: Annotated[Literal["PREVIEW", "COMMIT"], Form()] = "PREVIEW",
+    preview_token: Annotated[str | None, Form()] = None,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    content = file.file.read(2 * 1024 * 1024 + 1)
+    payload = schemas.ImportEnrollments(
+        offering_id=offering_id,
+        mode=mode,
+        preview_token=preview_token,
+        rows=parse_enrollment_file(file.filename or "", content),
+    )
+    return {"data": service.import_rows(db, principal, payload, "ENROLLMENTS")}
+
+
+@router.get("/eligibility")
+def eligibility(
+    offering_id: UUID, principal: Principal = Depends(training), db: Session = Depends(get_db)
+):
+    repository.get_offering(db, principal, offering_id)
+    rows = db.execute(
+        text("""SELECT e.*,sp.full_name student_name,sp.student_code FROM student_eligibility_checks e
+        JOIN student_profiles sp ON sp.user_id=e.student_id WHERE e.offering_id=:id ORDER BY sp.student_code"""),
+        {"id": offering_id},
+    ).mappings()
+    return {"data": [dict(r) for r in rows]}
+
+
+@router.patch("/eligibility/{eligibility_id}/review")
+def review(
+    eligibility_id: UUID,
+    payload: schemas.EligibilityReview,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.review_eligibility(db, principal, eligibility_id, payload)}
+
+
+@router.get("/eligibility/me")
+def my_eligibility(
+    principal: Principal = Depends(require_role("STUDENT")), db: Session = Depends(get_db)
+):
+    rows = db.execute(
+        text(
+            "SELECT * FROM student_eligibility_checks WHERE student_id=:id ORDER BY created_at DESC,id"
+        ),
+        {"id": principal.user_id},
+    ).mappings()
+    return {"data": [dict(r) for r in rows]}

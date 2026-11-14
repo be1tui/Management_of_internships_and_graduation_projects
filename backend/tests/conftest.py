@@ -21,6 +21,7 @@ from app.db.session import get_db  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 BACKEND = Path(__file__).resolve().parents[1]
+pytest_plugins = ["tests.test_auth"]
 
 
 def migration_config(connection=None):

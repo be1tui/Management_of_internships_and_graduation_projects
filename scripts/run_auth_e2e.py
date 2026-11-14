@@ -9,6 +9,7 @@ import subprocess
 import threading
 import time
 import urllib.request
+from datetime import timedelta
 from pathlib import Path
 
 import uvicorn
@@ -27,6 +28,7 @@ os.environ["WEB_ORIGIN"] = "http://127.0.0.1:3001"
 os.environ["API_PROXY_TARGET"] = "http://127.0.0.1:8001"
 os.environ["DATN_E2E_PASSWORD"] = "E2eTestOnly!" + secrets.token_hex(12)
 
+from app.core.security import now
 from app.db.session import get_db
 from app.main import create_app
 from app.modules.auth.bootstrap import bootstrap_admin
@@ -59,6 +61,60 @@ with engine.connect() as connection:
     uid = bootstrap_admin(
         db, "e2e_admin", "e2e_admin@example.org", os.environ["DATN_E2E_PASSWORD"]
     )
+    # Test-only fixtures inside the outer rollback transaction.
+    trainer = db.scalar(
+        text(
+            "INSERT INTO users(username,email,password_hash,status,email_verified_at) SELECT 'e2e_training','e2e_training@example.org',password_hash,'ACTIVE',now() FROM users WHERE id=:id RETURNING id"
+        ),
+        {"id": uid},
+    )
+    db.execute(
+        text(
+            "INSERT INTO user_roles(user_id,role_id) SELECT :uid,id FROM roles WHERE code='TRAINING'"
+        ),
+        {"uid": trainer},
+    )
+    db.execute(
+        text("INSERT INTO user_settings(user_id) VALUES (:uid)"), {"uid": trainer}
+    )
+    faculty = db.scalar(
+        text(
+            "INSERT INTO faculties(code,name) VALUES ('E2E','Khoa kiểm thử E2E') RETURNING id"
+        )
+    )
+    program = db.scalar(
+        text(
+            "INSERT INTO programs(faculty_id,code,name) VALUES (:id,'E2E','Chương trình E2E') RETURNING id"
+        ),
+        {"id": faculty},
+    )
+    cls = db.scalar(
+        text(
+            "INSERT INTO student_classes(program_id,code,cohort) VALUES (:id,'E2E_CLASS','E2E') RETURNING id"
+        ),
+        {"id": program},
+    )
+    student = db.scalar(
+        text(
+            "INSERT INTO users(username,email,status) VALUES ('e2e_student','e2e_student@example.org','INVITED') RETURNING id"
+        )
+    )
+    db.execute(
+        text(
+            "INSERT INTO student_profiles(user_id,student_code,full_name,class_id) VALUES (:id,'E2E_SV','Tên, Sinh viên E2E',:class)"
+        ),
+        {"id": student, "class": cls},
+    )
+    db.execute(
+        text(
+            "INSERT INTO academic_terms(academic_year,semester,start_date,end_date) VALUES ('E2E',1,:start,:end)"
+        ),
+        {"start": now().date(), "end": (now() + timedelta(days=180)).date()},
+    )
+    db.commit()
+    os.environ["DATN_E2E_START"] = now().date().isoformat()
+    os.environ["DATN_E2E_END"] = (now() + timedelta(days=90)).date().isoformat()
+    os.environ["DATN_E2E_DEADLINE"] = (now() + timedelta(days=10)).date().isoformat()
     app = create_app()
 
     def override_db():
@@ -111,6 +167,28 @@ with engine.connect() as connection:
                 db.scalar(text("SELECT phone FROM users WHERE id=:uid"), {"uid": uid})
                 == "0900123456"
             )
+            subprocess.run(
+                ["node", "academic-smoke.mjs"],
+                cwd=ROOT / "tests/e2e",
+                env=os.environ.copy(),
+                check=True,
+                creationflags=flags,
+            )
+            assert (
+                db.scalar(
+                    text(
+                        "SELECT count(*) FROM course_enrollments WHERE status='ACTIVE'"
+                    )
+                )
+                == 1
+            )
+            assert (
+                db.scalar(
+                    text("SELECT count(*) FROM grading_policies WHERE status='ACTIVE'")
+                )
+                == 1
+            )
+            assert db.scalar(text("SELECT status FROM course_offerings")) == "ACTIVE"
             print(
                 "PASS PostgreSQL persisted browser profile mutation inside isolated outer transaction"
             )

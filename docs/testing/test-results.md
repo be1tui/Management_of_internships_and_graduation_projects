@@ -31,3 +31,13 @@ Chưa chạy migration/API/E2E ở thời điểm commit kiểm kê. Xem các c�
 - `npm.cmd run lint`, `npm.cmd run build`: **PASS** sau nối auth; UI CSS hash giữ nguyên, bundle giảm vì không import mocks. Vẫn warning chunk >500kB.
 - `backend/.venv/Scripts/python.exe -X utf8 scripts/run_auth_e2e.py`: **PASS** trên Edge headless; API thật :8001, Vite :3001, PostgreSQL test :55432. Test code xác nhận HTTP login/me/refresh, browser profile save/reload, HttpOnly/Strict cookie, không token trong storage, không JS errors; Python xác minh phone trong PostgreSQL. Outer transaction rollback toàn bộ users/session/audit sau test.
 - Chưa E2E đủ 8 role, Docker runtime, MinIO file thật hoặc toàn V1. SMTP chỉ được kiểm trong test TCP riêng; không gửi tới người thật.
+
+## Phase 2B — học vụ và import thật
+
+- Lần đầu: 3 FAIL/35 PASS; nguyên nhân bind status PostgreSQL bị suy ra text/varchar ở hai biểu thức khác nhau và error details có UUID chưa encode. Đã sửa bind effective/source riêng và jsonable_encoder; không nới SQL hoặc bỏ test.
+- Lần cuối `.venv/Scripts/python.exe -X utf8 -m pytest -q`: **46 passed**, 13.30s, một warning Starlette/httpx. Có 16 ca mới cho học vụ và parser sau 30 ca Phase 2A.
+- Kiểm: CRUD tạo catalog/profiles, JOIN labels, policy Decimal/version/FROZEN, offering state/expected-status, scope 2 khoa, eligibility/override/reason/audit, preview không ghi, payload tamper/stale decision, CSV quoted name/BOM, XLSX thật, formula/numeric identifiers/ZIP bomb/encoding/size/row limits, DB eligibility trigger/partial unique, retry offering giữ user/history và deadline.
+- `npm.cmd run lint --prefix frontend`, `npm.cmd run build --prefix frontend`: **PASS** sau nối 4 form training. CSS asset hash giữ nguyên (`index-DmzBrfoH.css`), vẫn warning chunk >500kB.
+- `scripts/run_auth_e2e.py`: **PASS** Edge thật với auth smoke và academic smoke. Tạo đợt trên UI, chọn khoa/học kỳ từ DB, OPEN, policy ACTIVE, offering ACTIVE, eligibility PREVIEW/COMMIT API, CSV PREVIEW/COMMIT qua form. Kiểm PostgreSQL có 1 enrollment ACTIVE/1 policy ACTIVE rồi rollback toàn bộ. XLSX được test API/parser; chưa test upload XLSX qua browser.
+- Coverage tĩnh hiện tại: **30/92** request FE có method/path backend, 62 còn thiếu; không coi route tồn tại là nghiệp vụ PASS. Xem docs/api/coverage.md.
+- Docker/PG17/MinIO/scanner/backup restore/toàn bộ workflow còn NOT_RUN/TODO. Không có email gửi tới người thật hoặc user test ghi vào app DB.

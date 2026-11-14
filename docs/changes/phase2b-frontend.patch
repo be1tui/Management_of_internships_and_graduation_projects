@@ -1,0 +1,361 @@
+diff --git a/frontend/src/features/grades/api.ts b/frontend/src/features/grades/api.ts
+--- a/frontend/src/features/grades/api.ts
++++ b/frontend/src/features/grades/api.ts
+@@ -10,7 +10,23 @@
+   GradingPolicy,
+ } from '../../types';
+ 
++export interface EnrollmentImportResult {
++  imported_count: number;
++  skipped_count?: number;
++  error_count: number;
++  preview_token?: string | null;
++  rows?: Array<{ line: number; student_code: string; full_name: string | null; class_code: string | null; errors: string[]; action: string }>;
++}
++
+ export const gradesApi = {
++  async getAcademicCatalog() {
++    const res = await apiClient.get<ApiResponse<{ faculties: Array<{id: string; name: string}>; terms: AcademicTerm[] }>>('/academic/catalog');
++    return res.data.data;
++  },
++  async transitionOffering(id: string, expected_status: CourseOffering['status'], status: CourseOffering['status'], reason: string) {
++    const res = await apiClient.patch<ApiResponse<CourseOffering>>(`/academic/offerings/${id}/status`, { expected_status, status, reason });
++    return res.data.data;
++  },
+   async getMyGrades() {
+     const res = await apiClient.get<
+       ApiResponse<{ current: FinalGrade | null; history: FinalGrade[]; appeals: GradeAppeal[] }>
+@@ -68,6 +84,8 @@
+   },
+ 
+   async createOffering(payload: {
++    term_id: string;
++    faculty_id: string;
+     name: string;
+     start_at: string;
+     end_at: string;
+@@ -77,7 +95,7 @@
+     return res.data.data;
+   },
+ 
+-  async createPolicy(payload: Partial<GradingPolicy>) {
++  async createPolicy(payload: Partial<GradingPolicy> & { activate?: boolean }) {
+     const res = await apiClient.post<ApiResponse<GradingPolicy>>('/academic/policies', payload);
+     return res.data.data;
+   },
+@@ -87,11 +105,13 @@
+     return res.data.data;
+   },
+ 
+-  async importEnrollments(rows: Array<{ student_code: string; full_name: string; class_code: string }>) {
+-    const res = await apiClient.post<ApiResponse<{ imported_count: number }>>(
+-      '/academic/enrollments/import',
+-      { rows },
+-    );
++  async importEnrollmentCsv(offeringId: string, csv: string | File, mode: 'PREVIEW' | 'COMMIT', previewToken?: string) {
++    const form = new FormData();
++    form.append('offering_id', offeringId);
++    form.append('mode', mode);
++    form.append('file', csv instanceof File ? csv : new File([csv], 'official.csv', { type: 'text/csv' }));
++    if (previewToken) form.append('preview_token', previewToken);
++    const res = await apiClient.post<ApiResponse<EnrollmentImportResult>>('/academic/enrollments/import-file', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+     return res.data.data;
+   },
+ };
+diff --git a/frontend/src/pages/training/TrainingOfferingsPage.tsx b/frontend/src/pages/training/TrainingOfferingsPage.tsx
+--- a/frontend/src/pages/training/TrainingOfferingsPage.tsx
++++ b/frontend/src/pages/training/TrainingOfferingsPage.tsx
+@@ -9,16 +9,30 @@
+ import { StatusBadge } from '../../components/common/StatusBadge';
+ import { Button } from '../../components/ui/button';
+ import { Card, CardContent, CardHeader } from '../../components/ui/card';
+-import { FormField, Input } from '../../components/ui/input';
++import { FormField, Input, Select } from '../../components/ui/input';
++
++import type { CourseOffering } from '../../types';
++import { ApprovalModal } from '../../components/common/ApprovalModal';
++import { extractApiErrorMessage } from '../../lib/api-client';
++const NEXT_STATUS: Partial<Record<CourseOffering['status'], CourseOffering['status']>> = { DRAFT: 'OPEN', OPEN: 'ACTIVE', ACTIVE: 'CLOSED', CLOSED: 'ARCHIVED' };
+ 
+ export function TrainingOfferingsPage() {
+   const { toast } = useToast();
+   const queryClient = useQueryClient();
++  const [termId, setTermId] = useState('');
++  const [facultyId, setFacultyId] = useState('');
++  const [transitionTarget, setTransitionTarget] = useState<CourseOffering | null>(null);
++  const { data: catalog } = useQuery({ queryKey: ['academic-catalog'], queryFn: () => gradesApi.getAcademicCatalog() });
++  const transitionMutation = useMutation({
++    mutationFn: (reason: string) => gradesApi.transitionOffering(transitionTarget!.id, transitionTarget!.status, NEXT_STATUS[transitionTarget!.status]!, reason),
++    onSuccess: () => { setTransitionTarget(null); void queryClient.invalidateQueries({ queryKey: ['academic-offerings'] }); toast({ title: 'Đã cập nhật trạng thái đợt', variant: 'success' }); },
++    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
++  });
+   const [openCreate, setOpenCreate] = useState(false);
+-  const [name, setName] = useState('TT & ĐATN HK1 2026-2027 - Khoa CNTT');
+-  const [startAt, setStartAt] = useState('2026-09-01');
+-  const [endAt, setEndAt] = useState('2026-12-30');
+-  const [deadline, setDeadline] = useState('2026-09-15');
++  const [name, setName] = useState('');
++  const [startAt, setStartAt] = useState('');
++  const [endAt, setEndAt] = useState('');
++  const [deadline, setDeadline] = useState('');
+ 
+   const { data } = useQuery({
+     queryKey: ['academic-offerings'],
+@@ -33,16 +47,20 @@
+   const createMutation = useMutation({
+     mutationFn: () =>
+       gradesApi.createOffering({
++        term_id: termId,
++        faculty_id: facultyId,
+         name,
+         start_at: new Date(startAt).toISOString(),
+         end_at: new Date(endAt).toISOString(),
+         enrollment_deadline: new Date(deadline).toISOString(),
+       }),
+     onSuccess: () => {
+-      toast({ title: 'Đã mở đợt học phần tích hợp mới', variant: 'success' });
++      toast({ title: 'Đã tạo bản nháp đợt học phần', variant: 'success' });
+       setOpenCreate(false);
++      setName('');
+       void queryClient.invalidateQueries({ queryKey: ['academic-offerings'] });
+     },
++    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
+   });
+ 
+   const offerings = data?.offerings ?? [];
+@@ -80,6 +98,7 @@
+                 Hạn ghi danh: {formatDateVN(o.enrollment_deadline)} · Giữ chỗ Offer:{' '}
+                 {o.offer_reservation_hours} giờ
+               </p>
++              {NEXT_STATUS[o.status] && <Button size="sm" variant="outline" onClick={() => setTransitionTarget(o)}>Chuyển sang {NEXT_STATUS[o.status]}</Button>}
+               <p>
+                 Phản biện độc lập: {o.reviewer_required ? 'Bắt buộc' : 'Không bắt buộc'}
+               </p>
+@@ -115,6 +134,7 @@
+         </CardContent>
+       </Card>
+ 
++      <ApprovalModal open={Boolean(transitionTarget)} onOpenChange={(open) => { if (!open) setTransitionTarget(null); }} title="Thay đổi trạng thái đợt học phần" description={transitionTarget ? `${transitionTarget.name}: ${transitionTarget.status} → ${NEXT_STATUS[transitionTarget.status]}` : ''} variant="primary" loading={transitionMutation.isPending} onSubmit={(reason) => transitionMutation.mutateAsync(reason).then(() => undefined)} />
+       <Dialog.Root open={openCreate} onOpenChange={setOpenCreate}>
+         <Dialog.Portal>
+           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/50" />
+@@ -128,6 +148,8 @@
+               </Dialog.Close>
+             </div>
+             <div className="mt-4 space-y-3">
++              <FormField label="Khoa" required><Select value={facultyId} onChange={(e) => setFacultyId(e.target.value)}><option value="">Chọn khoa</option>{catalog?.faculties.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</Select></FormField>
++              <FormField label="Học kỳ" required><Select value={termId} onChange={(e) => setTermId(e.target.value)}><option value="">Chọn học kỳ</option>{catalog?.terms.map(term => <option key={term.id} value={term.id}>{term.academic_year} - HK{term.semester}</option>)}</Select></FormField>
+               <FormField label="Tên đợt học phần" required>
+                 <Input value={name} onChange={(e) => setName(e.target.value)} />
+               </FormField>
+@@ -145,6 +167,7 @@
+                   <Button variant="outline">Hủy</Button>
+                 </Dialog.Close>
+                 <Button
++                  disabled={!facultyId || !termId || !name.trim() || !startAt || !endAt || !deadline}
+                   loading={createMutation.isPending}
+                   onClick={() => createMutation.mutate()}
+                 >
+diff --git a/frontend/src/pages/training/TrainingPoliciesPage.tsx b/frontend/src/pages/training/TrainingPoliciesPage.tsx
+--- a/frontend/src/pages/training/TrainingPoliciesPage.tsx
++++ b/frontend/src/pages/training/TrainingPoliciesPage.tsx
+@@ -7,11 +7,14 @@
+ import { StatusBadge } from '../../components/common/StatusBadge';
+ import { Button } from '../../components/ui/button';
+ import { Card, CardContent, CardHeader } from '../../components/ui/card';
+-import { FormField, Input } from '../../components/ui/input';
++import { FormField, Input, Select } from '../../components/ui/input';
++
++import { extractApiErrorMessage } from '../../lib/api-client';
+ 
+ export function TrainingPoliciesPage() {
+   const { toast } = useToast();
+   const queryClient = useQueryClient();
++  const [offeringId, setOfferingId] = useState('');
+   const [weightTt, setWeightTt] = useState('0.4');
+   const [weightDatn, setWeightDatn] = useState('0.6');
+   const [advisorWeight, setAdvisorWeight] = useState('0.4');
+@@ -28,6 +31,8 @@
+   const createMutation = useMutation({
+     mutationFn: () =>
+       gradesApi.createPolicy({
++        offering_id: offeringId,
++        activate: true,
+         weight_tt: Number(weightTt),
+         weight_datn: Number(weightDatn),
+         advisor_weight: Number(advisorWeight),
+@@ -42,13 +47,14 @@
+           required_panel_members: 3,
+           max_redefenses_in_offering: 1,
+           max_weekly_revisions: 3,
+-          revision_days: 5,
++          revision_days: 7,
+         },
+       }),
+     onSuccess: () => {
+       toast({ title: 'Đã tạo phiên bản chính sách điểm mới', variant: 'success' });
+       void queryClient.invalidateQueries({ queryKey: ['academic-offerings'] });
+     },
++    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
+   });
+ 
+   return (
+@@ -102,6 +108,7 @@
+             <h2 className="text-sm font-semibold">Tạo phiên bản chính sách mới</h2>
+           </CardHeader>
+           <CardContent className="space-y-4">
++            <FormField label="Đợt học phần" required><Select value={offeringId} onChange={(e) => setOfferingId(e.target.value)}><option value="">Chọn đợt học phần</option>{data?.offerings.filter(o => !['CLOSED', 'ARCHIVED'].includes(o.status)).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></FormField>
+             <div className="grid grid-cols-2 gap-3">
+               <FormField label="Trọng số Thực tập (0–1)">
+                 <Input type="number" step="0.05" value={weightTt} onChange={(e) => setWeightTt(e.target.value)} />
+@@ -136,6 +143,7 @@
+               />
+             </FormField>
+             <Button
++              disabled={!offeringId}
+               loading={createMutation.isPending}
+               onClick={() => createMutation.mutate()}
+             >
+diff --git a/frontend/src/pages/training/TrainingImportPage.tsx b/frontend/src/pages/training/TrainingImportPage.tsx
+--- a/frontend/src/pages/training/TrainingImportPage.tsx
++++ b/frontend/src/pages/training/TrainingImportPage.tsx
+@@ -1,48 +1,37 @@
+-import React, { useMemo, useState } from 'react';
+-import { useMutation, useQueryClient } from '@tanstack/react-query';
++import React, { useState } from 'react';
++import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+ import { CheckCircle2, FileSpreadsheet, Upload } from 'lucide-react';
+ import { gradesApi } from '../../features/grades/api';
+ import { useToast } from '../../hooks/use-toast';
+ import { PageHeader } from '../../components/common/PageHeader';
+ import { Button } from '../../components/ui/button';
+ import { Card, CardContent, CardHeader } from '../../components/ui/card';
+-import { Textarea } from '../../components/ui/input';
++import { FormField, Select, Textarea } from '../../components/ui/input';
+ 
+-const SAMPLE_CSV = `20260004,Nguyễn Đức Anh,CNTT-K67A
+-20260005,Phạm Thị Mai,CNTT-K67B
+-20260006,Hoàng Văn Tuấn,KHMT-K67A`;
++import { extractApiErrorMessage } from '../../lib/api-client';
+ 
+ export function TrainingImportPage() {
+   const { toast } = useToast();
+   const queryClient = useQueryClient();
+   const [step, setStep] = useState<1 | 2 | 3>(1);
+-  const [rawCsv, setRawCsv] = useState(SAMPLE_CSV);
+-
+-  const parsedRows = useMemo(() => {
+-    return rawCsv
+-      .split('\n')
+-      .map((line) => line.trim())
+-      .filter(Boolean)
+-      .map((line, index) => {
+-        const [student_code = '', full_name = '', class_code = ''] = line
+-          .split(',')
+-          .map((c) => c.trim());
+-        const valid = Boolean(student_code && full_name && class_code);
+-        return { index: index + 1, student_code, full_name, class_code, valid };
+-      });
+-  }, [rawCsv]);
+-
+-  const validRows = parsedRows.filter((r) => r.valid);
+-
++  const [selectedFile, setSelectedFile] = useState<File | null>(null);
++  const [rawCsv, setRawCsv] = useState('');
++  const [offeringId, setOfferingId] = useState('');
++  const [previewToken, setPreviewToken] = useState<string | undefined>();
++  const [parsedRows, setParsedRows] = useState<Array<{index: number; student_code: string; full_name: string | null; class_code: string | null; valid: boolean; errors: string[]}>>([]);
++  const { data: academic } = useQuery({ queryKey: ['academic-offerings'], queryFn: () => gradesApi.getAcademicOfferings() });
++  const validRows = parsedRows.filter(r => r.valid);
++  const previewMutation = useMutation({
++    mutationFn: () => gradesApi.importEnrollmentCsv(offeringId, selectedFile ?? rawCsv, 'PREVIEW'),
++    onSuccess: (res) => {
++      setParsedRows((res.rows ?? []).map(r => ({ ...r, index: r.line, valid: r.errors.length === 0 })));
++      setPreviewToken(res.preview_token ?? undefined);
++      setStep(2);
++    },
++    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
++  });
+   const importMutation = useMutation({
+-    mutationFn: () =>
+-      gradesApi.importEnrollments(
+-        validRows.map((r) => ({
+-          student_code: r.student_code,
+-          full_name: r.full_name,
+-          class_code: r.class_code,
+-        })),
+-      ),
++    mutationFn: () => gradesApi.importEnrollmentCsv(offeringId, selectedFile ?? rawCsv, 'COMMIT', previewToken),
+     onSuccess: (res) => {
+       toast({
+         title: `Import thành công ${res.imported_count} sinh viên`,
+@@ -51,11 +40,14 @@
+       setStep(3);
+       void queryClient.invalidateQueries({ queryKey: ['academic-enrollments'] });
+     },
++    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
+   });
+ 
+   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+     const file = e.target.files?.[0];
+     if (!file) return;
++    if (file.name.toLowerCase().endsWith('.xlsx')) { setSelectedFile(file); setRawCsv(''); return; }
++    setSelectedFile(null);
+     const reader = new FileReader();
+     reader.onload = () => {
+       if (typeof reader.result === 'string') {
+@@ -69,7 +61,7 @@
+     <div className="space-y-6">
+       <PageHeader
+         title="Import danh sách sinh viên (3 bước)"
+-        description="Hỗ trợ tệp CSV/Excel danh sách sinh viên đủ điều kiện tham gia học phần tích hợp 12 tín chỉ."
++        description="CSV UTF-8/XLSX: kiểm tra hồ sơ chính thức và eligibility APPROVED/OVERRIDDEN trước khi ghi danh. Không tự tạo sinh viên từ file này."
+       />
+ 
+       <Card>
+@@ -92,6 +84,7 @@
+           </div>
+         </CardHeader>
+         <CardContent className="space-y-4">
++          {step === 1 && <FormField label="Đợt học phần" required><Select value={offeringId} onChange={(e) => setOfferingId(e.target.value)}><option value="">Chọn đợt học phần</option>{academic?.offerings.filter(o => ['OPEN', 'ACTIVE'].includes(o.status)).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></FormField>}
+           {step === 1 && (
+             <>
+               <div className="flex flex-wrap items-center justify-between gap-2">
+@@ -100,14 +93,15 @@
+                 </p>
+                 <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+                   <Upload className="h-3.5 w-3.5" />
+-                  Chọn file .CSV
+-                  <input type="file" accept=".csv,.txt" className="hidden" onChange={handleFileUpload} />
++                  Chọn CSV / XLSX
++                  <input type="file" accept=".csv,.xlsx" className="hidden" onChange={handleFileUpload} />
+                 </label>
+               </div>
+-              <Textarea rows={6} value={rawCsv} onChange={(e) => setRawCsv(e.target.value)} />
++              {selectedFile && <p className="text-xs">Tệp Excel: {selectedFile.name}</p>}
++              <Textarea rows={6} value={rawCsv} onChange={(e) => { setSelectedFile(null); setRawCsv(e.target.value); }} />
+               <div className="flex justify-end">
+-                <Button disabled={validRows.length === 0} onClick={() => setStep(2)}>
+-                  Xem trước dữ liệu ({validRows.length} dòng hợp lệ)
++                <Button disabled={(!rawCsv.trim() && !selectedFile) || !offeringId} loading={previewMutation.isPending} onClick={() => previewMutation.mutate()}>
++                  Kiểm tra và xem trước từ máy chủ
+                 </Button>
+               </div>
+             </>
+@@ -137,7 +131,7 @@
+                           {r.valid ? (
+                             <span className="text-emerald-600 font-medium">Hợp lệ</span>
+                           ) : (
+-                            <span className="text-rose-600 font-medium">Thiếu cột</span>
++                            <span className="text-rose-600 font-medium">{r.errors.join("; ")}</span>
+                           )}
+                         </td>
+                       </tr>
+@@ -150,6 +144,7 @@
+                   Quay lại chỉnh sửa
+                 </Button>
+                 <Button
++                  disabled={!previewToken || validRows.length !== parsedRows.length}
+                   loading={importMutation.isPending}
+                   onClick={() => importMutation.mutate()}
+                 >

@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { chromium } from 'playwright';
+
+const browser = await chromium.launch({ headless: true, channel: 'msedge' });
+const context = await browser.newContext();
+const page = await context.newPage();
+const errors = [];
+page.on('pageerror', error => errors.push(error.message));
+try {
+  await page.goto('http://127.0.0.1:3001/login');
+  await page.locator('#identifier').fill('e2e_training');
+  await page.locator('#password').fill(process.env.DATN_E2E_PASSWORD);
+  await page.getByRole('button', { name: 'Đăng nhập hệ thống', exact: true }).click();
+  await page.waitForURL('**/training/offerings');
+  await page.getByRole('button', { name: 'Mở đợt học phần mới', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.locator('select').nth(0).selectOption({ label: 'Khoa kiểm thử E2E' });
+  await dialog.locator('select').nth(1).selectOption({ label: 'E2E - HK1' });
+  await dialog.locator('input').nth(0).fill('Đợt tạo qua trình duyệt E2E');
+  await dialog.locator('input[type=date]').nth(0).fill(process.env.DATN_E2E_START);
+  await dialog.locator('input[type=date]').nth(1).fill(process.env.DATN_E2E_END);
+  await dialog.locator('input[type=date]').nth(2).fill(process.env.DATN_E2E_DEADLINE);
+  const created = page.waitForResponse(r => r.url().endsWith('/api/v1/academic/offerings') && r.request().method() === 'POST');
+  await dialog.getByRole('button', { name: 'Tạo đợt học phần', exact: true }).click();
+  const response = await created;
+  assert.equal(response.status(), 201);
+  const offering = (await response.json()).data;
+  assert.equal(offering.status, 'DRAFT');
+  const transition = async next => {
+    await page.getByRole('button', { name: `Chuyển sang ${next}`, exact: true }).click();
+    const approval = page.getByRole('dialog');
+    await approval.locator('textarea').fill('Quyết định học vụ trong kiểm thử E2E');
+    const changed = page.waitForResponse(r => r.url().endsWith(`/academic/offerings/${offering.id}/status`) && r.request().method() === 'PATCH');
+    await approval.getByRole('button', { name: 'Xác nhận', exact: true }).click();
+    assert.equal((await changed).status(), 200);
+  };
+  await transition('OPEN');
+  await page.goto('http://127.0.0.1:3001/training/policies');
+  await page.locator('select').selectOption(offering.id);
+  const policyCreated = page.waitForResponse(r => r.url().endsWith('/api/v1/academic/policies') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Ban hành phiên bản mới', exact: true }).click();
+  assert.equal((await policyCreated).status(), 201);
+  await page.goto('http://127.0.0.1:3001/training/offerings');
+  await transition('ACTIVE');
+  await page.evaluate(async oid => {
+    const { apiClient } = await import('/src/lib/api-client.ts');
+    const payload = { offering_id: oid, rows: [{ student_code: 'E2E_SV', status: 'APPROVED', reason: 'Quyết định chính thức trong kiểm thử E2E' }] };
+    const preview = (await apiClient.post('/academic/eligibility/import', payload)).data.data;
+    if (preview.error_count !== 0) throw new Error('Eligibility preview failed');
+    await apiClient.post('/academic/eligibility/import', { ...payload, mode: 'COMMIT', preview_token: preview.preview_token });
+    if ((await apiClient.get('/academic/enrollments')).data.data.length !== 0) throw new Error('Preview must not create enrollment');
+  }, offering.id);
+  await page.goto('http://127.0.0.1:3001/training/import');
+  await page.locator('select').selectOption(offering.id);
+  await page.locator('textarea').fill('E2E_SV,"Tên, Sinh viên E2E",E2E_CLASS');
+  const previewed = page.waitForResponse(r => r.url().endsWith('/academic/enrollments/import-file') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Kiểm tra và xem trước từ máy chủ', exact: true }).click();
+  const preview = await previewed;
+  assert.equal(preview.status(), 200);
+  assert.equal((await preview.json()).data.error_count, 0);
+  const committed = page.waitForResponse(r => r.url().endsWith('/academic/enrollments/import-file') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Xác nhận Import 1 sinh viên', exact: true }).click();
+  const result = await committed;
+  assert.equal(result.status(), 200);
+  assert.equal((await result.json()).data.imported_count, 1);
+  await page.getByText('Đã import danh sách sinh viên vào đợt học phần thành công', { exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+  writeFileSync('../.runtime/academic-e2e-result.json', JSON.stringify({ status: 'PASS', checks: ['training-login', 'offering-draft', 'open-transition', 'policy-version', 'active-transition', 'eligibility-preview-commit', 'csv-quoted-name-server-preview', 'enrollment-commit'] }, null, 2));
+} finally {
+  await context.close();
+  await browser.close();
+}
