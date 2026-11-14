@@ -51,6 +51,18 @@ Cluster test chỉ listen loopback:55432, trust auth chỉ dành test. Không d�
 
 Frontend: `npm.cmd ci`, `npm.cmd run lint`, `npm.cmd run build`, `npm.cmd test`. Browser Network phải thấy request /api/v1 thật, không có mock adapter.
 
+## Bootstrap và xác thực
+
+- `docker compose --env-file .env.docker exec api python scripts/bootstrap_admin.py` (terminal interactive), hoặc chạy script trong backend trên host. Chỉ admin đầu tiên; người vận hành xác minh danh tính/email trước. Mật khẩu nhập ẩn, không truyền qua argument/env, không tài khoản demo.
+- JWT secret và DB/storage secret là bắt buộc; app không đọc tự động `.env` SMTP của người dùng. Docker lấy đúng biến từ `--env-file`; SMTP_* có thể cấu hình thêm vào file này để dùng dịch vụ SMTP thực; dev mặc định Mailpit.
+- Mọi call auth bằng browser đi cùng origin. Axios gửi `X-DATN-CSRF: 1`; POST login/refresh/action-token bắt buộc header này, reject cross-site/origin khác WEB_ORIGIN. Không bật CORS wildcard.
+- Refresh cookie HttpOnly/SameSite Strict/Secure trong HTTPS, access token chỉ trong memory. Bản refresh cũ dùng lại sẽ revoke cả family, gồm access JWT của session mới.
+- GET /me JOIN profile thật. PATCH /me không sửa email/role/status/học vụ. Password change/reset/email change thu hồi toàn bộ phiên.
+- Admin mời school user qua POST /api/v1/admin/users/invite; SMTP phải nhận thư trước khi commit. ENTERPRISE cần partnership workflow riêng (chưa triển khai); không có public register.
+- Quên mật khẩu trả 202 với nội dung điều kiện giống nhau cho mọi identifier; thất bại SMTP được audit RESET_EMAIL_FAILED, token chưa gửi bị vô hiệu, không khẳng định đã gửi. Chưa có outbox/retry tự động.
+- E2E: `npm.cmd ci --prefix tests/e2e`, cài Edge, rồi `backend/.venv/Scripts/python.exe -X utf8 scripts/run_auth_e2e.py`. Script dùng test DB cố định và rollback tất cả dữ liệu browser; không dùng app DB.
+- File frontend gốc vẫn untracked theo baseline ban đầu. Patch của phiên ở docs/changes/phase2-frontend.patch; `git apply` chỉ cần khi phục hồi nguồn gốc. Không apply lại lên source đã sửa. Script connect_frontend_auth kiểm SHA trước khi sửa, giữ bản gốc trong tests/.runtime (không commit).
+
 ## Backup/restore
 
 Chưa có job backup và chưa nghiệm thu restore. Không hiển thị trạng thái backup thành công. Khi vận hành: bảo trì ngừng ghi, pg_dump custom-format bằng công cụ PostgreSQL đúng phiên bản và sao chép MinIO objects/metadata nhất quán; mã hóa, giới hạn truy cập, kiểm checksum. Phục hồi vào DB/bucket mới, kiểm `check_schema.py`, đếm bản ghi, file checksum và workflow trước khi đổi traffic. Không restore đè DB đang có dữ liệu. Tự động hóa và diễn tập restore còn TODO.

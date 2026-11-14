@@ -1,2 +1,4 @@
 # Preserve the authoritative SQL byte-for-byte, including source whitespace.
 backend/alembic/baseline/DA.sql -text whitespace=-trailing-space
+# Unified diff context uses a literal space for unchanged blank lines.
+docs/changes/*.patch -text whitespace=-trailing-space

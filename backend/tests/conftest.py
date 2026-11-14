@@ -60,6 +60,24 @@ def db(engine):
 @pytest.fixture
 def client(db):
     app = create_app()
-    app.dependency_overrides[get_db] = lambda: db
-    with TestClient(app, raise_server_exceptions=False) as client:
+    if os.environ.get("DATN_TEST_RAISE") == "1":
+        from sqlalchemy.exc import SQLAlchemyError
+
+        async def reraise(request, exc):
+            raise exc
+
+        app.add_exception_handler(SQLAlchemyError, reraise)
+        app.add_exception_handler(Exception, reraise)
+
+    def override_db():
+        try:
+            yield db
+        finally:
+            db.rollback()
+
+    app.dependency_overrides[get_db] = override_db
+    with TestClient(
+        app, raise_server_exceptions=os.environ.get("DATN_TEST_RAISE") == "1"
+    ) as client:
+        client.headers["X-DATN-CSRF"] = "1"
         yield client

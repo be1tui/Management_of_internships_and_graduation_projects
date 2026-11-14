@@ -8,7 +8,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 |---|---|---|
 | 0 — Kiểm kê | DONE (kiểm kê tĩnh) | 100 source, 50 trang, 89 API, 57 bảng; ma trận và SHA256 baseline; còn kiểm chứng từng use case trong phase triển khai |
 | 1 — DB/lõi/Docker | IN_PROGRESS | Baseline/lõi được kiểm thử PG18: 12 PASS; Compose config PASS; Docker build/runtime/PG17 còn BLOCKED |
-| 2 — Auth/học vụ | TODO | JWT/session/refresh/RBAC, bootstrap, import và eligibility |
+| 2 — Auth/học vụ | IN_PROGRESS | Auth/hồ sơ/session/mời/SMTP đã test thật; học vụ/import/eligibility chưa triển khai |
 | 3 — File | TODO | Bytes/MinIO/scanner/download theo scope |
 | 4 — DN/thực tập | TODO | Partnership, quota, placement, hồ sơ/điểm TT |
 | 5 — Đồ án | TODO | Proposal/weekly/submission versions, phản biện |
@@ -44,3 +44,17 @@ Tiếp tục lát cắt auth thật → /me → frontend, bootstrap thủ công,
 - `pytest -q`: 12 PASS trên cluster test PG18 riêng 127.0.0.1:55432. Xác minh DB rỗng không sinh nghiệp vụ, repeat upgrade, adoption giữ sentinel, drift bị chặn, ORM đủ 57 bảng.
 - `ruff check backend`: PASS. `docker compose config --quiet` cả production/dev: PASS. Docker runtime/PG17/storage/E2E/restore: NOT_RUN/BLOCKED daemon.
 - Commit kiểm kê: `0125e21`. Xem `docs/operations.md` để chạy Windows/Docker và tiếp tục test.
+
+## Lát cắt Phase 2A — auth/tài khoản
+
+- JWT Argon2id, session hash trong PostgreSQL, refresh rotation giữ hash cũ theo family để phát hiện reuse; thu hồi ngay ở mỗi request, account lockout và IP rate limit qua DB.
+- API thật: POST /api/v1/auth/{login,refresh,logout,logout-all,forgot-password,reset-password,accept-invitation,confirm-email-change}; GET/PATCH /api/v1/me; GET/PATCH /api/v1/me/settings; POST /api/v1/me/{change-password,request-email-change}; GET /api/v1/me/sessions; DELETE /api/v1/me/sessions/{id}.
+- Admin: GET /api/v1/admin/users (phân trang/tìm kiếm server), POST /admin/users/invite, POST /admin/users/{id}/resend-invite, PATCH /admin/users/{id}/status, GET /admin/audit-logs, GET /admin/system-health. Không cho DN đăng ký tự do.
+- GET /api/v1/notifications và PATCH /notifications/{id}/read chỉ đúng recipient. Admin health phản ánh kiểm tra DB/storage thật, chưa có backup job nên không có record backup.
+- Bootstrap admin đầu tiên: `python scripts/bootstrap_admin.py` trong backend; nhập password ẩn, không credentials hardcode; không chạy bootstrap trên app DB trong phiên này.
+- SMTP gửi thực qua thư viện chuẩn; test server SMTP TCP cô lập xác nhận nhận thư. Token reset 20 phút một lần; email mới chỉ đổi sau xác minh và cảnh báo mailbox cũ. Mail failure rollback invite, không báo gửi thành công giả.
+- Frontend entry point không còn cài mock; Axios luôn dùng API thật và CSRF header; Vite proxy; bỏ demo login/token fallback, settings chỉ lưu trường có trong SQL; nút cấu hình hệ thống chưa có API không báo thành công.
+- Vì file frontend gốc là untracked của người dùng, source sửa trực tiếp nhưng **không stage nguyên file**; commit `docs/changes/phase2-frontend.patch` và script áp dụng an toàn. Nguồn gốc vẫn ở working tree. Không chạy lại audit generator để tránh ghi đè baseline SHA.
+- Test: **30 pytest PASS**, **8 test TS PASS** (escalation giải quyết tsx ENOMEM), typecheck/build PASS; Edge headless qua Vite → FastAPI → PostgreSQL kiểm đăng nhập admin, list user, lưu phone/reload, refresh HttpOnly, không token storage; mọi dữ liệu E2E rollback.
+- Giới hạn: chưa test browser đủ 8 role hoặc mọi auth form, chưa test Docker/SMTP deploy, phân trang FE vẫn còn client DataTable cần nối server; không coi Phase 2 toàn bộ DONE.
+- Commit hạ tầng: `8f3b3e7`. Tiếp theo danh mục học vụ và eligibility/import có preview trước commit.

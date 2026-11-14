@@ -21,3 +21,13 @@ Chưa chạy migration/API/E2E ở thời điểm commit kiểm kê. Xem các c�
 - Các ca: liveness/404/request ID, validation config/page, fresh baseline đủ 57 bảng/8 role/không nghiệp vụ, SQL source identical, ORM 57 models, drift cột/trigger/default, repeat migration, adoption giữ dữ liệu rồi rollback, readiness không xanh giả khi storage thiếu.
 - `ruff check backend`: PASS; `docker compose -f compose.yaml config --quiet` và compose dev: PASS (credential tổng hợp chỉ để parse config, không dùng runtime).
 - Docker build/start/restart/PG17/MinIO/upload/SMTP/Playwright/backup restore: **NOT_RUN**, daemon không có. Không suy ra runtime PASS từ compose config.
+
+## Phase 2A — xác thực và hồ sơ thật
+
+- Lần đầu auth suite: 4 FAIL/23 PASS; đã sửa cookie expires từ timezone PG sang UTC và bind SQL nullable purpose có CAST. Không bỏ test hay constraint.
+- Lần cuối `.venv/Scripts/python.exe -X utf8 -m pytest -q`: **30 passed**, 5.06s, một Starlette/httpx warning.
+- Bao phủ login/me/DB hash/log out tức thì, CSRF và origin, refresh rotation/reuse revoke family, lockout, unknown/invited error giống nhau, whitelist profile/settings, change password revoke all, session cross-owner 404, role validity/authz_version, admin lock/revoke/audit, bootstrap first-only, không echo password, SMTP TCP thật/reset single-use/invite activation/email-change, invite SMTP failure rollback, notifications owner scope/idempotent read.
+- `npm.cmd test --prefix frontend` ngoài restricted sandbox: **8 PASS**. Các test tính điểm/lịch hiện là frontend unit tests, chưa thay thế nghiệm thu dịch vụ điểm/lịch backend.
+- `npm.cmd run lint`, `npm.cmd run build`: **PASS** sau nối auth; UI CSS hash giữ nguyên, bundle giảm vì không import mocks. Vẫn warning chunk >500kB.
+- `backend/.venv/Scripts/python.exe -X utf8 scripts/run_auth_e2e.py`: **PASS** trên Edge headless; API thật :8001, Vite :3001, PostgreSQL test :55432. Test code xác nhận HTTP login/me/refresh, browser profile save/reload, HttpOnly/Strict cookie, không token trong storage, không JS errors; Python xác minh phone trong PostgreSQL. Outer transaction rollback toàn bộ users/session/audit sau test.
+- Chưa E2E đủ 8 role, Docker runtime, MinIO file thật hoặc toàn V1. SMTP chỉ được kiểm trong test TCP riêng; không gửi tới người thật.

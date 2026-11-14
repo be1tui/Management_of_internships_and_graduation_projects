@@ -20,3 +20,12 @@ Ngày bắt đầu: 14/11/2026 (Asia/Bangkok). Ưu tiên: phụ lục E–I V1.2
 | G14 | SQL không có mail outbox, scanner | Không báo gửi/quét thành công nếu dịch vụ chưa có. Cần SMTP thật; upload giữ QUARANTINED cho đến scanner thực | Chưa triển khai |
 
 Các ma trận sinh tĩnh là bằng chứng kiểm kê, không phải bằng chứng API/permission đã hoạt động. Mỗi lát cắt sẽ bổ sung test DB và nghiệm thu riêng.
+
+## Cập nhật Phase 2A
+
+- G04: đã gỡ mock khỏi entry point/runtime auth; file legacy chưa xóa vì nguồn người dùng untracked. Mọi route nghiệp vụ chưa triển khai hiện trả lỗi HTTP thật; không nhận nghiệm thu.
+- G06: settings nhắc deadline riêng hiện readonly với giải thích, không gửi field ảo; cần quyết định migration khi phát triển notification scheduler. CV mặc định còn TODO.
+- G13: đã dùng auth_sessions rows cùng family, row ROTATED giữ hash; reuse revoke toàn family, test PASS.
+- G14: SMTP sync thực trong transaction; invite không commit khi gửi lỗi. Quên password giữ response điều kiện chống enumeration, token failed bị invalid và audit. Outbox/retry/MinIO scanner còn TODO.
+- G15: khi bootstrap trực tiếp xác minh mailbox bằng quy trình vận hành ngoài hệ thống (operator chịu trách nhiệm); người dùng khác phải token invite được gửi thực.
+- G16: admin users và audit API đã phân trang server; DataTable FE còn cần điều khiển pagination/search server, không coi màn hình dữ liệu lớn hoàn chỉnh.

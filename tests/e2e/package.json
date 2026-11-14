@@ -1,0 +1,7 @@
+{
+  "name": "datn-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": { "test:auth": "node auth-smoke.mjs" },
+  "devDependencies": { "playwright": "^1.58.0" }
+}

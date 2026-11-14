@@ -20,6 +20,12 @@ class Settings(BaseSettings):
     storage_secret_key: SecretStr
     storage_bucket: str = "datn-private"
     storage_secure: bool = False
+    smtp_host: str = "mailpit"
+    smtp_port: int = Field(default=1025, ge=1, le=65535)
+    smtp_from: str = "no-reply@datn.local"
+    smtp_security: str = "NONE"
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
 
     @field_validator("database_url")
     @classmethod

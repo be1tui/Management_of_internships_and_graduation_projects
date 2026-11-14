@@ -1,0 +1,51 @@
+"""Refresh descriptions and link verified backend evidence, without claiming full V1 acceptance."""
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+source = (ROOT / "docs/nguon/Bao_cao_Thuc_tap_Do_an_Tot_nghiep_v1_2.md").read_text(
+    encoding="utf-8"
+)
+ids = list(dict.fromkeys(re.findall(r"\b(?:UC|TC)-\d+\b", source)))
+evidence = {
+    "TC-32": "test_nonexistent_and_invited_have_same_login_error + test_wrong_password_persists_lockout",
+    "TC-36": "test_forgot_reset_smtp_real_one_time_and_revoke",
+    "TC-37": "test_expired_and_wrong_purpose_action_tokens_rejected + test_forgot_reset_smtp_real_one_time_and_revoke",
+    "TC-40": "test_profile_whitelist_settings_and_no_virtual_fields + Edge profile-save",
+    "TC-41": "test_profile_whitelist_settings_and_no_virtual_fields (extra=forbid)",
+    "TC-43": "test_email_change_verifies_new_mailbox_and_revokes",
+    "TC-46": "test_refresh_rotation_reuse_revokes_family",
+    "TC-47": "test_role_status_and_authz_version_rechecked",
+    "TC-83": "test_login_me_logout_is_real_and_revokes_immediately",
+    "TC-84": "test_role_status_and_authz_version_rechecked (backend); UI multi-tab chưa E2E",
+}
+out = [
+    "# Ma trận nghiệm thu V1.2",
+    "",
+    "BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa nghiệm thu trọn V1 hay browser đủ role. TODO vẫn bắt buộc triển khai. Mapping màn hình/action/API/SQL/role trong docs/architecture, test cụ thể ở backend/tests và tests/e2e.",
+    "",
+    "| ID | Đặc tả từ tài liệu | Trạng thái | Bằng chứng |",
+    "|---|---|---|---|",
+]
+for code in ids:
+    row = re.search(r"(?m)^\s*" + re.escape(code) + r"\s+([^\n]+)", source)
+    if not row:
+        row = re.search(r"(?m)^.*\b" + re.escape(code) + r"\b[^\n]*", source)
+    desc = re.sub(
+        r"\s+", " ", row[1] if row and row.lastindex else row[0] if row else code
+    ).replace("|", "/")[:400]
+    status = (
+        "BACKEND_PASS"
+        if code in evidence
+        else "IN_PROGRESS"
+        if code in {"UC-01", "UC-37", "UC-38", "UC-39", "UC-40", "TC-31", "TC-42"}
+        else "TODO"
+    )
+    out.append(
+        f"| {code} | {desc} | {status} | {evidence.get(code, 'Còn thiếu testcase đầy đủ/E2E' if status == 'IN_PROGRESS' else 'Chưa triển khai/kiểm thử backend')} |"
+    )
+(ROOT / "docs/testing/acceptance-matrix.md").write_text(
+    "\n".join(out) + "\n", encoding="utf-8"
+)
+print(f"Updated {len(ids)} acceptance references")

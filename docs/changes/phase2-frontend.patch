@@ -1,0 +1,323 @@
+diff --git a/frontend/src/main.tsx b/frontend/src/main.tsx
+--- a/frontend/src/main.tsx
++++ b/frontend/src/main.tsx
+@@ -1,8 +1,5 @@
+ import { createRoot } from 'react-dom/client';
+-import { installMockAdapterIfEnabled } from './mocks/install-mock';
+ import App from './App.tsx';
+ import './index.css';
+ 
+-installMockAdapterIfEnabled();
+-
+ createRoot(document.getElementById('root')!).render(<App />);
+diff --git a/frontend/src/lib/api-client.ts b/frontend/src/lib/api-client.ts
+--- a/frontend/src/lib/api-client.ts
++++ b/frontend/src/lib/api-client.ts
+@@ -5,11 +5,8 @@
+ export const API_BASE_URL =
+   import.meta.env.VITE_API_BASE_URL || '/api/v1';
+ 
+-/**
+- * Bật/tắt tầng dữ liệu giả lập (Mock Layer).
+- * Mặc định bật (true) cho demo; khi nối backend FastAPI thật, đặt VITE_USE_MOCK=false trong .env.
+- */
+-export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
++// Runtime luôn dùng API thật; legacy mock không được import từ entry point.
++export const USE_MOCK = false;
+ 
+ /**
+  * Access token chỉ lưu trong BỘ NHỚ (in-memory), tuyệt đối KHÔNG lưu trong localStorage/sessionStorage.
+@@ -36,6 +33,7 @@
+   withCredentials: true,
+   headers: {
+     'Content-Type': 'application/json',
++    'X-DATN-CSRF': '1',
+   },
+   timeout: 15_000,
+ });
+diff --git a/frontend/src/pages/auth/LoginPage.tsx b/frontend/src/pages/auth/LoginPage.tsx
+--- a/frontend/src/pages/auth/LoginPage.tsx
++++ b/frontend/src/pages/auth/LoginPage.tsx
+@@ -2,23 +2,12 @@
+ import { Link, useNavigate } from 'react-router-dom';
+ import { useForm } from 'react-hook-form';
+ import { zodResolver } from '@hookform/resolvers/zod';
+-import { AlertCircle, Eye, EyeOff, GraduationCap, KeyRound } from 'lucide-react';
++import { AlertCircle, Eye, EyeOff, GraduationCap } from 'lucide-react';
+ import { loginSchema, type LoginFormValues } from '../../lib/validators';
+-import { USE_MOCK } from '../../lib/api-client';
+ import { useAuth } from '../../features/auth/auth-context';
+ import { Button } from '../../components/ui/button';
+ import { Card, CardContent } from '../../components/ui/card';
+ import { FormField, Input } from '../../components/ui/input';
+-
+-const DEMO_ACCOUNTS = [
+-  { label: 'Sinh viên', identifier: 'sv20260001', note: 'Nguyễn Minh Quân (CNTT-K67A)' },
+-  { label: 'Doanh nghiệp', identifier: 'fpt.hr@fptsoftware.vn', note: 'FPT Software (PARTNER ACTIVE)' },
+-  { label: 'GVHD + Phản biện + HĐ', identifier: 'gv.minh@hust.edu.vn', note: 'TS. Trần Văn Minh (Đa vai trò)' },
+-  { label: 'Quản lý Khoa + GVHD', identifier: 'khoa.cntt@hust.edu.vn', note: 'PGS.TS. Lê Thị Lan' },
+-  { label: 'Phòng Đào tạo', identifier: 'daotao@hust.edu.vn', note: 'Phạm Hoàng Nam' },
+-  { label: 'Hội đồng bảo vệ', identifier: 'hoidong@hust.edu.vn', note: 'PGS.TS. Nguyễn Đức Hùng' },
+-  { label: 'Quản trị hệ thống', identifier: 'admin@hust.edu.vn', note: 'Admin Hệ thống' },
+-];
+ 
+ export function LoginPage() {
+   const { login } = useAuth();
+@@ -29,7 +18,6 @@
+   const {
+     register,
+     handleSubmit,
+-    setValue,
+     formState: { errors, isSubmitting },
+   } = useForm<LoginFormValues>({
+     resolver: zodResolver(loginSchema),
+@@ -127,7 +115,7 @@
+                   Quên mật khẩu?
+                 </Link>
+                 <Link
+-                  to="/account/activate?token=demo-invite-2026"
++                  to="/account/activate"
+                   className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:underline"
+                 >
+                   Kích hoạt qua lời mời
+@@ -145,39 +133,6 @@
+           </CardContent>
+         </Card>
+ 
+-        {USE_MOCK && (
+-          <Card>
+-            <CardContent className="p-4 space-y-3">
+-              <div className="flex items-center justify-between gap-2">
+-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+-                  <KeyRound className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+-                  Tài khoản Demo (Mật khẩu chung: Demo@20261234)
+-                </span>
+-              </div>
+-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+-                {DEMO_ACCOUNTS.map((acc) => (
+-                  <button
+-                    key={acc.identifier}
+-                    type="button"
+-                    onClick={() => {
+-                      setValue('identifier', acc.identifier);
+-                      setValue('password', 'Demo@20261234');
+-                      setServerError(null);
+-                    }}
+-                    className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-2.5 py-2 text-left hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors cursor-pointer"
+-                  >
+-                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+-                      {acc.label}
+-                    </p>
+-                    <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+-                      {acc.note}
+-                    </p>
+-                  </button>
+-                ))}
+-              </div>
+-            </CardContent>
+-          </Card>
+-        )}
+       </div>
+     </div>
+   );
+diff --git a/frontend/src/pages/auth/ActivateAccountPage.tsx b/frontend/src/pages/auth/ActivateAccountPage.tsx
+--- a/frontend/src/pages/auth/ActivateAccountPage.tsx
++++ b/frontend/src/pages/auth/ActivateAccountPage.tsx
+@@ -13,7 +13,8 @@
+ export function ActivateAccountPage() {
+   const [params] = useSearchParams();
+   const navigate = useNavigate();
+-  const token = params.get('token') || 'demo-invite-2026';
++  const token = params.get('token') || '';
++  const isEmailChange = params.get('mode') === 'change-email';
+   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+   const [done, setDone] = useState(false);
+ 
+@@ -33,7 +34,9 @@
+   const onSubmit = async (values: ActivateAccountValues) => {
+     setErrorMsg(null);
+     try {
+-      await authApi.acceptInvitation({ token, new_password: values.new_password });
++      if (!token) throw new Error('Thiếu mã xác thực');
++      if (isEmailChange) await authApi.confirmEmailChange(token);
++      else await authApi.acceptInvitation({ token, new_password: values.new_password });
+       setDone(true);
+       setTimeout(() => navigate('/login', { replace: true }), 1800);
+     } catch {
+@@ -69,17 +72,19 @@
+               <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/50 p-4 text-sm text-emerald-800 dark:text-emerald-300">
+                 <div className="flex items-center gap-2 font-medium">
+                   <CheckCircle2 className="h-4 w-4" />
+-                  Kích hoạt tài khoản thành công
++                  {isEmailChange ? 'Đã xác minh email mới' : 'Kích hoạt tài khoản thành công'}
+                 </div>
+                 <p className="text-xs">Bạn có thể đăng nhập ngay bây giờ.</p>
+                 <Link to="/login" className="text-xs font-semibold underline">
+                   Đi tới đăng nhập
+                 </Link>
+               </div>
++            ) : isEmailChange ? (
++              <Button disabled={!token} onClick={() => void onSubmit({ new_password: '', confirm_password: '', accept_terms: true })}>Xác minh email mới</Button>
+             ) : (
+               <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+                 <div className="rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs text-slate-600 dark:text-slate-300">
+-                  Mã lời mời: <span className="font-mono font-semibold">{token}</span>
++                  {token ? 'Liên kết xác thực đã được cung cấp.' : 'Thiếu liên kết xác thực; hãy mở liên kết trong email.'}
+                 </div>
+ 
+                 <FormField label="Mật khẩu kích hoạt" error={errors.new_password?.message} required>
+diff --git a/frontend/src/pages/auth/ForgotPasswordPage.tsx b/frontend/src/pages/auth/ForgotPasswordPage.tsx
+--- a/frontend/src/pages/auth/ForgotPasswordPage.tsx
++++ b/frontend/src/pages/auth/ForgotPasswordPage.tsx
+@@ -34,7 +34,7 @@
+       setSubmittedMessage(res.message);
+     } catch {
+       // Luôn giữ phản hồi chung dù có lỗi hay không
+-      setSubmittedMessage('Nếu thông tin hợp lệ, hướng dẫn đã được gửi.');
++      setSubmittedMessage('Chưa xử lý được yêu cầu. Vui lòng thử lại sau.');
+     }
+     setCooldown(60);
+   };
+@@ -75,7 +75,7 @@
+                 <div>
+                   <p>{submittedMessage}</p>
+                   <p className="mt-1 text-xs opacity-80">
+-                    Liên kết đặt lại mật khẩu có hiệu lực một lần trong 15 phút.
++                    Liên kết đặt lại mật khẩu có hiệu lực một lần trong 20 phút.
+                   </p>
+                 </div>
+               </div>
+diff --git a/frontend/src/features/auth/api.ts b/frontend/src/features/auth/api.ts
+--- a/frontend/src/features/auth/api.ts
++++ b/frontend/src/features/auth/api.ts
+@@ -2,6 +2,11 @@
+ import type { ApiResponse, AuthSession, MePayload, UserSettings } from '../../types';
+ 
+ export const authApi = {
++  async confirmEmailChange(token: string) {
++    const res = await apiClient.post<ApiResponse<{ message: string }>>('/auth/confirm-email-change', { token });
++    return res.data.data;
++  },
++
+   async login(payload: { identifier: string; password: string }) {
+     const res = await apiClient.post<
+       ApiResponse<{ access_token: string; token_type: string; expires_in: number }>
+diff --git a/frontend/src/pages/account/SettingsPage.tsx b/frontend/src/pages/account/SettingsPage.tsx
+--- a/frontend/src/pages/account/SettingsPage.tsx
++++ b/frontend/src/pages/account/SettingsPage.tsx
+@@ -14,9 +14,6 @@
+ 
+   const [emailNotif, setEmailNotif] = useState(me?.settings.email_notifications ?? true);
+   const [securityNotif, setSecurityNotif] = useState(me?.settings.security_notifications ?? true);
+-  const [thesisDeadlineNotif, setThesisDeadlineNotif] = useState(
+-    me?.settings.thesis_deadline_notifications ?? true,
+-  );
+ 
+   const handleThemeSelect = async (next: 'LIGHT' | 'DARK' | 'SYSTEM') => {
+     applyTheme(next);
+@@ -25,6 +22,7 @@
+       await refreshMe();
+       toast({ title: 'Đã cập nhật giao diện', variant: 'success' });
+     } catch {
++      applyTheme(me?.settings.theme ?? 'SYSTEM');
+       toast({ title: 'Không thể lưu cài đặt giao diện', variant: 'error' });
+     }
+   };
+@@ -35,7 +33,6 @@
+       await authApi.updateSettings({
+         email_notifications: emailNotif,
+         security_notifications: securityNotif,
+-        thesis_deadline_notifications: thesisDeadlineNotif,
+       });
+       await refreshMe();
+       toast({ title: 'Đã lưu tùy chọn thông báo', variant: 'success' });
+@@ -143,13 +140,14 @@
+               <div>
+                 <p className="text-sm font-medium">Nhắc hạn báo cáo tuần Đồ án tốt nghiệp</p>
+                 <p className="text-xs text-slate-500">
+-                  Chỉ áp dụng cho Đồ án tốt nghiệp (Thực tập chỉ nộp một bộ hồ sơ cuối kỳ)
++                  Chưa hỗ trợ cấu hình nhắc hạn riêng; không lưu tùy chọn này vào hệ thống.
+                 </p>
+               </div>
+               <input
+                 type="checkbox"
+-                checked={thesisDeadlineNotif}
+-                onChange={(e) => setThesisDeadlineNotif(e.target.checked)}
++                checked={false}
++                disabled
++                title="Chưa có cấu hình nhắc hạn trong schema; chưa hỗ trợ lưu tùy chọn này"
+                 className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600"
+               />
+             </label>
+diff --git a/frontend/src/pages/account/SecurityPage.tsx b/frontend/src/pages/account/SecurityPage.tsx
+--- a/frontend/src/pages/account/SecurityPage.tsx
++++ b/frontend/src/pages/account/SecurityPage.tsx
+@@ -58,7 +58,8 @@
+       });
+       toast({ title: 'Đổi mật khẩu thành công', description: res.message, variant: 'success' });
+       reset();
+-      void queryClient.invalidateQueries({ queryKey: ['me-sessions'] });
++      await logoutAll().catch(() => undefined);
++      navigate('/login', { replace: true });
+     } catch {
+       toast({ title: 'Mật khẩu hiện tại không chính xác', variant: 'error' });
+     }
+diff --git a/frontend/src/pages/admin/AdminSettingsPage.tsx b/frontend/src/pages/admin/AdminSettingsPage.tsx
+--- a/frontend/src/pages/admin/AdminSettingsPage.tsx
++++ b/frontend/src/pages/admin/AdminSettingsPage.tsx
+@@ -16,11 +16,7 @@
+ 
+   const handleSave = (e: React.FormEvent) => {
+     e.preventDefault();
+-    toast({
+-      title: 'Đã lưu cấu hình tham số hệ thống',
+-      description: 'Tham số áp dụng cho các phiên làm việc và giao dịch mới.',
+-      variant: 'success',
+-    });
++    toast({ title: 'Chưa có API lưu cấu hình hệ thống', description: 'Tham số triển khai hiện được quản lý qua môi trường máy chủ.', variant: 'error' });
+   };
+ 
+   return (
+@@ -69,7 +65,7 @@
+               </FormField>
+             </div>
+             <div className="flex justify-end">
+-              <Button type="submit">
++              <Button type="submit" disabled title="Chưa có API lưu cấu hình hệ thống">
+                 <Save className="h-4 w-4" />
+                 Lưu cấu hình
+               </Button>
+diff --git a/frontend/src/types/models.ts b/frontend/src/types/models.ts
+--- a/frontend/src/types/models.ts
++++ b/frontend/src/types/models.ts
+@@ -72,7 +72,8 @@
+   timezone: string;
+   email_notifications: boolean;
+   security_notifications: boolean;
+-  thesis_deadline_notifications: boolean;
++  /** Legacy demo-only field; not accepted by the real settings API. */
++  thesis_deadline_notifications?: boolean;
+   updated_at: string;
+ }
+ 
+diff --git a/frontend/vite.config.ts b/frontend/vite.config.ts
+--- a/frontend/vite.config.ts
++++ b/frontend/vite.config.ts
+@@ -12,6 +12,9 @@
+       },
+     },
+     server: {
++      proxy: {
++        '/api/v1': { target: process.env.API_PROXY_TARGET || 'http://localhost:8000', changeOrigin: false },
++      },
+       // HMR is disabled in AI Studio via DISABLE_HMR env var.
+       // Do not modify—file watching is disabled to prevent flickering during agent edits.
+       hmr: process.env.DISABLE_HMR !== 'true',
+diff --git a/.gitignore b/.gitignore
+--- a/.gitignore
++++ b/.gitignore
+@@ -1 +1,4 @@
+-.env+.env
++.env.*
++!.env.example
++!.env.docker.example

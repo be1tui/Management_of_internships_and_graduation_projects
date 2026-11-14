@@ -1,133 +1,133 @@
 # Ma trận nghiệm thu V1.2
 
-Chỉ PASS khi có test thực tế và bằng chứng DB/API. TODO không đồng nghĩa đã triển khai. Mapping chi tiết trang/API/SQL trong docs/architecture.
+BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa nghiệm thu trọn V1 hay browser đủ role. TODO vẫn bắt buộc triển khai. Mapping màn hình/action/API/SQL/role trong docs/architecture, test cụ thể ở backend/tests và tests/e2e.
 
-| ID | Đặc tả/bằng chứng nguồn | Trạng thái | Test triển khai |
+| ID | Đặc tả từ tài liệu | Trạng thái | Bằng chứng |
 |---|---|---|---|
-| UC-37 | UC-37 | TODO | Chưa có |
-| UC-38 | UC-38 | TODO | Chưa có |
-| UC-39 | UC-39 | TODO | Chưa có |
-| UC-40 | UC-40 | TODO | Chưa có |
-| UC-41 | UC-41 | TODO | Chưa có |
-| UC-01 | UC-01 | TODO | Chưa có |
-| UC-02 | UC-02 | TODO | Chưa có |
-| UC-03 | UC-03 | TODO | Chưa có |
-| UC-04 | UC-04 | TODO | Chưa có |
-| UC-05 | UC-05 | TODO | Chưa có |
-| UC-06 | UC-06 | TODO | Chưa có |
-| UC-07 | UC-07 | TODO | Chưa có |
-| UC-08 | UC-08 | TODO | Chưa có |
-| UC-09 | UC-09 | TODO | Chưa có |
-| UC-10 | UC-10 | TODO | Chưa có |
-| UC-11 | UC-11 | TODO | Chưa có |
-| UC-12 | UC-12 | TODO | Chưa có |
-| UC-13 | UC-13 | TODO | Chưa có |
-| UC-14 | UC-14 | TODO | Chưa có |
-| UC-15 | UC-15 | TODO | Chưa có |
-| UC-16 | UC-16 | TODO | Chưa có |
-| UC-17 | UC-17 | TODO | Chưa có |
-| UC-18 | UC-18 | TODO | Chưa có |
-| UC-19 | UC-19 | TODO | Chưa có |
-| UC-20 | UC-20 | TODO | Chưa có |
-| UC-21 | UC-21 | TODO | Chưa có |
-| UC-22 | UC-22 | TODO | Chưa có |
-| UC-23 | UC-23 | TODO | Chưa có |
-| UC-24 | UC-24 | TODO | Chưa có |
-| UC-25 | UC-25 | TODO | Chưa có |
-| UC-26 | UC-26 | TODO | Chưa có |
-| UC-27 | UC-27 | TODO | Chưa có |
-| UC-28 | UC-28 | TODO | Chưa có |
-| UC-29 | UC-29 | TODO | Chưa có |
-| UC-30 | UC-30 | TODO | Chưa có |
-| UC-31 | UC-31 | TODO | Chưa có |
-| UC-32 | UC-32 | TODO | Chưa có |
-| UC-33 | UC-33 | TODO | Chưa có |
-| UC-34 | UC-34 | TODO | Chưa có |
-| UC-35 | UC-35 | TODO | Chưa có |
-| UC-36 | UC-36 | TODO | Chưa có |
-| TC-01 | TC-01 | TODO | Chưa có |
-| TC-02 | TC-02 | TODO | Chưa có |
-| TC-03 | TC-03 | TODO | Chưa có |
-| TC-04 | TC-04 | TODO | Chưa có |
-| TC-05 | TC-05 | TODO | Chưa có |
-| TC-06 | TC-06 | TODO | Chưa có |
-| TC-07 | TC-07 | TODO | Chưa có |
-| TC-08 | TC-08 | TODO | Chưa có |
-| TC-09 | TC-09 | TODO | Chưa có |
-| TC-10 | TC-10 | TODO | Chưa có |
-| TC-11 | TC-11 | TODO | Chưa có |
-| TC-12 | TC-12 | TODO | Chưa có |
-| TC-13 | TC-13 | TODO | Chưa có |
-| TC-14 | TC-14 | TODO | Chưa có |
-| TC-15 | TC-15 | TODO | Chưa có |
-| TC-16 | TC-16 | TODO | Chưa có |
-| TC-17 | TC-17 | TODO | Chưa có |
-| TC-18 | TC-18 | TODO | Chưa có |
-| TC-19 | TC-19 | TODO | Chưa có |
-| TC-20 | TC-20 | TODO | Chưa có |
-| TC-21 | TC-21 | TODO | Chưa có |
-| TC-22 | TC-22 | TODO | Chưa có |
-| TC-23 | TC-23 | TODO | Chưa có |
-| TC-24 | TC-24 | TODO | Chưa có |
-| TC-25 | TC-25 | TODO | Chưa có |
-| TC-26 | TC-26 | TODO | Chưa có |
-| TC-27 | TC-27 | TODO | Chưa có |
-| TC-28 | TC-28 | TODO | Chưa có |
-| TC-29 | TC-29 | TODO | Chưa có |
-| TC-30 | TC-30 | TODO | Chưa có |
-| TC-31 | TC-31 | TODO | Chưa có |
-| TC-48 | TC-48 | TODO | Chưa có |
-| TC-32 | TC-32 | TODO | Chưa có |
-| TC-33 | TC-33 | TODO | Chưa có |
-| TC-34 | TC-34 | TODO | Chưa có |
-| TC-35 | TC-35 | TODO | Chưa có |
-| TC-36 | TC-36 | TODO | Chưa có |
-| TC-37 | TC-37 | TODO | Chưa có |
-| TC-38 | TC-38 | TODO | Chưa có |
-| TC-39 | TC-39 | TODO | Chưa có |
-| TC-40 | TC-40 | TODO | Chưa có |
-| TC-41 | TC-41 | TODO | Chưa có |
-| TC-42 | TC-42 | TODO | Chưa có |
-| TC-43 | TC-43 | TODO | Chưa có |
-| TC-44 | TC-44 | TODO | Chưa có |
-| TC-45 | TC-45 | TODO | Chưa có |
-| TC-46 | TC-46 | TODO | Chưa có |
-| TC-47 | TC-47 | TODO | Chưa có |
-| TC-49 | TC-49 | TODO | Chưa có |
-| TC-86 | TC-86 | TODO | Chưa có |
-| TC-50 | TC-50 | TODO | Chưa có |
-| TC-51 | TC-51 | TODO | Chưa có |
-| TC-52 | TC-52 | TODO | Chưa có |
-| TC-53 | TC-53 | TODO | Chưa có |
-| TC-54 | TC-54 | TODO | Chưa có |
-| TC-55 | TC-55 | TODO | Chưa có |
-| TC-56 | TC-56 | TODO | Chưa có |
-| TC-57 | TC-57 | TODO | Chưa có |
-| TC-58 | TC-58 | TODO | Chưa có |
-| TC-59 | TC-59 | TODO | Chưa có |
-| TC-60 | TC-60 | TODO | Chưa có |
-| TC-61 | TC-61 | TODO | Chưa có |
-| TC-62 | TC-62 | TODO | Chưa có |
-| TC-63 | TC-63 | TODO | Chưa có |
-| TC-64 | TC-64 | TODO | Chưa có |
-| TC-65 | TC-65 | TODO | Chưa có |
-| TC-66 | TC-66 | TODO | Chưa có |
-| TC-67 | TC-67 | TODO | Chưa có |
-| TC-68 | TC-68 | TODO | Chưa có |
-| TC-69 | TC-69 | TODO | Chưa có |
-| TC-70 | TC-70 | TODO | Chưa có |
-| TC-71 | TC-71 | TODO | Chưa có |
-| TC-72 | TC-72 | TODO | Chưa có |
-| TC-73 | TC-73 | TODO | Chưa có |
-| TC-74 | TC-74 | TODO | Chưa có |
-| TC-75 | TC-75 | TODO | Chưa có |
-| TC-76 | TC-76 | TODO | Chưa có |
-| TC-77 | TC-77 | TODO | Chưa có |
-| TC-78 | TC-78 | TODO | Chưa có |
-| TC-79 | TC-79 | TODO | Chưa có |
-| TC-80 | TC-80 | TODO | Chưa có |
-| TC-81 | TC-81 | TODO | Chưa có |
-| TC-82 | TC-82 | TODO | Chưa có |
-| TC-83 | TC-83 | TODO | Chưa có |
-| TC-84 | TC-84 | TODO | Chưa có |
-| TC-85 | TC-85 | TODO | Chưa có |
+| UC-37 | ## 2.5. Đăng nhập hệ thống (UC-37) | IN_PROGRESS | Còn thiếu testcase đầy đủ/E2E |
+| UC-38 | ## 2.6. Hồ sơ cá nhân và cập nhật thông tin (UC-38) | IN_PROGRESS | Còn thiếu testcase đầy đủ/E2E |
+| UC-39 | ## 2.7. Quên mật khẩu và đặt lại qua email (UC-39) | IN_PROGRESS | Còn thiếu testcase đầy đủ/E2E |
+| UC-40 | ## 2.8. Đổi mật khẩu, đăng xuất và quản lý phiên (UC-40) | IN_PROGRESS | Còn thiếu testcase đầy đủ/E2E |
+| UC-41 | Bổ sung use case: UC-37 Đăng nhập và xác thực đa vai trò; UC-38 Xem/cập nhật hồ sơ; UC-39 Quên/đặt lại mật khẩu; UC-40 Đổi mật khẩu, đăng xuất và quản lý phiên; UC-41 Kích hoạt qua lời mời. Các UC được hiện thực qua các API và bảng dữ liệu ở mục 10.8, 11.6, 12.5, 14.5, 16.3. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-01 | Quản trị Đăng nhập/đổi mật khẩu/khôi phục, RBAC, quản lý account. | IN_PROGRESS | Còn thiếu testcase đầy đủ/E2E |
+| UC-02 | Đào tạo Mở năm học, học kỳ, đợt, thời hạn, chính sách điểm. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-03 | Đào tạo Nhập danh sách SV, lớp/ngành, đăng ký học phần Excel. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-04 | Khoa Lập GVHD và chỉ tiêu; phân công từng sinh viên. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-05 | Khoa Xác thực pháp nhân/hợp đồng liên kết doanh nghiệp. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-06 | Doanh nghiệp Nhận thư mời tài khoản và quản lý người tuyển dụng. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-07 | Doanh nghiệp Đăng/sửa/đóng tin tuyển thực tập. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-08 | Sinh viên Nộp CV vào tin phù hợp. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-09 | Doanh nghiệp Lọc CV ứng viên và chọn đạt/từ chối. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-10 | Sinh viên Xác nhận trúng tuyển từ đối tác. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-11 | Sinh viên Đăng ký DN tự tìm kèm giấy tiếp nhận. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-12 | Khoa Duyệt/từ chối/yêu cầu bổ sung DN tự tìm. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-13 | Khoa Chốt nơi thực tập và xử lý chuyển nơi. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-14 | Sinh viên Nộp bộ hồ sơ TT cuối kỳ. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-15 | Doanh nghiệp Gửi phiếu chấm TT (DN có tài khoản). | TODO | Chưa triển khai/kiểm thử backend |
+| UC-16 | Khoa Kiểm chứng phiếu, duyệt điểm TT. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-17 | Sinh viên Nộp đề xuất đề tài cùng DOCX đặc tả. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-18 | GVHD Gợi ý/giao đề tài cho SV. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-19 | GVHD Thẩm định đề xuất, trả nhận xét. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-20 | Khoa Duyệt chính thức / chặn trùng đề tài. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-21 | GVHD Thiết lập mốc và tuần báo cáo. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-22 | Sinh viên Nộp, sửa báo cáo tuần kèm file excel/GitHub. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-23 | GVHD Xem minh chứng, nhận xét, yêu cầu sửa. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-24 | Hệ thống Nhắc tuần chậm/nộp sắp đến hạn. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-25 | Sinh viên Nộp báo cáo, mã nguồn, slide cuối kỳ. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-26 | GVHD Chấm rubric và xét điều kiện bảo vệ. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-27 | Khoa Thành lập HĐ, xếp lịch/địa điểm. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-28 | Hội đồng Nhập điểm từng thành viên/tiêu chí. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-29 | Thư ký Chốt biên bản và điểm HĐ. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-30 | Đào tạo Tính điểm, khóa/công bố bảng điểm. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-31 | Sinh viên Xem điểm và yêu cầu phúc khảo. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-32 | Đào tạo Xử lý phúc khảo, điều chỉnh hợp lệ. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-33 | Quản trị Xuất Excel/PDF, dashboard và thống kê. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-34 | Quản trị Audit, log bảo mật, backup, lưu trữ. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-35 | Khoa Xuất danh sách DN, số lượng và kết quả TT. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-36 | Khoa Xem quá hạn tiến độ/tiến độ từng GVHD. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-01 | DN chưa liên kết đăng nhập / đăng tin Bị từ chối 403 hoặc không có account. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-02 | DN ACTIVE đăng tin và đóng tuyển Đăng thành công, SV nhìn đúng tin. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-03 | DN A xem CV của ứng viên tin DN B 403/404, audit truy cập bất thường. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-04 | SV tự khai DN và nộp giấy tiếp nhận Khoa nhận hàng đợi xác minh. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-05 | SV tự khai DN được duyệt Placement EXTERNAL được tạo; DN vẫn không có account. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-06 | SV tự khai DN bị từ chối Không được tạo placement. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-07 | SV được DN tuyển nhưng chưa xác nhận Chưa tạo placement ACTIVE. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-08 | SV đăng ký 2 nơi thực tập ACTIVE Giao dịch thứ hai bị 409 + DB unique. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-09 | SV đang thực tập không nộp báo cáo tuần Không tồn tại deadline báo cáo TT tuần. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-10 | Nộp báo cáo TT thiếu phiếu DN Không cho thẩm định COMPLETED/GRADED. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-11 | Phiếu DN do SV tải lên chưa xác minh Chưa cho khóa điểm TT. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-12 | SV nộp đủ 3 loại hồ sơ TT Khoa duyệt và chấm được. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-13 | SV đề xuất đề tài thiếu DOCX 422/400 theo schema. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-14 | GVHD yêu cầu sửa đề tài SV được sửa, lưu lịch sử version. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-15 | GVHD giao đề tài thay SV tự đề xuất Khoa chốt 1 assignment ACTIVE. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-16 | SV được gán hai đề tài cùng đợt Từ chối 409/unique partial index. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-17 | SV nộp báo cáo tuần với file hoặc GitHub Ghi đúng week_no, evidence, version. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-18 | SV gửi báo cáo tuần không minh chứng API từ chối submit. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-19 | GVHD yêu cầu sửa báo cáo tuần Sinh revision_requests; SV xem được nhận xét. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-20 | GVHD nhận bản sửa Giữ version cũ, thay bản current có audit. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-21 | SV không nộp tuần đúng hạn Đánh LATE/nhắc; không tự động trừ điểm. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-22 | Thiếu điểm 1 thành viên HĐ bắt buộc ĐATN INCOMPLETE; chưa xuất FINAL. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-23 | Tính TT=8, GVHD=9, HĐ=7,5 ĐATN=8,10; tổng=8,06→8,1. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-24 | Trọng số policy thay đổi sau khóa Bảng điểm cũ không tự đổi. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-25 | Sửa điểm đã LOCKED không qua phúc khảo Bị 403/409 và có log nếu thử. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-26 | Phúc khảo hợp lệ Tạo bản grade version mới, lưu người duyệt. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-27 | SV tải CV bạn không liên quan 403/404. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-28 | Upload file .pdf.exe hoặc quá giới hạn Từ chối, không ghi storage READY. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-29 | Token hết hạn / refresh bị thu hồi 401, không còn quyền dữ liệu. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-30 | Import Excel có student_code trùng Hiển thị preview lỗi, không commit nửa vời. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-31 | Sinh viên ACTIVE đăng nhập bằng mã SV/email và mật khẩu đúng 200, tạo phiên, đúng role và dashboard. | IN_PROGRESS | Còn thiếu testcase đầy đủ/E2E |
+| TC-48 | Nhập file avatar giả MIME, quá dung lượng Bị chặn, không lưu tệp lạ như avatar hợp lệ. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-32 | Đăng nhập bằng email không có hoặc mật khẩu sai Cùng thông báo chung 401; không lộ email có tồn tại. | BACKEND_PASS | test_nonexistent_and_invited_have_same_login_error + test_wrong_password_persists_lockout |
+| TC-33 | Tài khoản DN chưa liên kết/đình chỉ truy cập tuyển dụng Không được đăng tin/xem CV; quyền còn hiệu lực được kiểm server. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-34 | Người dùng đa vai trò chọn ngữ cảnh khác Không có hành động ngoài scopes được cấp. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-35 | Gửi forgot-password cho email tồn tại và không tồn tại 202 cùng nội dung, không trả token/đường dẫn. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-36 | Reset với token hợp lệ trước hạn Mật khẩu mới hoạt động, token đánh dấu used, session cũ bị revoke. | BACKEND_PASS | test_forgot_reset_smtp_real_one_time_and_revoke |
+| TC-37 | Reset bằng token đã hết hạn hoặc đã dùng Bị từ chối, giữ nguyên mật khẩu. | BACKEND_PASS | test_expired_and_wrong_purpose_action_tokens_rejected + test_forgot_reset_smtp_real_one_time_and_revoke |
+| TC-38 | Hai request reset đồng thời với cùng token Tối đa 1 request thành công trong transaction. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-39 | Tài khoản bị SUSPENDED thực hiện reset password Không mở khóa hoặc kích hoạt ngoài quy trình. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-40 | Sinh viên PATCH /me sửa phone và bio Lưu đúng hồ sơ của SV; có audit. | BACKEND_PASS | test_profile_whitelist_settings_and_no_virtual_fields + Edge profile-save |
+| TC-41 | Sinh viên PATCH /me gán role=ADMIN hoặc sửa student_code 403/422 hoặc bỏ trường theo policy, dữ liệu gốc không đổi. | BACKEND_PASS | test_profile_whitelist_settings_and_no_virtual_fields (extra=forbid) |
+| TC-42 | DN A PATCH /me hoặc GET session của DN B 403/404, không lộ thông tin. | IN_PROGRESS | Còn thiếu testcase đầy đủ/E2E |
+| TC-43 | Đổi email chưa xác thực qua link mới Email đăng nhập cũ vẫn hoạt động; chưa thay email chính. | BACKEND_PASS | test_email_change_verifies_new_mailbox_and_revokes |
+| TC-44 | Đổi mật khẩu sai current_password Không đổi hash, trả lỗi phù hợp. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-45 | Logout rồi dùng lại refresh token Không refresh được, yêu cầu đăng nhập lại. | TODO | Chưa triển khai/kiểm thử backend |
+| TC-46 | Reuse refresh token sau rotation Phát hiện sử dụng lại, revoke session/family. | BACKEND_PASS | test_refresh_rotation_reuse_revokes_family |
+| TC-47 | Đổi quyền quản trị khi người dùng đang đăng nhập Phiên cũ không còn quyền cao, backend trả 403. | BACKEND_PASS | test_role_status_and_authz_version_rechecked |
+| TC-49 | Tạo 2 enrollment ACTIVE cùng offering/SV khác attempt_no 409 và partial unique chặn ngay tại DB | TODO | Chưa triển khai/kiểm thử backend |
+| TC-86 | Import hai đợt có cùng mã SV Không tạo hai user; ghi enrollment theo offering đúng | TODO | Chưa triển khai/kiểm thử backend |
+| TC-50 | Học lại ở offering khác Tạo enrollment attempt mới; điểm kỳ cũ không đổi | TODO | Chưa triển khai/kiểm thử backend |
+| TC-51 | Chốt một topic cho 2 SV trong cùng offering Giao dịch thứ hai 409; không tạo assignment | TODO | Chưa triển khai/kiểm thử backend |
+| TC-52 | Chốt cùng topic vào offering khác Có thể tạo nếu khoa duyệt và topic thuộc offering đó/clone topic hợp lệ | TODO | Chưa triển khai/kiểm thử backend |
+| TC-53 | Đổi báo cáo tuần lần 3 Bản cũ tồn tại, phiên bản mới current, tăng revision_no | TODO | Chưa triển khai/kiểm thử backend |
+| TC-54 | GVHD duyệt bản không còn current 409 REVISION_OUTDATED | TODO | Chưa triển khai/kiểm thử backend |
+| TC-55 | Nộp báo cáo sau deadline status SUBMITTED; is_late TRUE; không tự REJECTED | TODO | Chưa triển khai/kiểm thử backend |
+| TC-56 | Báo cáo có evidence thuộc bản cũ Download/review đúng version, bản sửa không tráo file | TODO | Chưa triển khai/kiểm thử backend |
+| TC-57 | Đề tài DOCX revision được phê duyệt Approval tham chiếu đúng proposal_version_id | TODO | Chưa triển khai/kiểm thử backend |
+| TC-58 | Thay đề tài sau khi có điểm Bị chặn hoặc có quyết định đặc biệt + phiên bản/audit | TODO | Chưa triển khai/kiểm thử backend |
+| TC-59 | Khoa gán GVPB chính là GVHD 422/409, không tạo assignment phản biện | TODO | Chưa triển khai/kiểm thử backend |
+| TC-60 | GVPB chưa phân truy cập đề tài 403/404; không cho xem file | TODO | Chưa triển khai/kiểm thử backend |
+| TC-61 | GVPB yêu cầu sửa, SV nộp bản mới Bản GVPB đã nhận vẫn tồn tại; khoa thấy chuỗi đánh giá | TODO | Chưa triển khai/kiểm thử backend |
+| TC-62 | GVPB NOT_READY nhưng khoa đồng ý cho bảo vệ Yêu cầu lý do override và người có quyền duyệt | TODO | Chưa triển khai/kiểm thử backend |
+| TC-63 | Hai DN recruiter cùng nhận slot cuối Chỉ 1 RESERVED thành công; cái kia 409 | TODO | Chưa triển khai/kiểm thử backend |
+| TC-64 | RESERVED quá 72 giờ Scheduler EXPIRED, quota được giải phóng | TODO | Chưa triển khai/kiểm thử backend |
+| TC-65 | SV DECLINED lời mời Không tạo placement; giải phóng quota | TODO | Chưa triển khai/kiểm thử backend |
+| TC-66 | DN liên kết EXPIRED giữa kỳ Không đăng tuyển/xem CV mới; placement cũ không bị xóa | TODO | Chưa triển khai/kiểm thử backend |
+| TC-67 | DN đã hết liên kết nộp phiếu cho placement cũ Chỉ kênh trường xác minh đặc biệt, không mở role tuyển | TODO | Chưa triển khai/kiểm thử backend |
+| TC-68 | SV chưa APPROVED eligibility nộp đơn 403/409, giải thích lý do cho chính SV | TODO | Chưa triển khai/kiểm thử backend |
+| TC-69 | Đào tạo OVERRIDE eligibility Có reason, reviewer, timestamp và audit | TODO | Chưa triển khai/kiểm thử backend |
+| TC-70 | Upload file chưa SCANNED/READY vào CV 409 FILE_NOT_READY | TODO | Chưa triển khai/kiểm thử backend |
+| TC-71 | API file trả object_key từ client đoán 403/404, không truy cập trực tiếp storage | TODO | Chưa triển khai/kiểm thử backend |
+| TC-72 | Tạo lịch trùng phòng hoàn toàn/đè một phần 409 DEFENSE_TIME_CONFLICT | TODO | Chưa triển khai/kiểm thử backend |
+| TC-73 | Lịch sát nhau: kết thúc 9:00 bắt đầu 9:00 Được vì \[start,end) không chồng | TODO | Chưa triển khai/kiểm thử backend |
+| TC-74 | Trùng thành viên hội đồng ở 2 phòng 409, không thể bỏ qua chỉ vì khác phòng | TODO | Chưa triển khai/kiểm thử backend |
+| TC-75 | HĐ thay người do vắng Lưu member cũ, biên bản và lịch sử; không dùng điểm cũ không còn required | TODO | Chưa triển khai/kiểm thử backend |
+| TC-76 | Vắng bảo vệ có giấy phép POSTPONED/ABSENT_EXCUSED; điểm HĐ NULL, không 0 | TODO | Chưa triển khai/kiểm thử backend |
+| TC-77 | Thiếu 1 phiếu hội đồng required INCOMPLETE; không tính/khóa | TODO | Chưa triển khai/kiểm thử backend |
+| TC-78 | Đăng điểm chưa LOCKED 409 GRADE_NOT_LOCKED | TODO | Chưa triển khai/kiểm thử backend |
+| TC-79 | Từ LOCKED sửa trực tiếp final_score 403/409; dữ liệu giữ nguyên | TODO | Chưa triển khai/kiểm thử backend |
+| TC-80 | Phúc khảo được duyệt Tạo grade version+1, old preserved, is_current chuyển nguyên tử | TODO | Chưa triển khai/kiểm thử backend |
+| TC-81 | Áp dụng policy mới sau khóa Điểm đã khóa không thay đổi vì policy_snapshot | TODO | Chưa triển khai/kiểm thử backend |
+| TC-82 | Làm tròn 8.05 bằng HALF_UP Giá trị hiển thị 8.1 theo policy, không dùng float nhị phân | TODO | Chưa triển khai/kiểm thử backend |
+| TC-83 | Đăng xuất JWT vẫn còn 12 phút API phải trả 401 ngay vì sid revoked | BACKEND_PASS | test_login_me_logout_is_real_and_revokes_immediately |
+| TC-84 | Tài khoản đổi role qua nhiều tab Access cũ không dùng quyền bị thu hồi | BACKEND_PASS | test_role_status_and_authz_version_rechecked (backend); UI multi-tab chưa E2E |
+| TC-85 | DN A thử lấy CV DN B qua download 403/404, audit và signed URL không cấp | TODO | Chưa triển khai/kiểm thử backend |
