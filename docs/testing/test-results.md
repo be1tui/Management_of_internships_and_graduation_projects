@@ -41,3 +41,8 @@ Chưa chạy migration/API/E2E ở thời điểm commit kiểm kê. Xem các c�
 - `scripts/run_auth_e2e.py`: **PASS** Edge thật với auth smoke và academic smoke. Tạo đợt trên UI, chọn khoa/học kỳ từ DB, OPEN, policy ACTIVE, offering ACTIVE, eligibility PREVIEW/COMMIT API, CSV PREVIEW/COMMIT qua form. Kiểm PostgreSQL có 1 enrollment ACTIVE/1 policy ACTIVE rồi rollback toàn bộ. XLSX được test API/parser; chưa test upload XLSX qua browser.
 - Coverage tĩnh hiện tại: **30/92** request FE có method/path backend, 62 còn thiếu; không coi route tồn tại là nghiệp vụ PASS. Xem docs/api/coverage.md.
 - Docker/PG17/MinIO/scanner/backup restore/toàn bộ workflow còn NOT_RUN/TODO. Không có email gửi tới người thật hoặc user test ghi vào app DB.
+
+## Kiểm tra dọn fixture cuối phiên
+
+- Read-only catalog + count trên datn_tests riêng :55432: **PASS**, schema verified, 56 bảng business/auth đều 0 dòng, roles 8 dòng.
+- Đã dừng riêng cluster tests/.runtime/pgdata bằng pg_ctl fast/wait; không xóa volume/data, không dừng PostgreSQL host :5432.

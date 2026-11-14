@@ -85,3 +85,10 @@ Tiếp tục lát cắt auth thật → /me → frontend, bootstrap thủ công,
 8. Test cluster riêng: chạy lại start_test_postgres.py nếu đã dừng; tests dùng datn_tests/datn_adopt trên :55432, mọi fixture rollback. Không dùng DB host :5432. Cần quyền chạy DLL/mạng ngoài sandbox cho pytest/Edge trên máy này; không nới kiểm thử để né lỗi môi trường.
 
 **Chưa nghiệm thu V1. Các module bắt buộc Phase 3–6 và phần còn thiếu Phase 2/7/8 vẫn phải hoàn thành.**
+
+## Chốt trạng thái phiên
+
+- Local commits: `0125e21` kiểm kê; `8f3b3e7` baseline/lõi/Docker config; `928a190` auth; `e4543dc` học vụ/eligibility/import CSV-XLSX.
+- Đã xác minh sau tất cả pytest/E2E: schema khớp baseline, cả 56 bảng ngoài roles đều có 0 bản ghi, roles đúng 8 dòng trong DB test. Không còn fixture user/session/audit trong DB test.
+- Cluster PostgreSQL test `tests/.runtime/pgdata` trên :55432 đã **dừng** an toàn, không xóa dữ liệu. Chạy start_test_postgres.py trước khi test lại. PostgreSQL host :5432 không bị dừng/sửa.
+- Không có thay đổi tracked/staged còn sót sau commit chức năng. Working tree còn nguồn gốc untracked đã liệt kê; thay đổi FE của phiên đã lưu patch riêng. Không push và không commit secret.
