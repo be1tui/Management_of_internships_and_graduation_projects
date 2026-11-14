@@ -1,0 +1,22 @@
+# Quyết định và khoảng trống triển khai
+
+Ngày bắt đầu: 14/11/2026 (Asia/Bangkok). Ưu tiên: phụ lục E–I V1.2 → DA.sql → UI → adapters mock.
+
+| ID | Hiện trạng/khác biệt | Quyết định | Trạng thái |
+|---|---|---|---|
+| G01 | Git main chưa có commit; tất cả tài liệu/frontend là untracked của người dùng | Chỉ stage file mới của phiên. Lưu SHA256 source, không gom nguồn người dùng vào commit. Nếu sửa file untracked, lưu patch có thể review riêng | Áp dụng |
+| G02 | Không có backend, migration, Docker ở baseline | Triển khai modular monolith FastAPI sync, SQLAlchemy Session/request và PostgreSQL chuẩn; chưa có nghiệp vụ nào được nghiệm thu | Đang code thật |
+| G03 | Docker CLI có, daemon không chạy; chỉ có PostgreSQL 18 host | Compose dùng PostgreSQL 17 theo yêu cầu. Test host dùng cluster PG18 riêng; không coi là PASS Docker/PG17 | Chờ kiểm Docker |
+| G04 | Mock JWT/session/API đang hoạt động, điểm/KPI fake | Gỡ mock khỏi entry point khi nối auth; các route chưa triển khai phải lỗi thật, không trả 200 rỗng giả để che thiếu | Cần sửa FE |
+| G05 | Settings tổng thể chỉ toast; không có table SQL | UI readonly có lý do, cấu hình qua env; chức năng này chưa nghiệm thu V1 nếu bắt buộc ghi cấu hình | UI placeholder |
+| G06 | CV mặc định, thesis_deadline_notifications chưa có cột | Chưa tự thêm cột. Settings chỉ lưu trường SQL; xác định nhu cầu migration khi triển khai đầy đủ | Chưa triển khai |
+| G07 | full_name, class/faculty/program labels không ở users | Read DTO JOIN profile; username chỉ là nhãn khi chưa có profile. Không lưu họ tên giả | Áp dụng |
+| G08 | Enum frontend lệch CHECK SQL, field file_name thay file_id | SQL states chuẩn; upload bytes thật và file READY trước attach. Không nới constraint | Chưa triển khai |
+| G09 | Advisor UI quyết định READY | Chỉ FACULTY theo scope quyết định; advisor chỉ đề nghị qua evaluation | Chưa triển khai |
+| G10 | Import thiếu offering, account email thật, eligibility | Không tạo mẫu hoặc suy eligible từ GPA. Preview server, commit all-or-nothing, hồ sơ chính thức + decision | Chưa triển khai |
+| G11 | SQL seed chỉ 8 role, không user | Bootstrap admin thủ công, password nhập ẩn; không seed app user | Áp dụng |
+| G12 | Adoption DA.sql có thể khác schema/trigger | Chỉ chấp nhận schema so khớp manifest canonical từ DB chuẩn; lệch bất kỳ constraint/function/index phải dừng, không stamp mù | Đang code thật |
+| G13 | Refresh rotation cần giữ hash cũ để phát hiện reuse | Dùng auth_sessions mỗi refresh là hàng mới cùng family_id, revoke hàng cũ ROTATED; reuse thu hồi toàn family; không thêm bảng | Dự kiến Phase 2 |
+| G14 | SQL không có mail outbox, scanner | Không báo gửi/quét thành công nếu dịch vụ chưa có. Cần SMTP thật; upload giữ QUARANTINED cho đến scanner thực | Chưa triển khai |
+
+Các ma trận sinh tĩnh là bằng chứng kiểm kê, không phải bằng chứng API/permission đã hoạt động. Mỗi lát cắt sẽ bổ sung test DB và nghiệm thu riêng.
