@@ -280,6 +280,60 @@ with engine.connect() as connection:
                 check=True,
                 creationflags=flags,
             )
+            subprocess.run(
+                ["node", "admin-access-smoke.mjs"],
+                cwd=ROOT / "tests/e2e",
+                env=os.environ.copy(),
+                check=True,
+                creationflags=flags,
+            )
+            assert len(smtp_sink.messages) == 3
+            invited_id = db.scalar(
+                text("SELECT id FROM users WHERE username='e2e_invited_staff'")
+            )
+            assert (
+                db.scalar(
+                    text("SELECT status FROM users WHERE id=:id"), {"id": invited_id}
+                )
+                == "INVITED"
+            )
+            assert (
+                db.scalar(
+                    text(
+                        "SELECT count(*) FROM notifications WHERE recipient_id=:id AND type='ACCOUNT_ROLES_CHANGED'"
+                    ),
+                    {"id": invited_id},
+                )
+                == 4
+            )
+            import httpx
+            from tests.test_auth import email_token
+
+            activation = httpx.post(
+                "http://127.0.0.1:8001/api/v1/auth/accept-invitation",
+                json={
+                    "token": email_token(smtp_sink.messages),
+                    "new_password": os.environ["DATN_E2E_PASSWORD"],
+                },
+                headers={"X-DATN-CSRF": "1", "Origin": os.environ["WEB_ORIGIN"]},
+            )
+            assert activation.status_code == 200, activation.status_code
+            subprocess.run(
+                ["node", "invited-login-smoke.mjs"],
+                cwd=ROOT / "tests/e2e",
+                env=os.environ.copy(),
+                check=True,
+                creationflags=flags,
+            )
+            assert (
+                db.scalar(
+                    text(
+                        "SELECT count(*) FROM notifications WHERE recipient_id=:id AND read_at IS NOT NULL"
+                    ),
+                    {"id": invited_id},
+                )
+                == 4
+            )
             print(
                 "PASS PostgreSQL persisted browser profile mutation inside isolated outer transaction"
             )

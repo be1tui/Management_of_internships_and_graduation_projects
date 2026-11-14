@@ -23,6 +23,7 @@ evidence = {
     "TC-84": "test_role_status_and_authz_version_rechecked (backend); UI multi-tab chưa E2E",
 }
 partial = {
+    "UC-01": "test_role_management.py + admin-access/invited-login smoke: role/scope/time/invite/revoke-session/notification và CAS 2connection PASS; chưa mọi auth form/8role/multi-tab/rapid reload",
     "UC-34": "test_admin_pagination.py + admin-pagination-smoke.mjs: audit/search/filter/page PASS; backup/restore và lưu trữ vận hành còn thiếu",
     "UC-03": "test_student_accounts/student_profiles/staff_profiles + bulk/student/staff smoke: SV và staff create/read/edit/validity/audit PASS; role management/chuyển lớp/khoa/bulk staff còn thiếu",
     "UC-02": "test_academic.py + test_catalog_changes.py + academic/catalog smoke: CRUD danh mục có reason/scope/FK/revision và 2 connection PASS, offering/policy PASS; các luồng Phase2 khác còn thiếu",

@@ -1,0 +1,75 @@
+diff --git a/frontend/src/features/admin/api.ts b/frontend/src/features/admin/api.ts
+--- a/frontend/src/features/admin/api.ts
++++ b/frontend/src/features/admin/api.ts
+@@ -1,5 +1,6 @@
+ import { apiClient } from '../../lib/api-client';
+ import type { ApiResponse, AuditLog, ListQueryParams, User, UserRoleAssignment, UserStatus } from '../../types';
++import type { RoleCatalog, RoleDecision, RoleInput, UserRoles } from './access-types';
+ 
+ export interface AdminUserRow extends User {
+   roles: UserRoleAssignment[];
+@@ -26,6 +27,24 @@
+ }
+ 
+ export const adminApi = {
++  async roleCatalog() {
++    return (await apiClient.get<ApiResponse<RoleCatalog>>('/admin/role-catalog')).data.data;
++  },
++  async userRoles(userId: string) {
++    return (await apiClient.get<ApiResponse<UserRoles>>(`/admin/users/${userId}/roles`)).data.data;
++  },
++  async assignRole(userId: string, input: RoleInput & RoleDecision) {
++    return (await apiClient.post<ApiResponse<UserRoles>>(`/admin/users/${userId}/roles`, input)).data.data;
++  },
++  async changeRolePeriod(userId: string, assignmentId: string, input: RoleDecision & { valid_from: string | null; valid_to: string | null }) {
++    return (await apiClient.patch<ApiResponse<UserRoles>>(`/admin/users/${userId}/roles/${assignmentId}`, input)).data.data;
++  },
++  async revokeRole(userId: string, assignmentId: string, input: RoleDecision) {
++    return (await apiClient.delete<ApiResponse<UserRoles>>(`/admin/users/${userId}/roles/${assignmentId}`, { data: input })).data.data;
++  },
++  async inviteUser(input: { username: string; email: string; roles: RoleInput[]; reason: string }) {
++    return (await apiClient.post<ApiResponse<AdminUserRow>>('/admin/users/invite', input)).data.data;
++  },
+   async listUsers(params?: ListQueryParams) {
+     const res = await apiClient.get<ApiResponse<AdminUserRow[]>>('/admin/users', { params });
+     return res.data;
+diff --git a/frontend/src/pages/admin/AdminUsersPage.tsx b/frontend/src/pages/admin/AdminUsersPage.tsx
+--- a/frontend/src/pages/admin/AdminUsersPage.tsx
++++ b/frontend/src/pages/admin/AdminUsersPage.tsx
+@@ -13,12 +13,16 @@
+ import { Select } from '../../components/ui/input';
+ import { useServerTable } from '../../hooks/use-server-table';
+ import { extractApiErrorMessage } from '../../lib/api-client';
++import { AdminRolesPanel } from './AdminRolesPanel';
++import { AdminInvitePanel } from './AdminInvitePanel';
+ 
+ export function AdminUsersPage() {
+   const { toast } = useToast();
+   const queryClient = useQueryClient();
+   const table = useServerTable();
+   const [status, setStatus] = useState<UserStatus | ''>('');
++  const [rolesTarget, setRolesTarget] = useState<AdminUserRow | null>(null);
++  const [showInvite, setShowInvite] = useState(false);
+   const [statusTarget, setStatusTarget] = useState<{
+     user: AdminUserRow;
+     nextStatus: UserStatus;
+@@ -92,6 +96,7 @@
+       align: 'right',
+       render: (r) => (
+         <div className="flex justify-end gap-2">
++          <Button size="sm" variant="outline" disabled={usersQuery.isFetching} onClick={() => { setRolesTarget(r); setShowInvite(false); }}>Quản lý quyền</Button>
+           <Button
+             size="sm"
+             variant="outline"
+@@ -134,7 +139,11 @@
+       <PageHeader
+         title="Quản lý người dùng & Phân quyền RBAC"
+         description="Hệ thống không có đăng ký tự do. Quản trị viên quản lý trạng thái, gửi lời mời kích hoạt và thu hồi phiên khi thay đổi quyền."
++        actions={<Button onClick={() => { setShowInvite(value => !value); setRolesTarget(null); }}>Mời tài khoản mới</Button>}
+       />
++
++      {showInvite && <AdminInvitePanel onClose={() => setShowInvite(false)} />}
++      {rolesTarget && <AdminRolesPanel key={rolesTarget.id} user={rolesTarget} onClose={() => setRolesTarget(null)} />}
+ 
+       <DataTable
+         data={users}

@@ -9,7 +9,7 @@ BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa 
 | UC-39 | ## 2.7. Quên mật khẩu và đặt lại qua email (UC-39) | IN_PROGRESS | Còn thiếu testcase đầy đủ/E2E |
 | UC-40 | ## 2.8. Đổi mật khẩu, đăng xuất và quản lý phiên (UC-40) | IN_PROGRESS | Còn thiếu testcase đầy đủ/E2E |
 | UC-41 | Bổ sung use case: UC-37 Đăng nhập và xác thực đa vai trò; UC-38 Xem/cập nhật hồ sơ; UC-39 Quên/đặt lại mật khẩu; UC-40 Đổi mật khẩu, đăng xuất và quản lý phiên; UC-41 Kích hoạt qua lời mời. Các UC được hiện thực qua các API và bảng dữ liệu ở mục 10.8, 11.6, 12.5, 14.5, 16.3. | TODO | Chưa triển khai/kiểm thử backend |
-| UC-01 | Quản trị Đăng nhập/đổi mật khẩu/khôi phục, RBAC, quản lý account. | IN_PROGRESS | Còn thiếu testcase đầy đủ/E2E |
+| UC-01 | Quản trị Đăng nhập/đổi mật khẩu/khôi phục, RBAC, quản lý account. | IN_PROGRESS | test_role_management.py + admin-access/invited-login smoke: role/scope/time/invite/revoke-session/notification và CAS 2connection PASS; chưa mọi auth form/8role/multi-tab/rapid reload |
 | UC-02 | Đào tạo Mở năm học, học kỳ, đợt, thời hạn, chính sách điểm. | IN_PROGRESS | test_academic.py + test_catalog_changes.py + academic/catalog smoke: CRUD danh mục có reason/scope/FK/revision và 2 connection PASS, offering/policy PASS; các luồng Phase2 khác còn thiếu |
 | UC-03 | Đào tạo Nhập danh sách SV, lớp/ngành, đăng ký học phần Excel. | IN_PROGRESS | test_student_accounts/student_profiles/staff_profiles + bulk/student/staff smoke: SV và staff create/read/edit/validity/audit PASS; role management/chuyển lớp/khoa/bulk staff còn thiếu |
 | UC-04 | Khoa Lập GVHD và chỉ tiêu; phân công từng sinh viên. | TODO | Chưa triển khai/kiểm thử backend |

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.pagination import Page
 from app.core.permissions import Principal, require_role
 from app.db.session import get_db
-from app.modules.admin import schemas, service
+from app.modules.admin import role_service, schemas, service
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
@@ -106,3 +106,55 @@ def audit_logs(
 ):
     rows, total = service.list_audit_logs(db, page, search, entity, action, sort)
     return {"data": rows, "meta": page.meta(total)}
+
+
+@router.get("/role-catalog")
+def role_catalog(
+    principal: Principal = Depends(require_role("ADMIN")), db: Session = Depends(get_db)
+):
+    return {"data": role_service.catalog(db)}
+
+
+@router.get("/users/{user_id}/roles")
+def user_roles(
+    user_id: UUID,
+    principal: Principal = Depends(require_role("ADMIN")),
+    db: Session = Depends(get_db),
+):
+    return {"data": role_service.read_roles(db, user_id)}
+
+
+@router.post("/users/{user_id}/roles", status_code=201)
+def assign_role(
+    user_id: UUID,
+    payload: schemas.AssignRole,
+    principal: Principal = Depends(require_role("ADMIN")),
+    db: Session = Depends(get_db),
+):
+    return {"data": role_service.change_role(db, principal, user_id, payload)}
+
+
+@router.patch("/users/{user_id}/roles/{assignment_id}")
+def role_period(
+    user_id: UUID,
+    assignment_id: UUID,
+    payload: schemas.RolePeriod,
+    principal: Principal = Depends(require_role("ADMIN")),
+    db: Session = Depends(get_db),
+):
+    return {"data": role_service.change_role(db, principal, user_id, payload, assignment_id)}
+
+
+@router.delete("/users/{user_id}/roles/{assignment_id}")
+def revoke_role(
+    user_id: UUID,
+    assignment_id: UUID,
+    payload: schemas.RoleDecision,
+    principal: Principal = Depends(require_role("ADMIN")),
+    db: Session = Depends(get_db),
+):
+    return {
+        "data": role_service.change_role(
+            db, principal, user_id, payload, assignment_id, revoke=True
+        )
+    }

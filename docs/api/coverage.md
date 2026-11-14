@@ -25,6 +25,12 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | academic.catalog | GET `/academic/catalog` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | academic.importStudentAccounts | POST `/academic/student-accounts/import-file` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | academic.sendStudentInvitation | POST `/academic/student-accounts/${userId}/send-invite` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| admin.roleCatalog | GET `/admin/role-catalog` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| admin.userRoles | GET `/admin/users/${userId}/roles` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| admin.assignRole | POST `/admin/users/${userId}/roles` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| admin.changeRolePeriod | PATCH `/admin/users/${userId}/roles/${assignmentId}` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| admin.revokeRole | DELETE `/admin/users/${userId}/roles/${assignmentId}` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
+| admin.inviteUser | POST `/admin/users/invite` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | admin.listUsers | GET `/admin/users` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | admin.changeUserStatus | PATCH `/admin/users/${userId}/status` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | admin.resendInvite | POST `/admin/users/${userId}/resend-invite` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
@@ -118,7 +124,7 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | theses.assignReviewer | POST `/reviewer-assignments` | TODO — chưa có API |
 | theses.submitReviewerEvaluation | POST `/reviewer-assignments/${reviewerAssignmentId}/evaluation` | TODO — chưa có API |
 
-Tổng: 51/113 request frontend có method/path khai báo; 62 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
+Tổng: 57/119 request frontend có method/path khai báo; 62 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
 
 ## API backend bổ sung
 

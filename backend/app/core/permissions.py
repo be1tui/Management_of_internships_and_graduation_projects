@@ -77,7 +77,7 @@ def require_principal(
 
 def require_role(code: str):
     def dependency(principal: Principal = Depends(require_principal)):
-        if not principal.has_role(code):
+        if not principal.has_role(code) or (code == "ADMIN" and not principal.permits("ADMIN")):
             raise DomainError(403, "FORBIDDEN", "Bạn không có quyền thực hiện thao tác này")
         return principal
 

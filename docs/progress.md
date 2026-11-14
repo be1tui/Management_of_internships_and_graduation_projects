@@ -8,7 +8,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 |---|---|---|
 | 0 — Kiểm kê | DONE (kiểm kê tĩnh) | 100 source, 50 trang, 89 API, 57 bảng; ma trận và SHA256 baseline; còn kiểm chứng từng use case trong phase triển khai |
 | 1 — DB/lõi/Docker | IN_PROGRESS | Docker QA PG17/MinIO/API/Nginx/Mailpit health và restart/persistence PASS; còn backup/restore và nghiệm thu deploy |
-| 2 — Auth/học vụ | IN_PROGRESS | Bulk SV, admin paging, eligibility, CRUD danh mục, hồ sơ SV và tạo/xem/sửa hồ sơ cán bộ qua UI đã test; còn role/phạm vi/thời hạn, invitation UI quản trị, chuyển lớp/khoa và các luồng còn thiếu |
+| 2 — Auth/học vụ | IN_PROGRESS | Đã test auth/học vụ/hồ sơ, cấp-thu hồi role/scope/thời hạn và mời tài khoản qua UI; còn đối chiếu nốt V1, chuyển lớp/khoa và kiểm thử auth concurrency/các form còn thiếu |
 | 3 — File | TODO | Bytes/MinIO/scanner/download theo scope |
 | 4 — DN/thực tập | TODO | Partnership, quota, placement, hồ sơ/điểm TT |
 | 5 — Đồ án | TODO | Proposal/weekly/submission versions, phản biện |
@@ -33,7 +33,7 @@ Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở base
 
 ## Bước tiếp theo
 
-Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility/CRUD danh mục/hồ sơ SV và cán bộ đã kiểm thử. Tiếp tục quản lý role/phạm vi/thời hạn và invitation UI quản trị, chuyển lớp/khoa còn thiếu của Phase2, rồi Phase3–8. Không tạo user demo trong app DB.
+Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invitation đã kiểm thử. Đối chiếu nốt yêu cầu V1 của Phase2 và tiếp tục Phase3 file bytes/scanner/download trước các form Phase4–6. Chuyển lớp/khoa, auth concurrency/các form và browser XLSX còn cần nghiệm thu. Không tạo user demo trong app DB.
 
 ## Lát cắt Phase 1 đã code và kiểm thử
 
@@ -194,3 +194,17 @@ Không làm lại auth/baseline/ghi danh/bulk SV/admin paging/eligibility/CRUD d
 - Tiếp theo: quản lý cấp/thu hồi role, scope và thời hạn, UI mời tài khoản quản trị/cán bộ; chuyển lớp/khoa có đồng bộ history; bulk staff nếu cần đối chiếu V1; concurrency auth/import và browser XLSX; Phase3 files/scanner rồi Phase4–8. Chưa nghiệm thu Phase2 hoặc toàn V1.
 - Probe mới bản 2I PASS readiness/SPA/proxy/private S3/DB+object restart persistence/SMTP Mailpit và cleanup marker. Datn_tests PG18 schema/56 bảng rỗng/roles8 PASS; PG17 main sạch trong probe. Cả hai DB concurrency vẫn giữ audit, mọi actor DISABLED/session revoked/role grants0.
 - Đã stop datn-qa (services exit0) và riêng cluster test PG18 :55432, giữ data/volumes; không đụng host :5432. Code 2I chốt commit với tiêu đề quản lý hồ sơ cán bộ/kiểm tra vai trò còn hiệu lực, lấy SHA bằng git log. Không làm lại 2H `6148a99` hoặc 2I đã PASS; không stage lock người dùng hay nguyên file gốc untracked. Khi tiếp tục khởi động đúng test stack/cluster theo operations, dùng QA context G31 nếu chưa sửa working-tree lock.
+
+## Phase 2J — phân quyền theo phạm vi/thời hạn và mời tài khoản quản trị
+
+- Tiếp tục từ `8efea88`. API mới GET /admin/role-catalog; GET/POST /admin/users/{user_id}/roles; PATCH/DELETE /admin/users/{user_id}/roles/{assignment_id}. GET trả toàn bộ gán quyền gồm ACTIVE/SCHEDULED/EXPIRED, labels JOIN và revision snapshot; chỉ ADMIN toàn hệ thống, không coi ADMIN legacy có faculty/offering scope là quyền toàn cục.
+- Mutation bắt buộc reason/expected_revision, kiểm lại actor/session sau advisory lock chung account, khóa target user, chống stale409 và scope/ID sai. Cấm tự sửa role của admin đang thao tác, kiểm còn ít nhất một ADMIN ACTIVE tại lúc commit; quyền ENTERPRISE phải qua quy trình liên kết DN. Scope offering phải đúng khoa và được chuẩn hóa về khoa offering. STUDENT chỉ cấp cho hồ sơ chính thức đúng khoa; generic invitation không nhận STUDENT hoặc ENTERPRISE.
+- Ghi approval/audit before/after trong cùng transaction, tăng authz_version và revoke toàn bộ session target ngay; tạo notifications thật. Thu hồi xóa gán quyền mutable nhưng giữ lịch sử append-only; không xóa profile/enrollment hoặc sửa schema. Đổi thời hạn giữ code/scope cố định, yêu cầu gửi cả valid_from/valid_to (nullable, timezone-aware, end>start).
+- POST /admin/users/invite hỗ trợ thời hạn, validate mọi scope/normalize/dedupe trước tạo user, reason trim, lưu audit/approval từng quyền. User INVITED/password NULL, chỉ có hiệu lực theo lịch và cần email activation thật; không tạo profile mẫu. UI mời một vai trò ban đầu, thêm các vai trò khác qua quản lý quyền. ADMIN không tự grant business role cho mình; admin khác thực hiện khi cần.
+- UI giữ AdminUsers/DataTable/ApprovalModal, thêm Mời tài khoản mới và Quản lý quyền; chọn role/khoa/offering từ DB, thời gian địa phương → ISO aware, summary scope/time cụ thể, source confirmation, loading/error và lịch quyền thật. Form giữ revision khi bắt đầu sửa, refetch/poll không thay snapshot đang quyết định. Không thêm route/sidebar/CSS. Source gốc lưu patch phase2j + SHA, components/types mới thuộc phiên.
+- **90 pytest PASS PG18** (53.25s), **90 PASS PG17** (75.50s), thêm6ca cho session revoke/JWT cũ401/authz bump/notifications/audit, date/states/duplicate/stale/cross-user ID, self/enterprise/ADMIN scope, invitation SMTP/official student và 2 admin với 2 connection thật chỉ1commit/1stale. Race chạy DB concurrency riêng và cleanup disable/revoke/roles0, giữ audit.
+- **9 Edge smoke PG17 PASS**: các luồng cũ + invite nguồn chính thức → cấp ADVISOR đúng offering → API decision thật xen lúc form mở/refetch → UI stale409 → đổi lịch SCHEDULED → revoke; SMTP tổng3thư. Kích hoạt token SMTP qua API thật, user mới login TRAINING đúng khoa, nhận/đọc4 notifications thật. Fixture DB chính rollback. 8 TS/lint/build/Ruff PASS; Docker Linux build QA context PASS; CSS hash giữ nguyên.
+- Coverage 57/119 declared, 62 thiếu; không phải nghiệm thu V1. Lần test đầu dùng email .invalid bị EmailStr chặn, đã đổi fixture sang example.org + SMTP receiver cục bộ, không nới validation. Còn warning bundle/Starlette và lock working tree thiếu optional Linux (giữ nguyên SHA 617d783363c23b199434846f23da7cb498d0978f).
+- Tiếp theo: rà acceptance Phase2 còn thiếu (chuyển lớp/khoa, bulk staff nếu V1 bắt buộc, auth forms/multi-tab/rapid reload và thời hạn ADMIN), rồi Phase3 file bytes/MinIO/quarantine/scanner/download ACL; Phase4–8 vẫn bắt buộc. Chưa nghiệm thu toàn V1.
+- Probe bản 2J PASS readiness/SPA/proxy/private S3/DB+object restart persistence/SMTP Mailpit và cleanup marker. Main datn_tests PG18 schema/56 bảng rỗng/roles8 PASS; PG17 main sạch trong probe. Hai DB concurrency giữ audit, mọi actor DISABLED/session revoked/role grants0. Không gọi DB concurrency là rỗng.
+- Cuối phiên đã stop datn-qa (services exit0) và riêng PG18 test cluster :55432, giữ data/volumes, không thay host :5432. Chốt 2J bằng commit cấp/thu hồi quyền theo phạm vi/thời hạn và mời tài khoản, lấy SHA bằng git log. Không làm lại 2I `8efea88` hoặc 2J đã PASS. Patch gốc frontend nối tiếp 2/2b/2c/2d/2e/2f/2h/2i/2j; không apply lại lên source đang sửa, không ghi đè baseline hoặc lock người dùng.

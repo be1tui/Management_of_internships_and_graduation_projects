@@ -1,3 +1,4 @@
+import json
 from urllib.parse import urlencode
 
 from sqlalchemy import text
@@ -12,7 +13,7 @@ from app.modules.auth.service import action_token, audit, revoke_all
 
 def require_admin_after_lock(db, principal):
     lock_actor(db, principal)
-    if not principal.has_role("ADMIN"):
+    if not principal.permits("ADMIN"):
         raise DomainError(403, "FORBIDDEN", "Cần quyền quản trị hệ thống")
 
 
@@ -112,9 +113,13 @@ def send_invite(db, user):
 
 
 def invite_user(db, principal, payload):
+    from app.modules.admin.role_service import validate_scope
+
     # Serialize administrative account changes before acquiring user rows.
     db.execute(text("SELECT pg_advisory_xact_lock(41770102)"))
     require_admin_after_lock(db, principal)
+    for grant in payload.roles:
+        validate_scope(db, grant)
     if len({(r.role_code, r.faculty_id, r.offering_id) for r in payload.roles}) != len(
         payload.roles
     ):
@@ -126,24 +131,31 @@ def invite_user(db, principal, payload):
         {"name": payload.username, "email": str(payload.email)},
     )
     for grant in payload.roles:
-        if grant.role_code == "ADMIN" and (grant.faculty_id or grant.offering_id):
-            raise DomainError(422, "INVALID_SCOPE", "ADMIN không gán scope học vụ")
-        if grant.offering_id:
-            faculty = db.scalar(
-                text("SELECT faculty_id FROM course_offerings WHERE id=:id"),
-                {"id": grant.offering_id},
-            )
-            if faculty is None or (grant.faculty_id is not None and faculty != grant.faculty_id):
-                raise DomainError(422, "INVALID_SCOPE", "Đợt học phần không thuộc phạm vi khoa")
-        db.execute(
+        assignment_id = db.scalar(
             text(
-                "INSERT INTO user_roles(user_id,role_id,faculty_id,offering_id) SELECT :uid,id,:faculty,:offering FROM roles WHERE code=:code"
+                "INSERT INTO user_roles(user_id,role_id,faculty_id,offering_id,valid_from,valid_to) SELECT :uid,id,:faculty,:offering,:start,:end FROM roles WHERE code=:code RETURNING id"
             ),
             {
                 "uid": uid,
                 "faculty": grant.faculty_id,
                 "offering": grant.offering_id,
                 "code": grant.role_code,
+                "start": grant.valid_from,
+                "end": grant.valid_to,
+            },
+        )
+        db.execute(
+            text("""INSERT INTO approval_events(entity_type,entity_id,action,actor_id,reason)
+            VALUES ('user_roles',:id,'ROLE_GRANTED',:actor,:reason)"""),
+            {"id": assignment_id, "actor": principal.user_id, "reason": payload.reason},
+        )
+        db.execute(
+            text("""INSERT INTO audit_logs(actor_id,entity,entity_id,action,after_json)
+            VALUES (:actor,'user_roles',:id,'ROLE_GRANTED',CAST(:payload AS jsonb))"""),
+            {
+                "actor": principal.user_id,
+                "id": assignment_id,
+                "payload": json.dumps({"user_id": str(uid), **grant.model_dump(mode="json")}),
             },
         )
     db.execute(text("INSERT INTO user_settings(user_id) VALUES (:uid)"), {"uid": uid})
