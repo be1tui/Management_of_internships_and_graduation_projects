@@ -293,3 +293,10 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
 - Tạo liên kết PENDING: tái dùng `enterprises` theo mã số thuế (khác tên/không ACTIVE → 409), chặn trùng `reference_no`, file hợp đồng phải READY đã quét và là PDF/DOCX. Duyệt PENDING→ACTIVE cần `expected_revision`, chặn người tạo tự duyệt, liên kết đã hết hạn, trạng thái sai; ghi audit + approval.
 - Mời thành viên: chỉ liên kết ACTIVE, user ACTIVE/INVITED chưa là thành viên; gửi SMTP thật trước, lỗi mail thì không tạo `enterprise_members`; thành viên tạo với `active=false`.
 - Test: `tests/test_partnerships.py` 7 PASS; toàn bộ backend 188 PASS trên PG17 QA (sau khi bật MinIO/ClamAV QA). Chưa có UI, đăng tin/duyệt tin, nộp CV, quota/reserve/transfer, kích hoạt thành viên (PARTNER vẫn IN_PROGRESS, không phải nghiệm thu V1).
+
+## Phase 4D — đăng tin tuyển dụng và kiểm duyệt tin (internship_postings)
+
+- Thêm `GET/POST /api/v1/internship-postings`, `POST /api/v1/internship-postings/{id}/submit`, `PATCH /api/v1/internship-postings/{id}/moderate` (`backend/app/modules/internships/posting_*.py`, đăng ký trong `main.py`).
+- Phân quyền theo scope: `enterprise` chỉ thành viên `active=true` của `enterprise_members` (tạo/gửi tin cần `ADMIN` hoặc `RECRUITER`) và chỉ thấy tin của doanh nghiệp mình; `faculty` kiểm duyệt tin (không ADMIN bypass); `student` chỉ thấy tin `PUBLISHED` còn hạn `due_at >= now()` thuộc liên kết `ACTIVE` còn hiệu lực, kèm `remaining_quota` tính từ `quota` trừ các đơn giữ chỗ/đã xác nhận.
+- Workflow `DRAFT` / `REJECTED` → `PENDING_REVIEW` → `PUBLISHED` / `REJECTED`: từ chối bắt buộc `reason` (>=5 ký tự), duyệt công bố kiểm tra lại `enterprise_partnerships` đang `ACTIVE` còn hiệu lực (thỏa trigger `trg_posting_publish`), hỗ trợ `expected_revision`, ghi `audit_logs` và `approval_events`.
+- Test: `tests/test_postings.py` 3 PASS trên PG17 QA (RBAC, scope isolation, inactive/viewer/partnership pending, lifecycle DRAFT→PENDING_REVIEW→REJECTED→PENDING_REVIEW→PUBLISHED, filter/search, suspended partnership). Chưa làm phần nộp CV, quota/reserve/confirm và UI.
