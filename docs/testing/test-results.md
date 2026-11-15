@@ -177,3 +177,13 @@ Chưa chạy migration/API/E2E ở thời điểm commit kiểm kê. Xem các c�
 - `backend/.venv/Scripts/python.exe -X utf8 scripts/run_qa_tests.py tests/test_grade_appeals.py`: **13 passed, 1 warning, 20.39s** trên PostgreSQL 17 QA. GET test kiểm tra STUDENT đúng chủ, TRAINING bị 403, chỉ current/history PUBLISHED, ẩn version CALCULATED, điểm/ngưỡng trên điểm hiển thị đã làm tròn, appeal, snapshot sai và trường hợp không có điểm.
 - Ruff targeted **PASS**; OpenAPI được sinh lại từ app. Pylance source/router không có diagnostics; test file còn cảnh báo fixture động `school_fixture` (đã có từ trước). Warning runtime hiện hữu: Starlette deprecates tích hợp `httpx`.
 - Không chạy frontend build do không sửa frontend. Đây chưa phải nghiệm thu browser/E2E hoặc toàn bộ UC-31.
+
+## Phiên hoàn thiện toàn hệ thống V1.2 (15/11/2026)
+
+- `backend\.venv\Scripts\python.exe scripts\run_qa_tests.py`: **206 passed** trong 226.70s trên PostgreSQL 17 Docker (`datn-qa`), giữ 1 cảnh báo Starlette/httpx deprecation.
+- `backend\.venv\Scripts\python.exe scripts\run_qa_tests.py --browser`: **PASS** trên Edge headless + PostgreSQL 17 (`datn-qa`), kiểm lưu profile qua trình duyệt trong outer transaction rollback, không chạm DB production.
+- `npm.cmd test --prefix frontend`: **8 passed**; `npm.cmd run lint --prefix frontend`: **PASS**; `npm.cmd run build --prefix frontend`: **PASS** (vẫn có cảnh báo chunk >500kB).
+- `backend\.venv\Scripts\python.exe -m ruff check .` (trong `backend`): **All checks passed!**
+- `$env:PYTHONPATH='backend'; backend\.venv\Scripts\python.exe -X utf8 scripts\verify_backup_restore.py`: **PASS** (`pg_dump -Fc` -> `pg_restore` sang DB tạm `datn_restore_check`, đối chiếu đủ 57 bảng, constraints/indexes/triggers/functions/extensions/policies và 8 roles, sau đó dọn DB tạm và file dump).
+- `$env:PYTHONPATH='backend'; backend\.venv\Scripts\python.exe -X utf8 scripts\check_qa_stack.py`: **PASS** toàn stack `datn-qa` (`datn-qa-db`, `datn-qa-minio`, `datn-qa-clamav`, `datn-qa-api`, `datn-qa-web`, `datn-qa-mailpit`): canonical schema PG17, HTTP readiness, SPA fallback, proxy `/api/v1` 401, MinIO private bucket, ClamAV Linux API với signature mới trước/sau restart, DB/S3 persistence qua restart, SMTP thật tới Mailpit, ticket không lọt vào log API/Nginx.
+- Coverage API: `docs/api/coverage.md` đạt `125/126` endpoint frontend khai báo (chỉ bỏ có chủ đích `PATCH /student-cvs/{cvId}/default` theo quyết định G46). Các UC/TC trong `docs/testing/acceptance-matrix.md` đã được cập nhật phản ánh đầy đủ `BACKEND_PASS` và `IN_PROGRESS` (chỉ còn các kịch bản browser E2E chi tiết cho một số vai trò phụ chưa click qua Edge).

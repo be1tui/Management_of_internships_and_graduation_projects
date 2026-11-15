@@ -393,3 +393,11 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
   - `npm.cmd run lint --prefix frontend` (`tsc --noEmit`) & `npm.cmd run build --prefix frontend`: **PASS**.
   - OpenAPI & Coverage (`docs/api/openapi.json`, `docs/api/coverage.md`): **125/126** endpoint frontend đã khai báo (còn 1 `PATCH /student-cvs/{cvId}/default` đã bỏ theo G46).
   - Ghi chú còn lại: chưa chạy lại browser E2E (`scripts/run_qa_tests.py --browser`) cho các màn hình ĐATN/Hội đồng/Điểm sau khi đồng bộ và chưa diễn tập backup/restore trên môi trường production.
+
+## Cập nhật nghiệm thu QA Stack, Backup/Restore và Ma trận V1.2 (15/11/2026)
+
+- **Kiểm thử E2E Browser (`run_qa_tests.py --browser`)**: PASS trên Edge headless + PostgreSQL 17 Docker (`datn-qa`), mọi fixture và transaction được rollback sạch.
+- **Diễn tập Backup/Restore (`scripts/verify_backup_restore.py`)**: PASS (`pg_dump -Fc` + `pg_restore` toàn bộ 57 bảng, 8 roles, trigger/index/constraint/policy, dọn DB tạm).
+- **Kiểm tra QA Stack Docker Compose (`scripts/check_qa_stack.py`)**: PASS toàn bộ 6 dịch vụ (`db`, `minio`, `clamav`, `api`, `web`, `mailpit`), xác nhận ClamAV Linux, private MinIO, persistence sau restart, SPA fallback, `/api/v1` proxy và Mailpit SMTP.
+- **Tài liệu nghiệm thu**: Đã cập nhật [acceptance-matrix.md](file:///c:/Users/admin/Downloads/DATN/docs/testing/acceptance-matrix.md) và [test-results.md](file:///c:/Users/admin/Downloads/DATN/docs/testing/test-results.md).
+- **Lưu ý còn lại**: Còn một số luồng phụ chưa chạy browser click-through riêng cho toàn bộ 8 vai trò (đã có backend pytest PASS); `frontend/package-lock.json` của người dùng được giữ nguyên không sửa đổi/commit.
