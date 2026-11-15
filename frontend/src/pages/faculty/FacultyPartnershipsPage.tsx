@@ -32,6 +32,9 @@ export function FacultyPartnershipsPage() {
   const [taxCode, setTaxCode] = useState('');
   const [address, setAddress] = useState('');
   const [contactEmail, setContactEmail] = useState('');
+  const [contactName, setContactName] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [website, setWebsite] = useState('');
   const [refNo, setRefNo] = useState('MOU-2026-CNTT-NEW');
   const [validFrom, setValidFrom] = useState(() => new Date().toISOString().slice(0, 10));
   const [validTo, setValidTo] = useState(() => {
@@ -53,6 +56,9 @@ export function FacultyPartnershipsPage() {
         tax_code: taxCode.trim() || undefined,
         address: address.trim() || undefined,
         contact_email: contactEmail.trim() || undefined,
+        contact_name: contactName.trim() || undefined,
+        contact_phone: contactPhone.trim() || undefined,
+        website: website.trim() || undefined,
         reference_no: refNo.trim(),
         valid_from: validFrom,
         valid_to: validTo,
@@ -65,6 +71,9 @@ export function FacultyPartnershipsPage() {
       setTaxCode('');
       setAddress('');
       setContactEmail('');
+      setContactName('');
+      setContactPhone('');
+      setWebsite('');
       void queryClient.invalidateQueries({ queryKey: ['partnerships'] });
     },
     onError: (err) => {
@@ -220,7 +229,7 @@ export function FacultyPartnershipsPage() {
       <Dialog.Root open={createOpen} onOpenChange={setCreateOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/50" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-lg max-h-[90vh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
             <div className="flex items-start justify-between">
               <Dialog.Title className="text-base font-semibold">Thêm đối tác liên kết</Dialog.Title>
               <Dialog.Close asChild>
@@ -233,18 +242,46 @@ export function FacultyPartnershipsPage() {
               <FormField label="Tên pháp lý doanh nghiệp" required>
                 <Input value={enterpriseName} onChange={(e) => setEnterpriseName(e.target.value)} />
               </FormField>
-              <FormField label="Mã số thuế">
-                <Input value={taxCode} onChange={(e) => setTaxCode(e.target.value)} />
-              </FormField>
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="Mã số thuế">
+                  <Input value={taxCode} onChange={(e) => setTaxCode(e.target.value)} />
+                </FormField>
+                <FormField label="Số văn bản MOU" required>
+                  <Input value={refNo} onChange={(e) => setRefNo(e.target.value)} />
+                </FormField>
+              </div>
               <FormField label="Địa chỉ">
                 <Input value={address} onChange={(e) => setAddress(e.target.value)} />
               </FormField>
-              <FormField label="Email nhân sự HR">
-                <Input type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} />
-              </FormField>
-              <FormField label="Số văn bản MOU" required>
-                <Input value={refNo} onChange={(e) => setRefNo(e.target.value)} />
-              </FormField>
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="Người đại diện liên hệ">
+                  <Input
+                    value={contactName}
+                    onChange={(e) => setContactName(e.target.value)}
+                    placeholder="Nguyễn Văn A"
+                  />
+                </FormField>
+                <FormField label="Số điện thoại">
+                  <Input
+                    value={contactPhone}
+                    onChange={(e) => setContactPhone(e.target.value)}
+                    placeholder="0901234567"
+                  />
+                </FormField>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="Email nhân sự HR">
+                  <Input type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} />
+                </FormField>
+                <FormField label="Website doanh nghiệp">
+                  <Input
+                    type="url"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                    placeholder="https://company.vn"
+                  />
+                </FormField>
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <FormField label="Hiệu lực từ" required>
                   <Input type="date" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} />

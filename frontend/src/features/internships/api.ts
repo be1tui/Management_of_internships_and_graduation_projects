@@ -204,7 +204,13 @@ export const internshipsApi = {
   },
 
   async createPartnership(
-    payload: Partial<EnterprisePartnership> & { address?: string; reason?: string },
+    payload: Partial<EnterprisePartnership> & {
+      address?: string;
+      reason?: string;
+      contact_name?: string;
+      contact_phone?: string;
+      website?: string;
+    },
   ) {
     const res = await apiClient.post<ApiResponse<EnterprisePartnership>>(
       '/enterprise-partnerships',
