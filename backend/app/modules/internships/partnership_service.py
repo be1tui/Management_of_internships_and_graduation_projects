@@ -83,8 +83,11 @@ def _notify_role_users(
 
 SELECT_PARTNERSHIP = """
 SELECT ep.*,
-    e.legal_name enterprise_name, e.tax_code enterprise_tax_code,
-    e.address enterprise_address, e.website enterprise_website,
+    e.legal_name enterprise_name,
+    e.tax_code enterprise_tax_code, e.tax_code tax_code,
+    e.address enterprise_address, e.address address,
+    e.website enterprise_website, e.website website,
+    e.email contact_email, e.phone contact_phone, e.contact_person,
     e.status enterprise_status,
     u.username verified_by_username
 FROM enterprise_partnerships ep

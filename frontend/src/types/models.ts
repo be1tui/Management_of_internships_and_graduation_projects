@@ -233,6 +233,10 @@ export interface EnterprisePartnership {
   address: string;
   contact_person: string | null;
   contact_email: string | null;
+  contact_phone?: string | null;
+  website?: string | null;
+  enterprise_status?: string;
+  verified_by_username?: string | null;
   reference_no: string;
   signed_at: string | null;
   valid_from: string;

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Dialog from '@radix-ui/react-dialog';
-import { MailPlus, Plus, ShieldCheck, X } from 'lucide-react';
+import { Building2, Eye, MailPlus, Plus, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../../features/auth/auth-context';
 import { internshipsApi } from '../../features/internships/api';
 import { extractApiErrorMessage } from '../../lib/api-client';
@@ -22,6 +22,7 @@ export function FacultyPartnershipsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
+  const [detailTarget, setDetailTarget] = useState<EnterprisePartnership | null>(null);
   const [approveTarget, setApproveTarget] = useState<EnterprisePartnership | null>(null);
   const [inviteTarget, setInviteTarget] = useState<EnterprisePartnership | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
@@ -154,6 +155,10 @@ export function FacultyPartnershipsPage() {
       align: 'right',
       render: (r) => (
         <div className="flex justify-end gap-2">
+          <Button size="sm" variant="ghost" onClick={() => setDetailTarget(r)}>
+            <Eye className="h-3.5 w-3.5" />
+            Chi tiết
+          </Button>
           {isFaculty && r.status === 'PENDING' && (
             <Button size="sm" onClick={() => setApproveTarget(r)}>
               <ShieldCheck className="h-3.5 w-3.5" />
@@ -336,6 +341,103 @@ export function FacultyPartnershipsPage() {
                 </Button>
               </div>
             </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      <Dialog.Root open={Boolean(detailTarget)} onOpenChange={(o) => !o && setDetailTarget(null)}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <Building2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <Dialog.Title className="text-base font-semibold">
+                  Chi tiết Doanh nghiệp &amp; Liên kết MOU
+                </Dialog.Title>
+              </div>
+              <Dialog.Close asChild>
+                <button type="button" className="text-slate-400 hover:text-slate-700">
+                  <X className="h-4 w-4" />
+                </button>
+              </Dialog.Close>
+            </div>
+            {detailTarget && (
+              <div className="space-y-4 text-sm">
+                <div className="flex items-start justify-between gap-3 rounded-lg bg-slate-50 dark:bg-slate-950/60 p-3 border border-slate-200 dark:border-slate-800">
+                  <div>
+                    <p className="text-xs text-slate-500">Tên pháp lý doanh nghiệp</p>
+                    <p className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
+                      {detailTarget.enterprise_name}
+                    </p>
+                  </div>
+                  <StatusBadge status={detailTarget.status} />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <p className="text-slate-500">Mã số thuế</p>
+                    <p className="font-mono font-medium mt-0.5">{detailTarget.tax_code ?? '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Số văn bản MOU</p>
+                    <p className="font-medium mt-0.5">{detailTarget.reference_no}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Email liên hệ / HR</p>
+                    <p className="font-medium mt-0.5 break-all">{detailTarget.contact_email ?? '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Số điện thoại</p>
+                    <p className="font-medium mt-0.5">{detailTarget.contact_phone ?? '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Người đại diện liên hệ</p>
+                    <p className="font-medium mt-0.5">{detailTarget.contact_person ?? '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Website</p>
+                    <p className="font-medium mt-0.5 break-all">{detailTarget.website ?? '—'}</p>
+                  </div>
+                  <div className="col-span-2">
+                    <p className="text-slate-500">Địa chỉ</p>
+                    <p className="font-medium mt-0.5">{detailTarget.address || '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Thời hạn hiệu lực MOU</p>
+                    <p className="font-medium mt-0.5 tabular-nums">
+                      {formatDateVN(detailTarget.valid_from)} – {formatDateVN(detailTarget.valid_to)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Trạng thái duyệt</p>
+                    <p className="font-medium mt-0.5">
+                      {detailTarget.verified_by_username
+                        ? `Đã duyệt bởi ${detailTarget.verified_by_username}`
+                        : 'Chưa duyệt'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <Dialog.Close asChild>
+                    <Button variant="outline">Đóng</Button>
+                  </Dialog.Close>
+                  {isFaculty && detailTarget.status === 'PENDING' && (
+                    <Button
+                      onClick={() => {
+                        const target = detailTarget;
+                        setDetailTarget(null);
+                        setApproveTarget(target);
+                      }}
+                    >
+                      <ShieldCheck className="h-4 w-4" />
+                      Duyệt &amp; Kích hoạt ACTIVE
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
