@@ -1,8 +1,14 @@
 from typing import Literal
+from uuid import UUID
 
 from pydantic import Field, field_validator
 
 from app.modules.auth.schemas import Input
+
+
+class GradeRecalculateRequest(Input):
+    offering_id: UUID | None = None
+    enrollment_id: UUID | None = None
 
 
 class GradeAppealCreate(Input):

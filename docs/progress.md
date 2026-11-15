@@ -348,3 +348,10 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
 - API chấm điểm & biên bản: `POST /api/v1/defense/schedules/{id}/scores` (thành viên `panel_members` active chấm điểm `council_scores` + `council_score_items`), `POST /api/v1/defense/schedules/{id}/minutes` (`CHAIR`/`SECRETARY` hoặc `FACULTY` lập biên bản, hỗ trợ `signed_file_id` READY), `PATCH /api/v1/defense/schedules/{id}/close` (đóng phiên `COMPLETED` sau khi đủ biên bản & điểm).
 - Mở rộng `readable()` trong `files/service.py` cho `defense_minutes.signed_file_id` (sinh viên, thành viên hội đồng, Khoa đúng phạm vi).
 - Test: `tests/test_defenses.py` 1 PASS trên PG17 QA (tạo panel, chặn chưa READY, chặn trùng phòng GiST 409, ngoài hội đồng chấm 403, chấm điểm, lưu biên bản + tải file ACL, đóng phiên). Chưa làm Phase 7 (tổng hợp/duyệt/khóa/công bố `final_grades`, xử lý phúc khảo & `grade_change_requests`).
+
+## Phase 7A — tổng hợp, tính điểm, duyệt, khóa và công bố điểm tổng kết
+
+- Mở rộng module `backend/app/modules/grades/` (`schemas.py`, `service.py`, `router.py`).
+- API: `GET /api/v1/grades`, `POST /api/v1/grades/recalculate`, `POST /api/v1/grades/{id}/approve`, `POST /api/v1/grades/{id}/lock`, `POST /api/v1/grades/{id}/publish` (phân quyền `TRAINING`/`FACULTY` theo phạm vi khoa/đợt học phần).
+- Nghiệp vụ: tính điểm tổng hợp từ `internship_grades` (`APPROVED`), `advisor_evaluations`, trung bình `council_scores` (`SUBMITTED`/`CONFIRMED`) theo `grading_policies` hiệu lực và làm tròn theo `policy_json` (`digits`, `round_mode`), lưu `policy_snapshot`; trạng thái `INCOMPLETE` → `CALCULATED` → `APPROVED` → `LOCKED` → `PUBLISHED`; bỏ qua bản ghi đã `LOCKED`/`PUBLISHED` khi recalculate để tuân thủ trigger `trg_guard_final_grade`; gửi notification `GRADE_PUBLISHED`, ghi `audit_logs` và `approval_events`.
+- Test: `tests/test_final_grades.py` và `tests/test_grade_appeals.py` 14 PASS trên PG17 QA. Chưa làm Phase 7B (xử lý phúc khảo `grade_appeals` và áp dụng `grade_change_requests`).
