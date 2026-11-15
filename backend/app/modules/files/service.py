@@ -166,6 +166,26 @@ def readable(db, principal, file_id):
         {"id": file_id, "owner": row["owner_id"], "actor": principal.user_id},
     ):
         return dict(row)
+    if row and db.scalar(
+        text(
+            """SELECT EXISTS(
+                SELECT 1 FROM defense_minutes dm
+                JOIN defense_schedules ds ON ds.id=dm.schedule_id
+                JOIN defense_panels dp ON dp.id=ds.panel_id
+                JOIN course_offerings o ON o.id=dp.offering_id
+                JOIN thesis_assignments ta ON ta.id=ds.assignment_id
+                JOIN course_enrollments ce ON ce.id=ta.enrollment_id
+                WHERE dm.signed_file_id=:id
+                  AND (ce.student_id=:actor
+                       OR EXISTS(SELECT 1 FROM panel_members pm WHERE pm.panel_id=dp.id AND pm.staff_id=:actor AND pm.active=true)
+                       OR """
+            + faculty_scope()
+            + ")"
+            + ")"
+        ),
+        {"id": file_id, "actor": principal.user_id},
+    ):
+        return dict(row)
     raise DomainError(404, "NOT_FOUND", "Không tìm thấy file trong phạm vi được cấp")
 
 

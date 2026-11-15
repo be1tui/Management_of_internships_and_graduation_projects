@@ -1,0 +1,186 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import text
+
+from tests.test_academic import post
+from tests.test_academic import school as school_fixture  # noqa: F401
+from tests.test_auth import login
+from tests.test_files import file_services as file_services_fixture  # noqa: F401
+from tests.test_files import pdf, upload
+from tests.test_thesis_proposals import BASE as THESIS_BASE
+from tests.test_thesis_proposals import thesis_setup  # noqa: F401
+from tests.test_thesis_weekly import assigned_setup  # noqa: F401
+
+BASE = "/api/v1/defense"
+
+
+@pytest.fixture
+def school(request):
+    return request.getfixturevalue("school_fixture")
+
+
+@pytest.fixture
+def file_services(request):
+    return request.getfixturevalue("file_services_fixture")
+
+
+def test_defense_panel_schedule_conflict_scores_minutes_and_close(
+    client, db, assigned_setup, create_user
+):
+    aid = assigned_setup["assignment_id"]
+    faculty = assigned_setup["faculty"]
+    adv1 = assigned_setup["advisor1"]
+    student = assigned_setup["student"]
+    fac_id = assigned_setup["school"]["faculties"][0]["id"]
+
+    # Create 2 PANEL members and 1 outsider PANEL member
+    chair = create_user("PANEL", faculty=fac_id)
+    secretary = create_user("PANEL", faculty=fac_id)
+    outsider = create_user("PANEL", faculty=fac_id)
+    login(client, assigned_setup["school"]["trainer"])
+    for idx, u in enumerate((chair, secretary, outsider), start=1):
+        post(
+            client,
+            "staff",
+            {
+                "user_id": str(u["id"]),
+                "staff_code": f"HD0{idx}",
+                "full_name": f"Thành viên HĐ {idx}",
+                "faculty_id": fac_id,
+                "reason": "Phân công hội đồng bảo vệ chính thức",
+            },
+        )
+
+    # Create panel
+    login(client, faculty)
+    now_dt = datetime.now(timezone.utc) + timedelta(days=3)
+    panel_res = client.post(
+        f"{BASE}/panels",
+        json={
+            "name": "Hội đồng KTPM 01",
+            "location": "Nhà C1",
+            "session_at": now_dt.isoformat(),
+            "member_ids": [
+                {"staff_id": str(chair["id"]), "role": "CHAIR"},
+                {"staff_id": str(secretary["id"]), "role": "SECRETARY"},
+            ],
+        },
+    )
+    assert panel_res.status_code == 201, panel_res.text
+    panel_id = panel_res.json()["data"]["id"]
+
+    # Schedule before READY -> 409 NOT_DEFENSE_READY
+    start_at = now_dt
+    end_at = now_dt + timedelta(hours=1)
+    not_ready = client.post(
+        f"{BASE}/schedules",
+        json={
+            "panel_id": panel_id,
+            "assignment_id": aid,
+            "start_at": start_at.isoformat(),
+            "end_at": end_at.isoformat(),
+            "room": "C1-201",
+        },
+    )
+    assert not_ready.status_code == 409 and not_ready.json()["error"]["code"] == "NOT_DEFENSE_READY"
+
+    # Advisor marks assignment READY
+    login(client, adv1)
+    assert (
+        client.patch(
+            f"{THESIS_BASE}/assignments/{aid}/defense-eligibility",
+            json={"defense_eligibility": "READY", "reason": "Đủ điều kiện bảo vệ"},
+        ).status_code
+        == 200
+    )
+
+    # Faculty schedules defense
+    login(client, faculty)
+    sched_res = client.post(
+        f"{BASE}/schedules",
+        json={
+            "panel_id": panel_id,
+            "assignment_id": aid,
+            "start_at": start_at.isoformat(),
+            "end_at": end_at.isoformat(),
+            "room": "C1-201",
+        },
+    )
+    assert sched_res.status_code == 201, sched_res.text
+    sched_id = sched_res.json()["data"]["id"]
+
+    # Overlapping room schedule blocked by GiST -> 409 SCHEDULE_CONFLICT
+    conflict = client.post(
+        f"{BASE}/schedules",
+        json={
+            "panel_id": panel_id,
+            "assignment_id": aid,
+            "start_at": (start_at + timedelta(minutes=15)).isoformat(),
+            "end_at": (end_at + timedelta(minutes=15)).isoformat(),
+            "room": "C1-201",
+        },
+    )
+    assert conflict.status_code == 409 and conflict.json()["error"]["code"] == "SCHEDULE_CONFLICT"
+
+    # Outsider cannot score
+    login(client, outsider)
+    assert (
+        client.post(
+            f"{BASE}/schedules/{sched_id}/scores",
+            json={
+                "rubric_items": [{"criterion": "Trình bày", "max_score": 10, "score": 8.0}],
+                "notes": "Ngoài hội đồng",
+            },
+        ).status_code
+        == 403
+    )
+
+    # Chair scores
+    login(client, chair)
+    assert client.get(f"{BASE}/schedules", params={"scope": "council"}).json()["meta"]["total"] == 1
+    sc_res = client.post(
+        f"{BASE}/schedules/{sched_id}/scores",
+        json={
+            "rubric_items": [
+                {"criterion": "Nội dung", "max_score": 5, "score": 4.5},
+                {"criterion": "Trình bày", "max_score": 5, "score": 4.5},
+            ],
+            "notes": "Trình bày tự tin, trả lời tốt",
+            "confirm": True,
+        },
+    )
+    assert sc_res.status_code == 201 and float(sc_res.json()["data"]["final_score"]) == 9.0
+
+    # Cannot close without minutes
+    login(client, faculty)
+    assert client.patch(f"{BASE}/schedules/{sched_id}/close").status_code == 409
+
+    # Secretary uploads signed minutes file and saves minutes
+    login(client, secretary)
+    min_file = upload(client, content=pdf(), name="BienBan.pdf", category="REPORT").json()["data"]
+    min_res = client.post(
+        f"{BASE}/schedules/{sched_id}/minutes",
+        json={
+            "conclusion": "PASS",
+            "notes": "Hội đồng nhất trí thông qua đề tài với điểm 9.0",
+            "signed_file_id": min_file["id"],
+        },
+    )
+    assert min_res.status_code == 201, min_res.text
+
+    # Student and Chair can download signed minutes file; outsider cannot
+    login(client, student)
+    assert client.get(f"{BASE}/schedules", params={"scope": "student"}).json()["meta"]["total"] == 1
+    assert client.get(f"/api/v1/files/{min_file['id']}/download").status_code == 200
+    login(client, outsider)
+    assert client.get(f"/api/v1/files/{min_file['id']}/download").status_code == 404
+
+    # Close session
+    login(client, chair)
+    closed = client.patch(f"{BASE}/schedules/{sched_id}/close")
+    assert closed.status_code == 200 and closed.json()["data"]["status"] == "COMPLETED"
+    assert db.scalar(
+        text("SELECT confirmed_at IS NOT NULL FROM defense_minutes WHERE schedule_id=:sid"),
+        {"sid": sched_id},
+    )

@@ -340,3 +340,11 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
 - API phản biện: `GET/POST /api/v1/reviewer-assignments`, `POST /api/v1/reviewer-assignments/{id}/evaluation` (Khoa phân công phản biện độc lập khác GVHD, thỏa trigger `trg_independent_reviewer`, gửi thông báo `REVIEWER_ASSIGNED`; phản biện nộp kết luận `ACCEPT`/`REVISION_REQUIRED`/`NOT_READY` và rubric).
 - Mở rộng `readable()` trong `files/service.py` để phản biện được phân công, GVHD và Khoa đọc được `report_file_id` và `slide_file_id`.
 - Test: `tests/test_thesis_submissions_review.py` 1 PASS trên PG17 QA. Chưa làm Phase 6 (Hội đồng bảo vệ) và Phase 7 (Tổng hợp/khóa/công bố điểm & phúc khảo).
+
+## Phase 6 — hội đồng bảo vệ ĐATN (defense panels, schedules, scores, minutes)
+
+- Tạo module `backend/app/modules/defenses/` (`__init__.py`, `schemas.py`, `service.py`, `router.py`, đăng ký trong `main.py`).
+- API hội đồng & lịch: `GET/POST /api/v1/defense/panels` (kiểm tra `staff_profiles` ACTIVE + vai trò `PANEL` còn hiệu lực), `GET/POST /api/v1/defense/schedules`, `PATCH /api/v1/defense/schedules/{id}/reschedule` (chỉ xếp lịch khi `defense_eligibility='READY'` cùng `offering_id`, bắt lỗi GiST exclusion trả `409 SCHEDULE_CONFLICT`).
+- API chấm điểm & biên bản: `POST /api/v1/defense/schedules/{id}/scores` (thành viên `panel_members` active chấm điểm `council_scores` + `council_score_items`), `POST /api/v1/defense/schedules/{id}/minutes` (`CHAIR`/`SECRETARY` hoặc `FACULTY` lập biên bản, hỗ trợ `signed_file_id` READY), `PATCH /api/v1/defense/schedules/{id}/close` (đóng phiên `COMPLETED` sau khi đủ biên bản & điểm).
+- Mở rộng `readable()` trong `files/service.py` cho `defense_minutes.signed_file_id` (sinh viên, thành viên hội đồng, Khoa đúng phạm vi).
+- Test: `tests/test_defenses.py` 1 PASS trên PG17 QA (tạo panel, chặn chưa READY, chặn trùng phòng GiST 409, ngoài hội đồng chấm 403, chấm điểm, lưu biên bản + tải file ACL, đóng phiên). Chưa làm Phase 7 (tổng hợp/duyệt/khóa/công bố `final_grades`, xử lý phúc khảo & `grade_change_requests`).

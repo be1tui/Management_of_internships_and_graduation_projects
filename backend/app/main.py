@@ -8,6 +8,7 @@ from app.modules.academic.account_router import router as academic_accounts_rout
 from app.modules.academic.router import router as academic_router
 from app.modules.admin.router import router as admin_router
 from app.modules.auth.router import router as auth_router
+from app.modules.defenses.router import router as defense_router
 from app.modules.files.cv_router import router as cv_router
 from app.modules.files.router import router as files_router
 from app.modules.grades.router import router as grades_router
@@ -41,6 +42,7 @@ def create_app():
     app.include_router(academic_router)
     app.include_router(academic_accounts_router)
     app.include_router(theses_router)
+    app.include_router(defense_router)
     return app
 
 
