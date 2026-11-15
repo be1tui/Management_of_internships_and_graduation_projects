@@ -338,7 +338,7 @@ def forgot_password(db, identifier, ip):
         {"ip": ip},
     )
     if user and user["status"] == "ACTIVE" and user["email_verified_at"] is not None:
-        token = action_token(db, user["id"], "RESET_PASSWORD")
+        token = action_token(db, user["id"], "RESET_PASSWORD", minutes=1)
         link = get_settings().web_origin + "/reset-password?" + urlencode({"token": token})
         try:
             send_action_email(user["email"], "Đặt lại mật khẩu DATN", link)
@@ -404,7 +404,7 @@ def request_email_change(db, principal, new_email):
     email = str(new_email)
     if db.scalar(text("SELECT id FROM users WHERE email=:email"), {"email": email}):
         raise DomainError(409, "EMAIL_UNAVAILABLE", "Không thể sử dụng email này")
-    token = action_token(db, user["id"], "CHANGE_EMAIL")
+    token = action_token(db, user["id"], "CHANGE_EMAIL", minutes=1)
     db.execute(
         text(
             "UPDATE auth_action_tokens SET metadata_json=CAST(:metadata AS jsonb) WHERE token_hash=:hash"

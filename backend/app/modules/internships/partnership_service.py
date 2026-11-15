@@ -556,7 +556,7 @@ def invite_member(db, principal, partnership_id, payload):
 
     settings = get_settings()
     if target["status"] == "INVITED":
-        raw_token = action_token(db, target["id"], "ACCOUNT_INVITE", minutes=7 * 24 * 60)
+        raw_token = action_token(db, target["id"], "ACCOUNT_INVITE", minutes=2 * 24 * 60)
         db.execute(
             text(
                 "UPDATE auth_action_tokens SET metadata_json=CAST(:meta AS jsonb) WHERE token_hash=:hash"
@@ -568,7 +568,7 @@ def invite_member(db, principal, partnership_id, payload):
         )
         invite_link = f"{settings.web_origin}/account/activate?{urlencode({'token': raw_token})}"
     else:
-        raw_token = action_token(db, target["id"], "VERIFY_EMAIL", minutes=7 * 24 * 60)
+        raw_token = action_token(db, target["id"], "VERIFY_EMAIL", minutes=2 * 24 * 60)
         db.execute(
             text(
                 "UPDATE auth_action_tokens SET metadata_json=CAST(:meta AS jsonb) WHERE token_hash=:hash"
