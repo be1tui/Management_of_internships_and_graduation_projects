@@ -2484,6 +2484,30 @@
         }
       }
     },
+    "/api/v1/grades/me": {
+      "get": {
+        "tags": [
+          "grades"
+        ],
+        "summary": "My Grades",
+        "operationId": "my_grades_api_v1_grades_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/grades/{grade_id}/appeals": {
       "post": {
         "tags": [

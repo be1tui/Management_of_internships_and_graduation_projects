@@ -30,7 +30,17 @@ def grade_context(request, client, db):
         {"offering_id": school["offering"]["id"]},
     )
 
-    def publish_grade(window_days=14, days_ago=1, status="PUBLISHED", current=True):
+    def publish_grade(
+        window_days=14,
+        days_ago=1,
+        status="PUBLISHED",
+        current=True,
+        version=1,
+        snapshot=None,
+        final_score=7,
+        final_display_score=7,
+    ):
+        login(client, school["trainer"])
         policy_response = client.post(
             "/api/v1/academic/policies",
             json={
@@ -50,16 +60,21 @@ def grade_context(request, client, db):
                 text(
                     """INSERT INTO final_grades
                     (enrollment_id,policy_version,policy_snapshot,tt_score,advisor_score,council_score,
-                     datn_score,final_score,final_display_score,grade_status,is_current,locked_at,published_at)
-                    VALUES(:enrollment_id,:version,CAST(:snapshot AS jsonb),7,7,7,7,7,7,
-                           :status,:current,:published_at,:published_at) RETURNING id"""
+                     datn_score,final_score,final_display_score,grade_status,is_current,version,
+                     locked_at,published_at)
+                    VALUES(:enrollment_id,:policy_version,CAST(:snapshot AS jsonb),7,7,7,7,
+                           :final_score,:final_display_score,
+                           :status,:current,:version,:published_at,:published_at) RETURNING id"""
                 ),
                 {
                     "enrollment_id": enrollment_id,
-                    "version": policy["version"],
-                    "snapshot": json.dumps({"policy_json": policy["policy_json"]}),
+                    "policy_version": policy["version"],
+                    "snapshot": json.dumps(policy if snapshot is None else snapshot),
                     "status": status,
                     "current": current,
+                    "version": version,
+                    "final_score": final_score,
+                    "final_display_score": final_display_score,
                     "published_at": published_at,
                 },
             )
@@ -77,6 +92,64 @@ def appeal(client, grade_id, reason="Đề nghị kiểm tra lại điểm tổn
     return client.post(
         f"{APPEALS}/{grade_id}/appeals", json={"reason": reason, "grade_type": grade_type}
     )
+
+
+def test_student_reads_own_published_grade_history_and_appeals(client, db, grade_context, create_user):
+    historical = grade_context["publish_grade"](days_ago=7, current=False, version=1)
+    current = grade_context["publish_grade"](days_ago=1, version=2)
+    unpublished = db.scalar(
+        text(
+            """INSERT INTO final_grades
+            (enrollment_id,policy_version,policy_snapshot,tt_score,advisor_score,council_score,
+             datn_score,final_score,final_display_score,grade_status,is_current,version)
+            SELECT enrollment_id,policy_version,policy_snapshot,7,7,7,7,7,7,
+                   'CALCULATED',false,3
+            FROM final_grades WHERE id=:grade_id RETURNING id"""
+        ),
+        {"grade_id": current["grade_id"]},
+    )
+    db.commit()
+
+    assert appeal(client, current["grade_id"]).status_code == 201
+    response = client.get("/api/v1/grades/me")
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["current"]["id"] == str(current["grade_id"])
+    assert data["current"]["student_code"] == "TEST_SV"
+    assert data["current"]["class_code"]
+    assert data["current"]["policy_snapshot"]["min_pass_final"] == 5
+    assert data["current"]["passed"] is True
+    assert [row["id"] for row in data["history"]] == [str(historical["grade_id"])]
+    visible_ids = [data["current"]["id"], *[row["id"] for row in data["history"]]]
+    assert str(unpublished) not in visible_ids
+    assert len(data["appeals"]) == 1
+    assert data["appeals"][0]["grade_type"] == "FINAL"
+
+    other_student = create_user("STUDENT")
+    login(client, other_student)
+    empty = client.get("/api/v1/grades/me").json()["data"]
+    assert empty == {"current": None, "history": [], "appeals": []}
+
+
+def test_my_grades_requires_student_role(client, create_user):
+    training_user = create_user("TRAINING")
+    login(client, training_user)
+    assert client.get("/api/v1/grades/me").status_code == 403
+
+
+def test_my_grades_rejects_published_grade_with_invalid_snapshot(client, grade_context):
+    grade_context["publish_grade"](snapshot={"policy_json": {"appeal_window_days": 14}})
+    response = client.get("/api/v1/grades/me")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "GRADE_POLICY_SNAPSHOT_INVALID"
+
+
+def test_published_pass_status_uses_rounded_display_score(client, grade_context):
+    grade_context["publish_grade"](final_score=4.96, final_display_score=5.0)
+    data = client.get("/api/v1/grades/me").json()["data"]["current"]
+    assert data["final_score"] == 4.96
+    assert data["final_display_score"] == 5.0
+    assert data["passed"] is True
 
 
 @pytest.mark.parametrize("grade_type", ["INTERNSHIP", "THESIS", "FINAL"])

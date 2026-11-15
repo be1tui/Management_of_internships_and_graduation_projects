@@ -65,11 +65,11 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | files.ticket | GET `/files/${id}/download` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | grades.getAcademicCatalog | GET `/academic/catalog` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
 | grades.transitionOffering | PATCH `/academic/offerings/${id}/status` | DECLARED — xem test-results để biết phạm vi đã kiểm thử |
-| grades.getMyGrades | GET `/grades/me` | TODO — chưa có API |
+| grades.getMyGrades | GET `/grades/me` | BACKEND_PARTIAL — chỉ trả current/history PUBLISHED và appeals của enrollment mới nhất có final-grade record; chưa hỗ trợ chọn enrollment |
 | grades.listGrades | GET `/grades` | TODO — chưa có API |
 | grades.recalculateAll | POST `/grades/recalculate` | TODO — chưa có API |
 | grades.transitionGrade | POST `/grades/${id}/${action}` | TODO — chưa có API |
-| grades.submitAppeal | POST `/grades/${gradeId}/appeals` | BACKEND_PARTIAL — endpoint nhận grade_type; GET điểm SV, list/resolve và version change chưa triển khai |
+| grades.submitAppeal | POST `/grades/${gradeId}/appeals` | BACKEND_PARTIAL — submit có test; list/resolve và version change chưa triển khai |
 | grades.listAppeals | GET `/grade-appeals` | TODO — chưa có API |
 | grades.resolveAppeal | PATCH `/grade-appeals/${id}/resolve` | TODO — chưa có API |
 | grades.listChangeRequests | GET `/grade-change-requests` | TODO — chưa có API |
@@ -131,8 +131,8 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | theses.assignReviewer | POST `/reviewer-assignments` | TODO — chưa có API |
 | theses.submitReviewerEvaluation | POST `/reviewer-assignments/${reviewerAssignmentId}/evaluation` | TODO — chưa có API |
 
-Tổng: 74/126 request frontend có method/path khai báo; 52 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
+Tổng: 75/126 request frontend có backend method/path khai báo; 51 còn thiếu. Không phải tỷ lệ nghiệm thu V1.
 
 ## API backend bổ sung
 
-Xem openapi.json cho API danh mục/hồ sơ/eligibility/import và file metadata/list/content. Phase3A file/CV; Phase3B external request/placement; Phase3C placement page và hồ sơ TT EXTERNAL cuối kỳ/file_id/history/review với ACL FACULTY đúng entity đã có test API/Edge. Phase4B có POST `/internship-placements/{id}/grade-corrections` để đính chính điểm TT APPROVED trước khi final grade được tính; giữ history/snapshot, CAS/audit và chặn khi final grade đã ở CALCULATED/APPROVED/LOCKED/PUBLISHED. Đây là API backend, không thêm request frontend; số 74/126 DECLARED không đổi. Scope enterprise của placements vẫn bị từ chối tới khi có quyền DN thật; DECLARED không khẳng định tất cả scope hoạt động. Xác minh phiếu/điểm TT đầy đủ, tuyển dụng/quota, ĐATN, hội đồng/điểm và dashboard còn thiếu. Không dùng DECLARED làm nghiệm thu.
+Xem openapi.json cho API danh mục/hồ sơ/eligibility/import và file metadata/list/content. Phase3A file/CV; Phase3B external request/placement; Phase3C placement page và hồ sơ TT EXTERNAL cuối kỳ/file_id/history/review với ACL FACULTY đúng entity đã có test API/Edge. Phase4B có POST `/internship-placements/{id}/grade-corrections` để đính chính điểm TT APPROVED trước khi final grade được tính; giữ history/snapshot, CAS/audit và chặn khi final grade đã ở CALCULATED/APPROVED/LOCKED/PUBLISHED. Đây là API backend, không thêm request frontend. GET `/grades/me` được khai báo cho request FE hiện có và chỉ partial theo enrollment; tổng hiện tại 75/126. Scope enterprise của placements vẫn bị từ chối tới khi có quyền DN thật; DECLARED không khẳng định tất cả scope hoạt động. Xác minh phiếu/điểm TT đầy đủ, tuyển dụng/quota, ĐATN, hội đồng/điểm và dashboard còn thiếu. Không dùng DECLARED làm nghiệm thu.

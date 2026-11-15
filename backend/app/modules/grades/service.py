@@ -1,5 +1,6 @@
 import json
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
 from sqlalchemy import text
@@ -10,6 +11,89 @@ from app.core.permissions import Principal, lock_actor
 from app.core.security import now
 from app.modules.auth.service import audit
 from app.modules.grades.schemas import GradeAppealCreate
+
+
+def _published_grade_read(row):
+    grade = dict(row)
+    snapshot = grade["policy_snapshot"]
+    policy_json = snapshot.get("policy_json") if isinstance(snapshot, dict) else None
+    if not isinstance(snapshot, dict) or (
+        policy_json is not None and not isinstance(policy_json, dict)
+    ):
+        raise DomainError(
+            409, "GRADE_POLICY_SNAPSHOT_INVALID", "Bản chụp chính sách điểm không hợp lệ"
+        )
+
+    policy_snapshot = dict(policy_json or {})
+    policy_snapshot.update({key: value for key, value in snapshot.items() if key != "policy_json"})
+    threshold = policy_snapshot.get("min_pass_final")
+    score = grade["final_display_score"]
+    try:
+        threshold = Decimal(str(threshold))
+        score = Decimal(str(score))
+    except InvalidOperation as exc:
+        raise DomainError(
+            409, "GRADE_POLICY_SNAPSHOT_INVALID", "Ngưỡng đạt của bảng điểm không hợp lệ"
+        ) from exc
+    if not threshold.is_finite() or not score.is_finite():
+        raise DomainError(
+            409, "GRADE_POLICY_SNAPSHOT_INVALID", "Ngưỡng đạt của bảng điểm không hợp lệ"
+        )
+
+    grade["policy_snapshot"] = policy_snapshot
+    grade["passed"] = score >= threshold
+    return grade
+
+
+def my_grades(db: Session, principal: Principal):
+    enrollment_id = db.scalar(
+        text(
+            """SELECT e.id
+            FROM course_enrollments e
+            JOIN final_grades g ON g.enrollment_id=e.id
+            JOIN course_offerings o ON o.id=e.offering_id
+            WHERE e.student_id=:student_id
+            ORDER BY o.start_at DESC,e.attempt_no DESC,e.enrolled_at DESC,e.id DESC
+            LIMIT 1"""
+        ),
+        {"student_id": principal.user_id},
+    )
+    if enrollment_id is None:
+        return {"current": None, "history": [], "appeals": []}
+
+    rows = db.execute(
+        text(
+            """SELECT g.*,e.student_id,e.offering_id,sp.student_code,
+                sp.full_name AS student_name,c.code AS class_code
+            FROM final_grades g
+            JOIN course_enrollments e ON e.id=g.enrollment_id
+            JOIN student_profiles sp ON sp.user_id=e.student_id
+            JOIN student_classes c ON c.id=sp.class_id
+            WHERE e.id=:enrollment_id AND e.student_id=:student_id
+                AND g.grade_status='PUBLISHED'
+            ORDER BY g.is_current DESC,g.version DESC"""
+        ),
+        {"enrollment_id": enrollment_id, "student_id": principal.user_id},
+    ).mappings()
+    published = [_published_grade_read(row) for row in rows]
+    current = next((grade for grade in published if grade["is_current"]), None)
+    history = [grade for grade in published if not grade["is_current"]]
+
+    appeals = [
+        dict(row)
+        for row in db.execute(
+            text(
+                """SELECT a.*,sp.student_code,sp.full_name AS student_name
+                FROM grade_appeals a
+                JOIN course_enrollments e ON e.id=a.enrollment_id
+                JOIN student_profiles sp ON sp.user_id=e.student_id
+                WHERE a.enrollment_id=:enrollment_id AND e.student_id=:student_id
+                ORDER BY a.requested_at DESC,a.id DESC"""
+            ),
+            {"enrollment_id": enrollment_id, "student_id": principal.user_id},
+        ).mappings()
+    ]
+    return {"current": current, "history": history, "appeals": appeals}
 
 
 def submit_appeal(db: Session, principal: Principal, grade_id: UUID, payload: GradeAppealCreate):

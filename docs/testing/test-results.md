@@ -171,3 +171,9 @@ Chưa chạy migration/API/E2E ở thời điểm commit kiểm kê. Xem các c�
 - `backend/.venv/Scripts/python.exe -X utf8 scripts/run_qa_tests.py tests/test_academic.py tests/test_grade_appeals.py tests/test_internship_grade_approval.py`: **37 passed, 1 warning, 46.97s** trên PostgreSQL 17 QA. Ruff targeted, `git diff --check`, OpenAPI route + grade_type schema: PASS.
 - Test gồm submit đúng owner/bản hiện tại PUBLISHED/trong hạn cho INTERNSHIP/THESIS/FINAL, reason validation, invalid/missing/expired policy window, chưa PUBLISHED/bản cũ, duplicate theo thành phần và audit event liên kết grade version. Không test hoặc triển khai resolve phúc khảo, tạo grade-change request hay phiên bản final grade.
 - Policy window lấy từ `grading_policies.policy_json.appeal_window_days` và được lưu cùng policy snapshot; không đặt mặc định cho policy cũ, thiếu cấu hình thì từ chối. Không đổi SQL schema; form UI và frontend sources chưa được đưa vào lát cắt/commit. Warning còn lại là Starlette/httpx deprecation.
+
+## Phase 4B follow-on — sinh viên xem điểm đã công bố
+
+- `backend/.venv/Scripts/python.exe -X utf8 scripts/run_qa_tests.py tests/test_grade_appeals.py`: **13 passed, 1 warning, 20.39s** trên PostgreSQL 17 QA. GET test kiểm tra STUDENT đúng chủ, TRAINING bị 403, chỉ current/history PUBLISHED, ẩn version CALCULATED, điểm/ngưỡng trên điểm hiển thị đã làm tròn, appeal, snapshot sai và trường hợp không có điểm.
+- Ruff targeted **PASS**; OpenAPI được sinh lại từ app. Pylance source/router không có diagnostics; test file còn cảnh báo fixture động `school_fixture` (đã có từ trước). Warning runtime hiện hữu: Starlette deprecates tích hợp `httpx`.
+- Không chạy frontend build do không sửa frontend. Đây chưa phải nghiệm thu browser/E2E hoặc toàn bộ UC-31.

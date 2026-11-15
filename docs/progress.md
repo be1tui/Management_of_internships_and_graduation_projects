@@ -276,6 +276,13 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
 ## Phase 4B follow-on — gửi yêu cầu phúc khảo final grade
 
 - Thêm `POST /api/v1/grades/{grade_id}/appeals` cho STUDENT đúng chủ sở hữu. `grade_id` phải là final grade `is_current` + `PUBLISHED`; `grade_type` chọn INTERNSHIP/THESIS/FINAL. Trong số ngày cấu hình được lưu ở `policy_snapshot.policy_json.appeal_window_days`; thiếu cấu hình hoặc quá hạn bị chặn. `grade_appeals` được tạo cùng audit/approval event, event gắn grade version qua `entity_version_id`; duplicate cùng grade_type bị chặn. Không sửa `final_grades`.
-- Không đổi DDL. `PolicyConfig` nhận `appeal_window_days` tùy chọn (1–365) qua API tạo policy; form UI không đổi. Policy cũ không có cấu hình sẽ fail closed. UC-31 vẫn IN_PROGRESS (chưa có GET `/grades/me`); UC-32, resolve và `grade_change_requests`/versioning chưa làm.
+- Không đổi DDL. `PolicyConfig` nhận `appeal_window_days` tùy chọn (1–365) qua API tạo policy; form UI không đổi. Policy cũ không có cấu hình sẽ fail closed. UC-31 vẫn IN_PROGRESS; UC-32, resolve và `grade_change_requests`/versioning chưa làm.
 - **37 pytest PASS PG17 (46.97s)** trên `test_academic.py`, `test_grade_appeals.py`, `test_internship_grade_approval.py`; Ruff targeted, `git diff --check`, OpenAPI route/schema check PASS. Warning backend Starlette/httpx có sẵn. Không tính pytest bỏ qua lúc QA DB chưa khởi động là PASS.
 - File code/test: `backend/app/modules/grades/`, `backend/app/modules/academic/schemas.py`, `backend/app/main.py`, `backend/tests/test_grade_appeals.py`; contract/coverage và acceptance đã cập nhật. UI, GET điểm SV, resolve appeal và versioning chưa thuộc lát cắt.
+
+## Phase 4B follow-on — sinh viên xem điểm đã công bố
+
+- Thêm `GET /api/v1/grades/me` theo contract FE `{current, history, appeals}`. Query bị giới hạn theo `principal.user_id`; chỉ trả các version `PUBLISHED` của enrollment mới nhất có final-grade record, kèm phúc khảo enrollment đó. Nếu chưa có record, trả `current: null` cùng hai mảng rỗng. Snapshot được chuẩn hóa cho FE và `passed` tính theo ngưỡng đã lưu; snapshot sai trả lỗi domain.
+- Test đúng role, ownership, bản hiện tại/lịch sử, lọc version chưa công bố, lịch sử phúc khảo, snapshot sai, ngưỡng trên điểm đã làm tròn và dữ liệu rỗng: **13 passed** trên PostgreSQL 17 QA. Ruff PASS; Pylance không có diagnostics ở source/router. Warning Starlette/httpx có sẵn.
+- Không đổi DDL, UI hay sửa `frontend/package-lock.json`; OpenAPI, coverage và TC-89 cập nhật. UC-31 vẫn IN_PROGRESS (chưa có E2E toàn bộ); UC-32, resolve appeal, `grade_change_requests` và final-grade versioning còn TODO.
+- Lát cắt dùng shape `{current, history, appeals}` hiện có của FE nên chọn enrollment mới nhất có final-grade record; xem xét trải nghiệm nhiều enrollment cần API/UI riêng, không suy diễn thành đã nghiệm thu toàn UC-31.

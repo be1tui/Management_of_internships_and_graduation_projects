@@ -10,6 +10,14 @@ from app.modules.grades import schemas, service
 router = APIRouter(prefix="/api/v1", tags=["grades"])
 
 
+@router.get("/grades/me")
+def my_grades(
+    principal: Principal = Depends(require_role("STUDENT")),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.my_grades(db, principal)}
+
+
 @router.post("/grades/{grade_id}/appeals", status_code=201)
 def submit_appeal(
     grade_id: UUID,
