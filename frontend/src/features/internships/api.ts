@@ -203,7 +203,9 @@ export const internshipsApi = {
     return res.data.data;
   },
 
-  async createPartnership(payload: Partial<EnterprisePartnership> & { address?: string }) {
+  async createPartnership(
+    payload: Partial<EnterprisePartnership> & { address?: string; reason?: string },
+  ) {
     const res = await apiClient.post<ApiResponse<EnterprisePartnership>>(
       '/enterprise-partnerships',
       payload,
@@ -211,9 +213,13 @@ export const internshipsApi = {
     return res.data.data;
   },
 
-  async approvePartnership(id: string) {
+  async approvePartnership(
+    id: string,
+    payload: { expected_revision: string; reason: string },
+  ) {
     const res = await apiClient.patch<ApiResponse<EnterprisePartnership>>(
       `/enterprise-partnerships/${id}/approve`,
+      payload,
     );
     return res.data.data;
   },

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Dialog from '@radix-ui/react-dialog';
 import { MailPlus, Plus, ShieldCheck, X } from 'lucide-react';
 import { internshipsApi } from '../../features/internships/api';
+import { extractApiErrorMessage } from '../../lib/api-client';
 import { formatDateVN } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import type { EnterprisePartnership } from '../../types';
@@ -27,6 +28,13 @@ export function FacultyPartnershipsPage() {
   const [address, setAddress] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [refNo, setRefNo] = useState('MOU-2026-CNTT-NEW');
+  const [validFrom, setValidFrom] = useState(() => new Date().toISOString().slice(0, 10));
+  const [validTo, setValidTo] = useState(() => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() + 1);
+    return d.toISOString().slice(0, 10);
+  });
+  const [reason, setReason] = useState('Ký kết thỏa thuận hợp tác thực tập');
 
   const { data: partnerships = [] } = useQuery({
     queryKey: ['partnerships'],
@@ -36,26 +44,50 @@ export function FacultyPartnershipsPage() {
   const createMutation = useMutation({
     mutationFn: () =>
       internshipsApi.createPartnership({
-        enterprise_name: enterpriseName,
-        tax_code: taxCode,
-        address,
-        contact_email: contactEmail,
-        reference_no: refNo,
+        enterprise_name: enterpriseName.trim(),
+        tax_code: taxCode.trim() || undefined,
+        address: address.trim() || undefined,
+        contact_email: contactEmail.trim() || undefined,
+        reference_no: refNo.trim(),
+        valid_from: validFrom,
+        valid_to: validTo,
+        reason: reason.trim(),
       }),
     onSuccess: () => {
       toast({ title: 'Đã tạo hồ sơ đối tác liên kết', variant: 'success' });
       setCreateOpen(false);
       setEnterpriseName('');
+      setTaxCode('');
+      setAddress('');
+      setContactEmail('');
       void queryClient.invalidateQueries({ queryKey: ['partnerships'] });
+    },
+    onError: (err) => {
+      toast({
+        title: 'Không thể lưu đối tác',
+        description: extractApiErrorMessage(err),
+        variant: 'error',
+      });
     },
   });
 
   const approveMutation = useMutation({
-    mutationFn: (id: string) => internshipsApi.approvePartnership(id),
+    mutationFn: (target: EnterprisePartnership) =>
+      internshipsApi.approvePartnership(target.id, {
+        expected_revision: target.revision ?? '',
+        reason: 'Khoa xác minh và kích hoạt đối tác liên kết',
+      }),
     onSuccess: () => {
       toast({ title: 'Đã kích hoạt đối tác liên kết (ACTIVE)', variant: 'success' });
       setApproveTarget(null);
       void queryClient.invalidateQueries({ queryKey: ['partnerships'] });
+    },
+    onError: (err) => {
+      toast({
+        title: 'Không thể kích hoạt đối tác',
+        description: extractApiErrorMessage(err),
+        variant: 'error',
+      });
     },
   });
 
@@ -71,6 +103,13 @@ export function FacultyPartnershipsPage() {
       setInviteTarget(null);
       setInviteEmail('');
       setInviteName('');
+    },
+    onError: (err) => {
+      toast({
+        title: 'Không thể gửi lời mời',
+        description: extractApiErrorMessage(err),
+        variant: 'error',
+      });
     },
   });
 
@@ -181,15 +220,26 @@ export function FacultyPartnershipsPage() {
               <FormField label="Email nhân sự HR">
                 <Input type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} />
               </FormField>
-              <FormField label="Số văn bản MOU">
+              <FormField label="Số văn bản MOU" required>
                 <Input value={refNo} onChange={(e) => setRefNo(e.target.value)} />
+              </FormField>
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="Hiệu lực từ" required>
+                  <Input type="date" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} />
+                </FormField>
+                <FormField label="Hiệu lực đến" required>
+                  <Input type="date" value={validTo} onChange={(e) => setValidTo(e.target.value)} />
+                </FormField>
+              </div>
+              <FormField label="Lý do / Ghi chú tạo liên kết" required>
+                <Input value={reason} onChange={(e) => setReason(e.target.value)} />
               </FormField>
               <div className="flex justify-end gap-2 pt-2">
                 <Dialog.Close asChild>
                   <Button variant="outline">Hủy</Button>
                 </Dialog.Close>
                 <Button
-                  disabled={!enterpriseName.trim()}
+                  disabled={!enterpriseName.trim() || !refNo.trim() || reason.trim().length < 5}
                   loading={createMutation.isPending}
                   onClick={() => createMutation.mutate()}
                 >
@@ -209,7 +259,7 @@ export function FacultyPartnershipsPage() {
         confirmLabel="Kích hoạt ACTIVE"
         loading={approveMutation.isPending}
         onConfirm={() => {
-          if (approveTarget) approveMutation.mutate(approveTarget.id);
+          if (approveTarget) approveMutation.mutate(approveTarget);
         }}
       />
 
