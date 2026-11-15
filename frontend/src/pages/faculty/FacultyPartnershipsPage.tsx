@@ -26,6 +26,7 @@ export function FacultyPartnershipsPage() {
   const [approveTarget, setApproveTarget] = useState<EnterprisePartnership | null>(null);
   const [inviteTarget, setInviteTarget] = useState<EnterprisePartnership | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteUsername, setInviteUsername] = useState('');
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState<'ADMIN' | 'RECRUITER' | 'SUPERVISOR' | 'VIEWER'>('RECRUITER');
   const [enterpriseName, setEnterpriseName] = useState('');
@@ -109,6 +110,7 @@ export function FacultyPartnershipsPage() {
     mutationFn: () =>
       internshipsApi.inviteEnterpriseMember(inviteTarget!.id, {
         email: inviteEmail.trim(),
+        username: inviteUsername.trim() || undefined,
         full_name: inviteName.trim() || undefined,
         member_role: inviteRole,
       }),
@@ -116,6 +118,7 @@ export function FacultyPartnershipsPage() {
       toast({ title: 'Đã gửi lời mời kích hoạt tài khoản DN', description: res.message, variant: 'success' });
       setInviteTarget(null);
       setInviteEmail('');
+      setInviteUsername('');
       setInviteName('');
     },
     onError: (err) => {
@@ -186,7 +189,9 @@ export function FacultyPartnershipsPage() {
               }
               onClick={() => {
                 setInviteTarget(r);
-                setInviteEmail(r.contact_email ?? '');
+                const emailVal = r.contact_email ?? '';
+                setInviteEmail(emailVal);
+                setInviteUsername(emailVal ? emailVal.split('@')[0].replace(/[^A-Za-z0-9_.-]/g, '_') : '');
                 setInviteName('');
                 setInviteRole('ADMIN');
               }}
@@ -328,7 +333,7 @@ export function FacultyPartnershipsPage() {
           <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
             <div className="flex items-center justify-between mb-4">
               <Dialog.Title className="text-base font-semibold">
-                Mời nhân sự {inviteTarget?.enterprise_name}
+                Cấp &amp; Gửi Email tài khoản: {inviteTarget?.enterprise_name}
               </Dialog.Title>
               <Dialog.Close asChild>
                 <button type="button" className="text-slate-400 hover:text-slate-700">
@@ -337,7 +342,14 @@ export function FacultyPartnershipsPage() {
               </Dialog.Close>
             </div>
             <div className="space-y-3">
-              <FormField label="Email nhân sự doanh nghiệp" required>
+              <FormField label="Tên tài khoản đăng nhập" hint="Để trống sẽ tự tạo từ phần trước @ của email">
+                <Input
+                  value={inviteUsername}
+                  onChange={(e) => setInviteUsername(e.target.value)}
+                  placeholder="vd: fpt_software"
+                />
+              </FormField>
+              <FormField label="Email nhận tài khoản & kích hoạt" required>
                 <Input
                   type="email"
                   value={inviteEmail}
@@ -352,6 +364,9 @@ export function FacultyPartnershipsPage() {
                   placeholder="Nguyễn Văn A"
                 />
               </FormField>
+              <p className="rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs text-slate-600 dark:text-slate-300">
+                Email gửi đi sẽ bao gồm <strong>Tên tài khoản</strong>, <strong>Email đăng nhập</strong> và <strong>liên kết kích hoạt</strong> để doanh nghiệp đặt mật khẩu lần đầu.
+              </p>
               <FormField label="Vai trò tại doanh nghiệp">
                 <Select
                   value={inviteRole}

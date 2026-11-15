@@ -279,12 +279,22 @@ def test_training_creates_faculty_approves_notifies_and_training_invites_enterpr
         f"/api/v1/enterprise-partnerships/{p['id']}/invite-member",
         json={
             "email": "hr.abc@example.com",
+            "username": "cong_ty_abc",
             "full_name": "HR Công ty ABC",
             "member_role": "RECRUITER",
         },
     )
     assert invite_res.status_code == 201, invite_res.text
+    inv_data = invite_res.json()["data"]
+    assert inv_data["username"] == "cong_ty_abc"
+    assert inv_data["email"] == "hr.abc@example.com"
     assert len(smtp) == 1
+    from email import message_from_bytes
+
+    mail_body = message_from_bytes(smtp[-1]).get_payload(decode=True).decode("utf-8")
+    assert "Tên tài khoản: cong_ty_abc" in mail_body
+    assert "Email đăng nhập: hr.abc@example.com" in mail_body
+    assert "/account/activate" in mail_body
     token = _extract_activate_query(smtp[-1])["token"][0]
 
     client.cookies.clear()
@@ -303,7 +313,7 @@ def test_training_creates_faculty_approves_notifies_and_training_invites_enterpr
     )
     assert member_active is True
 
-    login(client, {"username": "hr.abc@example.com"}, password="Enterprise#Password123")
+    login(client, {"username": "cong_ty_abc"}, password="Enterprise#Password123")
 
     own_partnerships = client.get(BASE)
     assert own_partnerships.status_code == 200, own_partnerships.text

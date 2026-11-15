@@ -51,8 +51,14 @@ class MemberInvite(Input):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     user_id: UUID | None = None
     email: EmailStr | None = None
+    username: str | None = Field(default=None, min_length=3, max_length=60, pattern=r"^[A-Za-z0-9_.\-]+$")
     full_name: str | None = Field(default=None, min_length=2, max_length=200)
     member_role: Literal["ADMIN", "RECRUITER", "SUPERVISOR", "VIEWER"] = "RECRUITER"
+
+    @field_validator("username", "full_name", mode="before")
+    @classmethod
+    def blanks(cls, v):
+        return None if isinstance(v, str) and not v.strip() else v
 
     @model_validator(mode="after")
     def require_user_or_email(self):

@@ -6,14 +6,15 @@ from app.core.config import get_settings
 from app.core.exceptions import DomainError
 
 
-def send_action_email(recipient: str, subject: str, link: str):
+def send_action_email(recipient: str, subject: str, link: str, details: str | None = None):
     settings = get_settings()
     message = EmailMessage()
     message["From"] = settings.smtp_from
     message["To"] = recipient
     message["Subject"] = subject
+    extra = f"\n\n{details.strip()}" if details and details.strip() else ""
     message.set_content(
-        f"{subject}\n\nMở liên kết sau để tiếp tục:\n{link}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này."
+        f"{subject}{extra}\n\nMở liên kết sau để tiếp tục:\n{link}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này."
     )
     security = settings.smtp_security.upper()
     if security not in {"NONE", "STARTTLS", "SSL"}:

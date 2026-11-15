@@ -462,10 +462,16 @@ def _find_or_create_invited_user(db, payload):
     if target:
         return dict(target), True
 
-    base_username = email.split("@", 1)[0][:40] or "enterprise"
-    username = base_username
-    if db.scalar(text("SELECT id FROM users WHERE lower(username)=:u"), {"u": username.lower()}):
-        username = f"{base_username}_{uuid4().hex[:6]}"
+    if payload.username:
+        requested = payload.username.strip()
+        if db.scalar(text("SELECT id FROM users WHERE lower(username)=:u"), {"u": requested.lower()}):
+            raise DomainError(409, "USERNAME_TAKEN", "Tên tài khoản đã tồn tại, vui lòng chọn tên khác")
+        username = requested
+    else:
+        base_username = email.split("@", 1)[0][:40] or "enterprise"
+        username = base_username
+        if db.scalar(text("SELECT id FROM users WHERE lower(username)=:u"), {"u": username.lower()}):
+            username = f"{base_username}_{uuid4().hex[:6]}"
     uid = db.scalar(
         text(
             """INSERT INTO users(username, email, status)
@@ -582,11 +588,20 @@ def invite_member(db, principal, partnership_id, payload):
             + urlencode({"mode": "enterprise-activate", "token": raw_token})
         )
 
+    account_details = (
+        f"Thông tin tài khoản đăng nhập hệ thống ({partnership['enterprise_name']}):\n"
+        f"- Tên tài khoản: {target['username']}\n"
+        f"- Email đăng nhập: {target['email']}\n"
+        f"- Vai trò tại doanh nghiệp: {payload.member_role}\n\n"
+        "Bạn có thể sử dụng Tên tài khoản hoặc Email ở trên để đăng nhập sau khi kích hoạt và đổi mật khẩu."
+    )
+
     try:
         send_action_email(
             recipient=target["email"],
-            subject=f"Lời mời tham gia doanh nghiệp đối tác: {partnership['enterprise_name']}",
+            subject=f"Cấp tài khoản doanh nghiệp đối tác: {partnership['enterprise_name']}",
             link=invite_link,
+            details=account_details,
         )
     except DomainError:
         db.rollback()
@@ -615,7 +630,9 @@ def invite_member(db, principal, partnership_id, payload):
         "invited": True,
         "member_id": str(member_id),
         "enterprise_id": str(partnership["enterprise_id"]),
-        "message": f"Đã gửi lời mời kích hoạt tới {target['email']}",
+        "username": str(target["username"]),
+        "email": str(target["email"]),
+        "message": f"Đã gửi thông tin tài khoản ({target['username']}) và link kích hoạt tới {target['email']}",
     }
 
 

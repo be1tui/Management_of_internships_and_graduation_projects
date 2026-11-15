@@ -235,14 +235,14 @@ export const internshipsApi = {
     payload: {
       email?: string;
       user_id?: string;
+      username?: string;
       full_name?: string;
       member_role?: 'ADMIN' | 'RECRUITER' | 'SUPERVISOR' | 'VIEWER';
     },
   ) {
-    const res = await apiClient.post<ApiResponse<{ invited: boolean; message: string }>>(
-      `/enterprise-partnerships/${id}/invite-member`,
-      payload,
-    );
+    const res = await apiClient.post<
+      ApiResponse<{ invited: boolean; username?: string; email?: string; message: string }>
+    >(`/enterprise-partnerships/${id}/invite-member`, payload);
     return res.data.data;
   },
 
