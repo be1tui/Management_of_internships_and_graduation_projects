@@ -8,6 +8,7 @@ from app.modules.academic.catalog_changes import with_revision
 from app.modules.files import service as files
 from app.modules.internships import placement_service as placements
 from app.modules.internships.grading_protection import assert_source_mutable
+from app.modules.internships.submission_schemas import InternshipGradeCorrection
 
 
 def active_policy(db, offering_id, lock=False):
@@ -193,8 +194,207 @@ def history(db, principal, placement_id, page):
     rows = db.execute(
         text("""SELECT g.*,COALESCE(st.full_name,u.username::text) approver_name,a.after_json approval_source FROM internship_grades g
         LEFT JOIN users u ON u.id=g.approver_id LEFT JOIN staff_profiles st ON st.user_id=g.approver_id
-        LEFT JOIN audit_logs a ON a.entity='internship_grades' AND a.entity_id=g.id AND a.action='INTERNSHIP_GRADE_APPROVED'
+        LEFT JOIN audit_logs a ON a.entity='internship_grades' AND a.entity_id=g.id
+            AND a.action IN ('INTERNSHIP_GRADE_APPROVED','INTERNSHIP_GRADE_CORRECTED')
         WHERE g.placement_id=:id ORDER BY g.created_at DESC,g.id DESC OFFSET :offset LIMIT :limit"""),
         {"id": placement_id, "offset": page.offset, "limit": page.page_size},
     ).mappings()
     return [dict(row) for row in rows], total
+
+
+def correct(db, principal, placement_id, payload: InternshipGradeCorrection):
+    lock_actor(db, principal)
+    initial = placements.placement(db, principal, placement_id, "faculty")
+    if initial["student_id"] == principal.user_id:
+        raise DomainError(403, "SELF_GRADING_FORBIDDEN", "Không tự phê duyệt điểm của chính mình")
+    db.execute(
+        text("SELECT id FROM users WHERE id=:id FOR KEY SHARE"), {"id": initial["student_id"]}
+    )
+    parent = placements.placement(db, principal, placement_id, "faculty", lock=True)
+    current = placements.enriched(db, parent, "faculty")
+    if current["revision"] != payload.expected_revision:
+        raise DomainError(
+            409,
+            "STALE_PLACEMENT",
+            "Điểm thực tập hoặc nguồn dữ liệu đã thay đổi; tải lại trước khi đính chính",
+        )
+    if (
+        parent["source"] != "EXTERNAL"
+        or parent["status"] != "ACTIVE"
+        or parent["enrollment_status"] != "ACTIVE"
+        or parent["offering_status"] not in {"OPEN", "ACTIVE"}
+    ):
+        raise DomainError(
+            409, "GRADE_STATE", "Lượt thực tập không còn cho phép đính chính điểm"
+        )
+    grade = (
+        db.execute(
+            text(
+                "SELECT * FROM internship_grades WHERE placement_id=:id AND status='APPROVED' FOR UPDATE"
+            ),
+            {"id": placement_id},
+        )
+        .mappings()
+        .first()
+    )
+    if grade is None:
+        raise DomainError(409, "GRADE_NOT_APPROVED", "Chưa có điểm thực tập được duyệt để đính chính")
+    if grade["score"] == payload.score:
+        raise DomainError(409, "GRADE_UNCHANGED", "Điểm đính chính phải khác điểm đã duyệt")
+    if db.scalar(
+        text(
+            """SELECT EXISTS(SELECT 1 FROM final_grades
+            WHERE enrollment_id=:id AND grade_status IN ('CALCULATED','APPROVED','LOCKED','PUBLISHED'))"""
+        ),
+        {"id": parent["enrollment_id"]},
+    ):
+        raise DomainError(
+            409,
+            "FINAL_GRADE_WORKFLOW_REQUIRED",
+            "Bảng điểm tổng kết đã được tính hoặc duyệt; cần quy trình đính chính bảng điểm",
+        )
+    evaluation = (
+        db.execute(
+            text(
+                """SELECT id,status FROM company_evaluations
+                WHERE id=:id AND placement_id=:placement_id FOR UPDATE"""
+            ),
+            {"id": grade["company_evaluation_id"], "placement_id": placement_id},
+        )
+        .mappings()
+        .first()
+    )
+    if evaluation is None or evaluation["status"] != "VERIFIED":
+        raise DomainError(
+            409,
+            "GRADE_SOURCE_INCOMPLETE",
+            "Phiếu doanh nghiệp của điểm hiện tại không còn VERIFIED",
+        )
+    approved_event = db.execute(
+        text(
+            """SELECT after_json FROM audit_logs
+            WHERE entity='internship_grades' AND entity_id=:id
+                AND action IN ('INTERNSHIP_GRADE_APPROVED','INTERNSHIP_GRADE_CORRECTED')
+            ORDER BY created_at DESC,id DESC LIMIT 1"""
+        ),
+        {"id": grade["id"]},
+    ).scalar_one_or_none()
+    if (
+        not isinstance(approved_event, dict)
+        or approved_event.get("grade_id") != str(grade["id"])
+        or approved_event.get("evaluation_id") != str(evaluation["id"])
+    ):
+        raise DomainError(
+            409,
+            "GRADE_SOURCE_SNAPSHOT_MISSING",
+            "Không có snapshot phê duyệt gốc đầy đủ; không thể đính chính an toàn",
+        )
+    old_grade = dict(grade)
+    superseded = db.execute(
+        text(
+            """UPDATE internship_grades SET status='SUPERSEDED'
+            WHERE id=:id AND status='APPROVED' RETURNING id"""
+        ),
+        {"id": grade["id"]},
+    ).first()
+    if superseded is None:
+        raise DomainError(409, "STALE_GRADE", "Điểm đã được thay đổi; tải lại trước khi đính chính")
+    corrected = dict(
+        db.execute(
+            text(
+                """INSERT INTO internship_grades
+                (placement_id,company_evaluation_id,score,approver_id,status,approved_at)
+                VALUES(:pid,:eid,:score,:actor,'APPROVED',now()) RETURNING *"""
+            ),
+            {
+                "pid": placement_id,
+                "eid": evaluation["id"],
+                "score": payload.score,
+                "actor": principal.user_id,
+            },
+        )
+        .mappings()
+        .one()
+    )
+    snapshot = {
+        **approved_event,
+        "grade_id": str(corrected["id"]),
+        "previous_grade_id": str(old_grade["id"]),
+        "previous_score": str(old_grade["score"]),
+        "score": str(corrected["score"]),
+        "correction_reason": payload.reason,
+        "status": "APPROVED",
+    }
+    superseded_event = {
+        "grade_id": str(old_grade["id"]),
+        "placement_id": str(placement_id),
+        "status": "SUPERSEDED",
+        "score": str(old_grade["score"]),
+        "superseded_by": str(corrected["id"]),
+        "reason": payload.reason,
+    }
+    placements.audit(
+        db,
+        principal,
+        "internship_grades",
+        old_grade["id"],
+        "INTERNSHIP_GRADE_SUPERSEDED",
+        superseded_event,
+    )
+    placements.audit(
+        db,
+        principal,
+        "internship_grades",
+        corrected["id"],
+        "INTERNSHIP_GRADE_CORRECTED",
+        snapshot,
+    )
+    db.execute(
+        text(
+            """INSERT INTO approval_events
+            (entity_type,entity_id,entity_version_id,action,actor_id,reason,before_json,after_json)
+            VALUES('internship_grades',:id,:version,'SUPERSEDED',:actor,:reason,
+                CAST(:before AS jsonb),CAST(:after AS jsonb))"""
+        ),
+        {
+            "id": old_grade["id"],
+            "version": old_grade["id"],
+            "actor": principal.user_id,
+            "reason": payload.reason,
+            "before": json.dumps(approved_event, default=str),
+            "after": json.dumps(superseded_event, default=str),
+        },
+    )
+    db.execute(
+        text(
+            """INSERT INTO approval_events
+            (entity_type,entity_id,entity_version_id,action,actor_id,reason,after_json)
+            VALUES('internship_grades',:id,:version,'CORRECTED',:actor,:reason,CAST(:after AS jsonb))"""
+        ),
+        {
+            "id": corrected["id"],
+            "version": old_grade["id"],
+            "actor": principal.user_id,
+            "reason": payload.reason,
+            "after": json.dumps(snapshot, default=str),
+        },
+    )
+    db.execute(
+        text(
+            """INSERT INTO notifications(recipient_id,type,subject,payload_json)
+            VALUES(:uid,'INTERNSHIP_GRADE_CORRECTED','Điểm thực tập đã được đính chính',CAST(:payload AS jsonb))"""
+        ),
+        {
+            "uid": parent["student_id"],
+            "payload": json.dumps(
+                {
+                    "grade_id": str(corrected["id"]),
+                    "placement_id": str(placement_id),
+                    "status": "APPROVED",
+                }
+            ),
+        },
+    )
+    result = {**corrected, "approval_source": json.loads(json.dumps(snapshot, default=str))}
+    db.commit()
+    return result

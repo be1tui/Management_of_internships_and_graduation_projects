@@ -24,7 +24,7 @@ BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa 
 | UC-13 | Khoa Chốt nơi thực tập và xử lý chuyển nơi. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-14 | Sinh viên Nộp bộ hồ sơ TT cuối kỳ. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-15 | Doanh nghiệp Gửi phiếu chấm TT (DN có tài khoản). | TODO | Chưa triển khai/kiểm thử backend |
-| UC-16 | Khoa Kiểm chứng phiếu, duyệt điểm TT. | IN_PROGRESS | test_internship_grade_approval.py/test_grade_approval_concurrency.py + internship-grade-approval-smoke: verified sources/policy CAS/manual TT/reason/history/one real concurrent approval/hidden SV PASS; correction/rubric/partner/full grading publication chưa nghiệm thu |
+| UC-16 | Khoa Kiểm chứng phiếu, duyệt điểm TT. | IN_PROGRESS | test_internship_grade_approval.py/test_grade_approval_concurrency.py + internship-grade-approval-smoke: verified sources/policy CAS/manual TT/reason/history/concurrent approval and pre-final grade correction/hidden SV PASS; rubric/partner/final grading publication chưa nghiệm thu |
 | UC-17 | Sinh viên Nộp đề xuất đề tài cùng DOCX đặc tả. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-18 | GVHD Gợi ý/giao đề tài cho SV. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-19 | GVHD Thẩm định đề xuất, trả nhận xét. | TODO | Chưa triển khai/kiểm thử backend |
@@ -55,7 +55,7 @@ BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa 
 | TC-08 | SV đăng ký 2 nơi thực tập ACTIVE Giao dịch thứ hai bị 409 + DB unique. | TODO | Chưa triển khai/kiểm thử backend |
 | TC-09 | SV đang thực tập không nộp báo cáo tuần Không tồn tại deadline báo cáo TT tuần. | TODO | Chưa triển khai/kiểm thử backend |
 | TC-10 | Nộp báo cáo TT thiếu phiếu DN Không cho thẩm định COMPLETED/GRADED. | TODO | Chưa triển khai/kiểm thử backend |
-| TC-11 | Phiếu DN do SV tải lên chưa xác minh Chưa cho khóa điểm TT. | IN_PROGRESS | test_company_verification.py + company-verification-smoke.mjs: phiếu SV PENDING/NULL, Khoa đối chiếu score/reason/signer/CAS rồi VERIFIED, không tạo TT/công bố; grading_protection chặn nguồn đã dùng. Chưa API phê duyệt/khóa TT và correction. |
+| TC-11 | Phiếu DN do SV tải lên chưa xác minh Chưa cho khóa điểm TT. | IN_PROGRESS | test_company_verification.py + company-verification-smoke.mjs: phiếu SV PENDING/NULL, Khoa đối chiếu score/reason/signer/CAS rồi VERIFIED; API duyệt/đính chính TT chỉ nhận nguồn VERIFIED. Khóa/công bố final grade chưa triển khai. |
 | TC-12 | SV nộp đủ 3 loại hồ sơ TT Khoa duyệt và chấm được. | IN_PROGRESS | test_internship_submissions.py + internship-submission-smoke.mjs: 3 tài liệu/file_id/phiếu PENDING điểm NULL/review/version-history PASS; chưa chấm TT và partner flow |
 | TC-13 | SV đề xuất đề tài thiếu DOCX 422/400 theo schema. | TODO | Chưa triển khai/kiểm thử backend |
 | TC-14 | GVHD yêu cầu sửa đề tài SV được sửa, lưu lịch sử version. | TODO | Chưa triển khai/kiểm thử backend |
@@ -131,3 +131,4 @@ BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa 
 | TC-83 | Đăng xuất JWT vẫn còn 12 phút API phải trả 401 ngay vì sid revoked | BACKEND_PASS | test_login_me_logout_is_real_and_revokes_immediately |
 | TC-84 | Tài khoản đổi role qua nhiều tab Access cũ không dùng quyền bị thu hồi | BACKEND_PASS | test_role_status_and_authz_version_rechecked (backend); UI multi-tab chưa E2E |
 | TC-85 | DN A thử lấy CV DN B qua download 403/404, audit và signed URL không cấp | TODO | Chưa triển khai/kiểm thử backend |
+| TC-87 | Khoa đính chính TT đã APPROVED trước khi tính final grade Bản cũ giữ score/source, SUPERSEDED; bản mới APPROVED, CAS/audit/notification nguyên tử; chặn stale và final grade đã tính | BACKEND_PASS | test_internship_grade_approval.py + test_grade_approval_concurrency.py: quyền/scope, policy snapshot, history, guard final grade và 2 connection chỉ 1 correction commit |

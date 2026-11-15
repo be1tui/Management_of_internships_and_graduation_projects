@@ -669,6 +669,62 @@
         }
       }
     },
+    "/api/v1/internship-placements/{placement_id}/grade-corrections": {
+      "post": {
+        "tags": [
+          "internship-submissions"
+        ],
+        "summary": "Correct Grade",
+        "operationId": "correct_grade_api_v1_internship_placements__placement_id__grade_corrections_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "placement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Placement Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InternshipGradeCorrection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/internship-placements/{placement_id}/grades": {
       "get": {
         "tags": [
@@ -5380,6 +5436,42 @@
           "reason"
         ],
         "title": "InternshipGradeApprove"
+      },
+      "InternshipGradeCorrection": {
+        "properties": {
+          "expected_revision": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Expected Revision"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Score"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "score",
+          "reason"
+        ],
+        "title": "InternshipGradeCorrection"
       },
       "InviteUser": {
         "properties": {

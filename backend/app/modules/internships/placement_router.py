@@ -14,6 +14,7 @@ from app.modules.internships.submission_schemas import (
     EvaluationReview,
     FinalSubmission,
     InternshipGradeApprove,
+    InternshipGradeCorrection,
     SubmissionReview,
 )
 
@@ -28,6 +29,16 @@ def approve_grade(
     db: Session = Depends(get_db),
 ):
     return {"data": grade_service.approve(db, principal, placement_id, payload)}
+
+
+@router.post("/internship-placements/{placement_id}/grade-corrections", status_code=201)
+def correct_grade(
+    placement_id: UUID,
+    payload: InternshipGradeCorrection,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": grade_service.correct(db, principal, placement_id, payload)}
 
 
 @router.get("/internship-placements/{placement_id}/grades")

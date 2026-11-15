@@ -11,9 +11,12 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import DomainError
-from app.core.permissions import Principal
+from app.core.permissions import Principal, active_roles
 from app.modules.internships import grade_service, placement_service
-from app.modules.internships.submission_schemas import InternshipGradeApprove
+from app.modules.internships.submission_schemas import (
+    InternshipGradeApprove,
+    InternshipGradeCorrection,
+)
 from tests.test_catalog_changes import concurrency_engine as concurrency_engine_fixture  # noqa: F401
 from tests.test_internship_grade_approval import (  # noqa: F401
     context_fixture,
@@ -179,9 +182,6 @@ def test_two_faculty_connections_commit_only_one_approved_grade(request, db):
                 actors.append((uid, sid, authz))
         with Session(engine) as session:
             principal = Principal(*actors[0], [])
-            # Build role-aware snapshots through actual DB role assignments.
-            from app.core.permissions import active_roles
-
             principal.roles = active_roles(session, principal.user_id)
             current = placement_service.enriched(
                 session, placement_service.placement(session, principal, pid, "faculty"), "faculty"
@@ -225,6 +225,78 @@ def test_two_faculty_connections_commit_only_one_approved_grade(request, db):
                 )
                 == 1
             )
+        with Session(engine) as session:
+            principal = Principal(*actors[0], [])
+            principal.roles = active_roles(session, principal.user_id)
+            current = placement_service.enriched(
+                session, placement_service.placement(session, principal, pid, "faculty"), "faculty"
+            )
+            expected = current["revision"]
+        barrier = threading.Barrier(2)
+
+        def correct(index):
+            with Session(engine) as session:
+                session.execute(text("SET LOCAL lock_timeout='10s'"))
+                barrier.wait(timeout=15)
+                try:
+                    grade_service.correct(
+                        session,
+                        Principal(*actors[index], []),
+                        pid,
+                        InternshipGradeCorrection(
+                            score="9.00" if index == 0 else "9.50",
+                            reason="Hai Khoa đồng thời đính chính cùng phiên bản điểm kiểm thử",
+                            expected_revision=expected,
+                        ),
+                    )
+                    return 201
+                except DomainError as exc:
+                    session.rollback()
+                    assert exc.code == "STALE_PLACEMENT"
+                    return exc.status
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(correct, range(2)))
+        assert sorted(results) == [201, 409]
+        with engine.connect() as connection:
+            assert (
+                connection.scalar(
+                    text(
+                        "SELECT count(*) FROM internship_grades WHERE placement_id=:id AND status='APPROVED'"
+                    ),
+                    {"id": pid},
+                )
+                == 1
+            )
+            assert (
+                connection.scalar(
+                    text(
+                        "SELECT count(*) FROM internship_grades WHERE placement_id=:id AND status='SUPERSEDED'"
+                    ),
+                    {"id": pid},
+                )
+                == 1
+            )
+            assert (
+                connection.scalar(
+                    text(
+                        """SELECT count(*) FROM approval_events a
+                        JOIN internship_grades g ON g.id=a.entity_id
+                        WHERE a.entity_type='internship_grades' AND g.placement_id=:id"""
+                    ),
+                    {"id": pid},
+                )
+                == 3
+            )
+            assert (
+                connection.scalar(
+                    text(
+                        "SELECT count(*) FROM notifications WHERE type IN ('INTERNSHIP_GRADE_APPROVED','INTERNSHIP_GRADE_CORRECTED') AND payload_json->>'placement_id'=:id"
+                    ),
+                    {"id": str(pid)},
+                )
+                == 2
+            )
             assert (
                 connection.scalar(
                     text(
@@ -232,7 +304,7 @@ def test_two_faculty_connections_commit_only_one_approved_grade(request, db):
                     ),
                     {"id": str(pid)},
                 )
-                == 1
+                == 3
             )
             assert (
                 connection.scalar(
@@ -243,6 +315,7 @@ def test_two_faculty_connections_commit_only_one_approved_grade(request, db):
                 )
                 == 1
             )
+
     finally:
         # Preserve committed evidence; disable every copied test actor and revoke sessions.
         with engine.begin() as connection:

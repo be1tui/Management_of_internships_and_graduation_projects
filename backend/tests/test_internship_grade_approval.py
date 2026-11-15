@@ -1,4 +1,5 @@
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import text
@@ -44,6 +45,19 @@ def approve(client, context, **changes):
             "reason": "Đối chiếu chất lượng báo cáo và phiếu DN, phê duyệt điểm TT",
             "expected_revision": row["revision"],
             "expected_policy_revision": row["grading_policy"]["revision"],
+            **changes,
+        },
+    )
+
+
+def correct(client, context, **changes):
+    row = context["current"]
+    return client.post(
+        BASE + "/" + row["id"] + "/grade-corrections",
+        json={
+            "score": "9.00",
+            "reason": "Đính chính điểm sau khi đối soát lại căn cứ phê duyệt",
+            "expected_revision": row["revision"],
             **changes,
         },
     )
@@ -101,6 +115,151 @@ def test_grade_approval_captures_real_sources_policy_and_does_not_publish(
         text("SELECT payload_json FROM notifications WHERE type='INTERNSHIP_GRADE_APPROVED'")
     ).scalar_one()
     assert not any(k in message for k in ["score", "company_score", "reason", "policy_snapshot"])
+
+
+def test_grade_correction_preserves_previous_version_and_source(client, db, grade_context):
+    c = grade_context
+    approved = approve(client, c)
+    assert approved.status_code == 201, approved.text
+    original = approved.json()["data"]
+    login(client, c["trainer"])
+    post(
+        client,
+        "policies",
+        {
+            "offering_id": c["offering"]["id"],
+            "activate": True,
+            "weight_tt": "0.30",
+            "weight_datn": "0.70",
+        },
+    )
+    login(client, c["faculty"])
+    current = client.get(BASE, params={"scope": "faculty"}).json()["data"][0]
+
+    response = correct(client, {**c, "current": current})
+    assert response.status_code == 201, response.text
+    corrected = response.json()["data"]
+    assert corrected["status"] == "APPROVED" and float(corrected["score"]) == 9
+    assert corrected["approver_id"] == str(c["faculty"]["id"])
+    assert corrected["approval_source"]["previous_grade_id"] == original["id"]
+    assert corrected["approval_source"]["previous_score"] == str(original["score"])
+    assert corrected["approval_source"]["correction_reason"] == (
+        "Đính chính điểm sau khi đối soát lại căn cứ phê duyệt"
+    )
+    for key in ["placement_id", "submission_id", "evaluation_id", "company_score", "policy_snapshot"]:
+        assert corrected["approval_source"][key] == original["approval_source"][key]
+
+    current_after_correction = client.get(BASE, params={"scope": "faculty"}).json()["data"][0]
+    second_response = correct(
+        client,
+        {**c, "current": current_after_correction},
+        score="9.50",
+        reason="Đính chính lần hai sau rà soát quyết định của Khoa",
+    )
+    assert second_response.status_code == 201, second_response.text
+    second = second_response.json()["data"]
+    assert second["approval_source"]["previous_grade_id"] == corrected["id"]
+    assert Decimal(second["approval_source"]["previous_score"]) == Decimal(
+        str(corrected["score"])
+    )
+    assert second["approval_source"]["policy_snapshot"] == original["approval_source"]["policy_snapshot"]
+
+    history = client.get(BASE + "/" + original["placement_id"] + "/grades").json()
+    assert history["meta"]["total"] == 3
+    history_by_id = {row["id"]: row for row in history["data"]}
+    assert history_by_id[original["id"]]["status"] == "SUPERSEDED"
+    assert history_by_id[original["id"]]["score"] == original["score"]
+    assert history_by_id[original["id"]]["approval_source"] == original["approval_source"]
+    assert history_by_id[corrected["id"]]["status"] == "SUPERSEDED"
+    assert history_by_id[corrected["id"]]["approval_source"] == corrected["approval_source"]
+    assert history_by_id[second["id"]]["status"] == "APPROVED"
+    assert history_by_id[second["id"]]["approval_source"] == second["approval_source"]
+    assert (
+        db.scalar(
+            text(
+                "SELECT count(*) FROM internship_grades WHERE placement_id=:id AND status='APPROVED'"
+            ),
+            {"id": original["placement_id"]},
+        )
+        == 1
+    )
+    assert db.scalar(text("SELECT count(*) FROM final_grades")) == 0
+    assert (
+        db.scalar(
+            text("SELECT count(*) FROM approval_events WHERE entity_type='internship_grades'")
+        )
+        == 5
+    )
+    messages = db.execute(
+        text(
+            "SELECT payload_json FROM notifications WHERE type='INTERNSHIP_GRADE_CORRECTED'"
+        )
+    ).scalars()
+    messages = list(messages)
+    assert len(messages) == 2
+    assert all(
+        not any(k in message for k in ["score", "company_score", "reason", "policy_snapshot"])
+        for message in messages
+    )
+
+    assert correct(client, {**c, "current": current}).json()["error"]["code"] == "STALE_PLACEMENT"
+    login(client, {"username": "official_test_student"})
+    student = client.get(BASE).json()["data"][0]
+    assert student["internship_grade"] is None
+
+
+def test_grade_correction_requires_approved_grade_and_blocks_locked_workflow(
+    client, db, grade_context
+):
+    c = grade_context
+    assert correct(client, c).json()["error"]["code"] == "GRADE_NOT_APPROVED"
+    assert approve(client, c).status_code == 201
+    current = client.get(BASE, params={"scope": "faculty"}).json()["data"][0]
+    context = {**c, "current": current}
+    assert correct(client, context, score="8.25").json()["error"]["code"] == "GRADE_UNCHANGED"
+    assert correct(client, context, score="11").status_code == 422
+    assert correct(client, context, reason="   ").status_code == 422
+    assert db.scalar(text("SELECT count(*) FROM internship_grades WHERE status='APPROVED'")) == 1
+    assert db.scalar(text("SELECT count(*) FROM notifications WHERE type='INTERNSHIP_GRADE_CORRECTED'")) == 0
+
+    db.execute(
+        text(
+            """INSERT INTO final_grades
+            (enrollment_id,policy_version,policy_snapshot,tt_score,advisor_score,council_score,
+             datn_score,final_score,final_display_score,grade_status)
+            VALUES(:id,1,'{}'::jsonb,8.25,8.25,8.25,8.25,8.25,8.3,'CALCULATED')"""
+        ),
+        {"id": c["enrollment"]["id"]},
+    )
+    db.commit()
+    assert (
+        correct(client, context).json()["error"]["code"] == "FINAL_GRADE_WORKFLOW_REQUIRED"
+    )
+    assert db.scalar(text("SELECT count(*) FROM internship_grades WHERE status='APPROVED'")) == 1
+
+
+def test_grade_correction_rejects_out_of_scope_and_self_approver(
+    client, db, grade_context, create_user
+):
+    c = grade_context
+    assert approve(client, c).status_code == 201
+    current = client.get(BASE, params={"scope": "faculty"}).json()["data"][0]
+    context = {**c, "current": current}
+    for role in ["ADMIN", "TRAINING", "STUDENT", "ENTERPRISE", "FACULTY"]:
+        login(client, create_user(role, faculty=c["faculties"][1]["id"]))
+        assert correct(client, context).status_code in {403, 404}
+
+    db.execute(
+        text(
+            "INSERT INTO user_roles(user_id,role_id,faculty_id) SELECT :uid,id,:fid FROM roles WHERE code='FACULTY'"
+        ),
+        {"uid": c["student"]["user_id"], "fid": c["faculties"][0]["id"]},
+    )
+    db.commit()
+    login(client, {"username": "official_test_student"})
+    assert correct(client, context).json()["error"]["code"] == "SELF_GRADING_FORBIDDEN"
+    assert db.scalar(text("SELECT count(*) FROM internship_grades WHERE status='APPROVED'")) == 1
+    assert db.scalar(text("SELECT count(*) FROM notifications WHERE type='INTERNSHIP_GRADE_CORRECTED'")) == 0
 
 
 def test_zero_school_score_preserved_and_tied_to_verified_company_source(client, db, grade_context):

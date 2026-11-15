@@ -7,6 +7,7 @@ Tiếp tục từ `07dbdbf`. Phê duyệt điểm TT cho placement EXTERNAL sau 
 | API /api/v1 | Contract |
 |---|---|
 | POST /internship-placements/{id}/grade | FACULTY đúng khoa/offering; score Decimal0..10 tối đa2số lẻ, reason≥10ký tự, expected_revision của placement và expected_policy_revision |
+| POST /internship-placements/{id}/grade-corrections | FACULTY đúng scope; score/reason/expected_revision. Tạo bản APPROVED kế tiếp cho điểm TT trước khi final grade được tính |
 | GET /internship-placements/{id}/grades | FACULTY đúng scope, page/page_size/count, lịch sử quyết định với source snapshot; SV/ADMIN/TRAINING/ENTERPRISE không bypass |
 
 GET placement scope faculty bổ sung chính sách ACTIVE thực (id/version/effective_at/credits/weights/policy_json/revision); không giả policy mặc định nếu chưa cấu hình, không đưa policy vào DTO SV. CAS policy riêng phát hiện đổi policy trước phê duyệt; CAS placement gắn đúng latest submission/evaluation/revision. Khóa actor/session, recipient-user, enrollment/placement/offering, policy, source rows và files theo thứ tự ổn định. Policy phải ACTIVE và đã hiệu lực, không lấy DRAFT/FROZEN hoặc future-effective làm fallback.
@@ -19,7 +20,7 @@ Placement/enrollment ACTIVE và offering OPEN/ACTIVE, source EXTERNAL. Latest re
 
 INSERT internship_grades APPROVED gồm exact company_evaluation_id/score/approver_id/approved_at; giữ nguyên CHECK/unique/trg_internship_grade_source của DA.sql. Lưu report ID/version/revision, evaluation ID/revision/company_score, policy snapshot đầy đủ và revision, điểm TT/reason trong audit append-only INTERNSHIP_GRADE_APPROVED và approval_events cùng transaction. Bảng điểm không có cột policy_snapshot/version nên không tự thêm DDL; snapshot là event thật, không JOIN policy ACTIVE hiện tại rồi gán nhầm là căn cứ cũ. Thay policy sau này không thay snapshot đã duyệt.
 
-Mỗi placement chỉ một APPROVED; request lặp trả409 GRADE_ALREADY_APPROVED, không sửa bản cũ hoặc tạo notification trùng. Guard4A chặn nguồn đã dùng/final_grade CALCULATED/APPROVED/LOCKED/PUBLISHED; điều chỉnh phải có workflow correction riêng, hiện chưa mở. Lịch sử giữ các bản ghi cũ/legacy, không bịa snapshot nếu legacy thiếu event. Người duyệt hiển thị từ JOIN staff.full_name hoặc username thật, không tên giả.
+Mỗi placement chỉ một APPROVED; request lặp trả409 GRADE_ALREADY_APPROVED. Correction chỉ nhận grade APPROVED còn snapshot gốc và nguồn phiếu VERIFIED; CAS placement, policy/source snapshot cũ được giữ nguyên. Transaction chuyển bản cũ sang SUPERSEDED nhưng không sửa score/source/approver, tạo bản APPROVED mới và append audit/approval events; notification chỉ chứa IDs/status. Score không đổi trả409, stale trả409. Nếu final grade đã CALCULATED/APPROVED/LOCKED/PUBLISHED, trả409 FINAL_GRADE_WORKFLOW_REQUIRED; không lách sang luồng này để sửa bảng điểm tổng kết. Lịch sử giữ các bản cũ/legacy, không bịa snapshot nếu legacy thiếu event. Người duyệt hiển thị từ JOIN staff.full_name hoặc username thật, không tên giả.
 
 Không tự COMPLETED placement/enrollment, không tự tạo final_grades chưa đủ nguồn TT/GVHD/HĐ. Notification SV chỉ grade_id/placement_id/status, không score/reason/policy. DTO SV tiếp tục TTnull trước PUBLISHED và không có endpoint đọc lịch sử nội bộ; không lộ nguồn điểm qua GET grade history hoặc event notification.
 
@@ -31,4 +32,4 @@ API tests: test_internship_grade_approval.py; race: test_grade_approval_concurre
 
 Edge internship-grade-approval-smoke.mjs nối sau13luồng trước: Khoa nhậpTT0/reason→APPROVED→duplicate409→reloadhistory; SV DTO TTnull/scoreDNnull và gradehistory403. Không giả API/storage. Patch/baseline phase4b cho FE gốc untracked; component/type mới tracked, lock người dùng giữ nguyên; kết quả cụ thể xem progress/test-results.
 
-Tiếp theo: PARTNER/partnership/member/posting/quota/transfer và đánh giá DN qua đại diện; grading correction/version/rubric và tổng hợp/duyệt/khóa/công bố sau đủ các nguồn; file_id/ACL ĐATN/biên bản, deadline toàn diện, retention/backup/restore. Chưa nghiệm thu Phase4/V1.
+Correction điểm TT pre-final có test API/concurrency; chưa thay thế grade_appeals/grade_change_requests cho final grades. Tiếp theo: PARTNER/partnership/member/posting/quota/transfer và đánh giá DN qua đại diện; rubric và tổng hợp/duyệt/khóa/công bố sau đủ các nguồn; file_id/ACL ĐATN/biên bản, deadline toàn diện, retention/backup/restore. Chưa nghiệm thu Phase4/V1.
