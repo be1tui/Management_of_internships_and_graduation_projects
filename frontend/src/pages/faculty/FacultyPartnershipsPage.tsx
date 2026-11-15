@@ -1,0 +1,277 @@
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import * as Dialog from '@radix-ui/react-dialog';
+import { MailPlus, Plus, ShieldCheck, X } from 'lucide-react';
+import { internshipsApi } from '../../features/internships/api';
+import { formatDateVN } from '../../lib/format';
+import { useToast } from '../../hooks/use-toast';
+import type { EnterprisePartnership } from '../../types';
+import { PageHeader } from '../../components/common/PageHeader';
+import { StatusBadge } from '../../components/common/StatusBadge';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { DataTable, type DataColumn } from '../../components/data-table/DataTable';
+import { Button } from '../../components/ui/button';
+import { FormField, Input, Select } from '../../components/ui/input';
+
+export function FacultyPartnershipsPage() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [approveTarget, setApproveTarget] = useState<EnterprisePartnership | null>(null);
+  const [inviteTarget, setInviteTarget] = useState<EnterprisePartnership | null>(null);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteName, setInviteName] = useState('');
+  const [inviteRole, setInviteRole] = useState<'ADMIN' | 'RECRUITER' | 'SUPERVISOR' | 'VIEWER'>('RECRUITER');
+  const [enterpriseName, setEnterpriseName] = useState('');
+  const [taxCode, setTaxCode] = useState('');
+  const [address, setAddress] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [refNo, setRefNo] = useState('MOU-2026-CNTT-NEW');
+
+  const { data: partnerships = [] } = useQuery({
+    queryKey: ['partnerships'],
+    queryFn: () => internshipsApi.listPartnerships(),
+  });
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      internshipsApi.createPartnership({
+        enterprise_name: enterpriseName,
+        tax_code: taxCode,
+        address,
+        contact_email: contactEmail,
+        reference_no: refNo,
+      }),
+    onSuccess: () => {
+      toast({ title: 'Đã tạo hồ sơ đối tác liên kết', variant: 'success' });
+      setCreateOpen(false);
+      setEnterpriseName('');
+      void queryClient.invalidateQueries({ queryKey: ['partnerships'] });
+    },
+  });
+
+  const approveMutation = useMutation({
+    mutationFn: (id: string) => internshipsApi.approvePartnership(id),
+    onSuccess: () => {
+      toast({ title: 'Đã kích hoạt đối tác liên kết (ACTIVE)', variant: 'success' });
+      setApproveTarget(null);
+      void queryClient.invalidateQueries({ queryKey: ['partnerships'] });
+    },
+  });
+
+  const inviteMutation = useMutation({
+    mutationFn: () =>
+      internshipsApi.inviteEnterpriseMember(inviteTarget!.id, {
+        email: inviteEmail.trim(),
+        full_name: inviteName.trim() || undefined,
+        member_role: inviteRole,
+      }),
+    onSuccess: (res) => {
+      toast({ title: 'Đã gửi lời mời kích hoạt tài khoản DN', description: res.message, variant: 'success' });
+      setInviteTarget(null);
+      setInviteEmail('');
+      setInviteName('');
+    },
+  });
+
+  const columns: DataColumn<EnterprisePartnership>[] = [
+    {
+      key: 'enterprise_name',
+      header: 'Doanh nghiệp đối tác',
+      sortable: true,
+      render: (r) => (
+        <div>
+          <p className="font-medium text-slate-900 dark:text-slate-100">{r.enterprise_name}</p>
+          <p className="text-xs text-slate-500">
+            MST: {r.tax_code ?? '—'} · {r.contact_email ?? '—'}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'reference_no',
+      header: 'Số MOU & Hiệu lực',
+      render: (r) => (
+        <div className="text-xs">
+          <p className="font-medium">{r.reference_no}</p>
+          <p className="text-slate-500 tabular-nums">
+            {formatDateVN(r.valid_from)} – {formatDateVN(r.valid_to)}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Trạng thái',
+      render: (r) => <StatusBadge status={r.status} />,
+    },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      render: (r) => (
+        <div className="flex justify-end gap-2">
+          {r.status !== 'ACTIVE' && (
+            <Button size="sm" onClick={() => setApproveTarget(r)}>
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Kích hoạt ACTIVE
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={r.status !== 'ACTIVE'}
+            onClick={() => {
+              setInviteTarget(r);
+              setInviteEmail(r.contact_email ?? '');
+              setInviteName('');
+              setInviteRole('RECRUITER');
+            }}
+          >
+            <MailPlus className="h-3.5 w-3.5" />
+            Mời nhân sự HR
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Đối tác Doanh nghiệp liên kết"
+        description="Quản lý thỏa thuận hợp tác (MOU) và cấp lời mời tài khoản cho doanh nghiệp liên kết."
+        actions={
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="h-4 w-4" />
+            Thêm đối tác liên kết
+          </Button>
+        }
+      />
+
+      <DataTable
+        data={partnerships}
+        columns={columns}
+        rowKey={(r) => r.id}
+        searchPlaceholder="Tìm tên doanh nghiệp, mã số thuế, số MOU..."
+      />
+
+      <Dialog.Root open={createOpen} onOpenChange={setCreateOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/50" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
+            <div className="flex items-start justify-between">
+              <Dialog.Title className="text-base font-semibold">Thêm đối tác liên kết</Dialog.Title>
+              <Dialog.Close asChild>
+                <button type="button" className="rounded p-1 text-slate-400">
+                  <X className="h-4 w-4" />
+                </button>
+              </Dialog.Close>
+            </div>
+            <div className="mt-4 space-y-3">
+              <FormField label="Tên pháp lý doanh nghiệp" required>
+                <Input value={enterpriseName} onChange={(e) => setEnterpriseName(e.target.value)} />
+              </FormField>
+              <FormField label="Mã số thuế">
+                <Input value={taxCode} onChange={(e) => setTaxCode(e.target.value)} />
+              </FormField>
+              <FormField label="Địa chỉ">
+                <Input value={address} onChange={(e) => setAddress(e.target.value)} />
+              </FormField>
+              <FormField label="Email nhân sự HR">
+                <Input type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} />
+              </FormField>
+              <FormField label="Số văn bản MOU">
+                <Input value={refNo} onChange={(e) => setRefNo(e.target.value)} />
+              </FormField>
+              <div className="flex justify-end gap-2 pt-2">
+                <Dialog.Close asChild>
+                  <Button variant="outline">Hủy</Button>
+                </Dialog.Close>
+                <Button
+                  disabled={!enterpriseName.trim()}
+                  loading={createMutation.isPending}
+                  onClick={() => createMutation.mutate()}
+                >
+                  Lưu đối tác
+                </Button>
+              </div>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      <ConfirmDialog
+        open={Boolean(approveTarget)}
+        onOpenChange={(o) => !o && setApproveTarget(null)}
+        title="Kích hoạt thỏa thuận hợp tác (ACTIVE)?"
+        description={`Sau khi kích hoạt, ${approveTarget?.enterprise_name} được phép đăng tin tuyển dụng thực tập trên hệ thống.`}
+        confirmLabel="Kích hoạt ACTIVE"
+        loading={approveMutation.isPending}
+        onConfirm={() => {
+          if (approveTarget) approveMutation.mutate(approveTarget.id);
+        }}
+      />
+
+      <Dialog.Root open={Boolean(inviteTarget)} onOpenChange={(o) => !o && setInviteTarget(null)}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
+            <div className="flex items-center justify-between mb-4">
+              <Dialog.Title className="text-base font-semibold">
+                Mời nhân sự {inviteTarget?.enterprise_name}
+              </Dialog.Title>
+              <Dialog.Close asChild>
+                <button type="button" className="text-slate-400 hover:text-slate-700">
+                  <X className="h-4 w-4" />
+                </button>
+              </Dialog.Close>
+            </div>
+            <div className="space-y-3">
+              <FormField label="Email nhân sự doanh nghiệp" required>
+                <Input
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="hr@doanhnghiep.vn"
+                />
+              </FormField>
+              <FormField label="Họ và tên (nếu tạo tài khoản mới)">
+                <Input
+                  value={inviteName}
+                  onChange={(e) => setInviteName(e.target.value)}
+                  placeholder="Nguyễn Văn A"
+                />
+              </FormField>
+              <FormField label="Vai trò tại doanh nghiệp">
+                <Select
+                  value={inviteRole}
+                  onChange={(e) =>
+                    setInviteRole(e.target.value as 'ADMIN' | 'RECRUITER' | 'SUPERVISOR' | 'VIEWER')
+                  }
+                >
+                  <option value="RECRUITER">RECRUITER (Tuyển dụng & lọc CV)</option>
+                  <option value="SUPERVISOR">SUPERVISOR (Hướng dẫn & chấm thực tập)</option>
+                  <option value="ADMIN">ADMIN (Quản trị viên doanh nghiệp)</option>
+                  <option value="VIEWER">VIEWER (Chỉ xem)</option>
+                </Select>
+              </FormField>
+              <div className="flex justify-end gap-2 pt-2">
+                <Dialog.Close asChild>
+                  <Button variant="outline">Hủy</Button>
+                </Dialog.Close>
+                <Button
+                  disabled={!inviteEmail.trim()}
+                  loading={inviteMutation.isPending}
+                  onClick={() => inviteMutation.mutate()}
+                >
+                  Gửi lời mời kích hoạt
+                </Button>
+              </div>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </div>
+  );
+}

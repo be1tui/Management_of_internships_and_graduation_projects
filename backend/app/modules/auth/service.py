@@ -388,6 +388,11 @@ def consume_password_token(db, token, password, purpose):
         text("INSERT INTO user_settings(user_id) VALUES (:uid) ON CONFLICT (user_id) DO NOTHING"),
         {"uid": uid},
     )
+    if purpose == "ACCOUNT_INVITE":
+        db.execute(
+            text("UPDATE enterprise_members SET active=true WHERE user_id=:uid AND active=false"),
+            {"uid": uid},
+        )
     invalidate_action_tokens(db, uid)
     revoke_all(db, uid, purpose)
     audit(db, uid, purpose)

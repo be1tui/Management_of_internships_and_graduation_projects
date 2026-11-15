@@ -7,6 +7,7 @@ Không ADMIN bypass.
 
 import json
 from datetime import date
+from urllib.parse import urlencode
 from uuid import uuid4
 
 from sqlalchemy import text
@@ -14,18 +15,20 @@ from sqlalchemy import text
 from app.core.exceptions import DomainError
 from app.core.mail import send_action_email
 from app.core.permissions import lock_actor
+from app.core.security import digest_token
 from app.modules.academic.catalog_changes import with_revision
 from app.modules.admin.service import search_pattern
+from app.modules.auth.service import action_token
 
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
 
 
-def _require_training(principal):
-    """Cần TRAINING (toàn trường hoặc một khoa) — không ADMIN bypass."""
-    if not principal.has_role("TRAINING"):
-        raise DomainError(403, "FORBIDDEN", "Cần vai trò Đào tạo để quản lý liên kết doanh nghiệp")
+def _require_manager(principal):
+    """Cần TRAINING hoặc FACULTY để quản lý liên kết doanh nghiệp."""
+    if not (principal.has_role("TRAINING") or principal.has_role("FACULTY")):
+        raise DomainError(403, "FORBIDDEN", "Cần vai trò Đào tạo hoặc Khoa để quản lý liên kết doanh nghiệp")
 
 
 SELECT_PARTNERSHIP = """
@@ -93,8 +96,6 @@ def _audit(db, principal, partnership_id, action, before, after, reason=None):
 
 
 def list_partnerships(db, principal, page, search=None, status=None):
-    _require_training(principal)
-    # enterprise_partnerships không có offering/khoa; mọi TRAINING được đọc, role khác bị chặn.
     cond = "(CAST(:search AS text) IS NULL OR e.legal_name ILIKE :pattern OR e.tax_code ILIKE :pattern OR ep.reference_no ILIKE :pattern)"
     if status:
         cond += " AND ep.status=:status"
@@ -105,6 +106,13 @@ def list_partnerships(db, principal, page, search=None, status=None):
         "offset": page.offset,
         "limit": page.page_size,
     }
+    if principal.has_role("TRAINING") or principal.has_role("FACULTY"):
+        pass
+    elif principal.has_role("ENTERPRISE"):
+        cond += " AND EXISTS (SELECT 1 FROM enterprise_members em WHERE em.enterprise_id = ep.enterprise_id AND em.user_id = :actor_uid AND em.active = true)"
+        params["actor_uid"] = principal.user_id
+    else:
+        raise DomainError(403, "FORBIDDEN", "Không có quyền xem liên kết doanh nghiệp")
     total = db.scalar(
         text(
             "SELECT count(*) FROM enterprise_partnerships ep JOIN enterprises e ON e.id=ep.enterprise_id WHERE "
@@ -136,7 +144,7 @@ def create_partnership(db, principal, payload):
     Không tạo account DN, không thêm thành viên.
     """
     lock_actor(db, principal)
-    _require_training(principal)
+    _require_manager(principal)
 
     reference_no = payload.reference_no.strip()
     valid_from: date = payload.valid_from
@@ -267,7 +275,7 @@ def create_partnership(db, principal, payload):
 def approve_partnership(db, principal, partnership_id, payload):
     """TRAINING duyệt liên kết: PENDING → ACTIVE."""
     lock_actor(db, principal)
-    _require_training(principal)
+    _require_manager(principal)
 
     before = _get_partnership(db, partnership_id, lock=True)
     if _row_to_dict(before)["revision"] != payload.expected_revision:
@@ -323,14 +331,88 @@ def approve_partnership(db, principal, partnership_id, payload):
 # ---------------------------------------------------------------------------
 
 
-def invite_member(db, principal, partnership_id, payload):
-    """TRAINING mời tài khoản thành thành viên DN qua SMTP.
+def _ensure_enterprise_role(db, user_id, bump_authz: bool):
+    role_id = db.scalar(text("SELECT id FROM roles WHERE code='ENTERPRISE'"))
+    if not role_id:
+        return
+    exists = db.scalar(
+        text(
+            "SELECT id FROM user_roles WHERE user_id=:uid AND role_id=:rid AND faculty_id IS NULL AND offering_id IS NULL"
+        ),
+        {"uid": user_id, "rid": role_id},
+    )
+    if not exists:
+        db.execute(
+            text(
+                """INSERT INTO user_roles(user_id, role_id)
+                   VALUES(:uid, :rid)"""
+            ),
+            {"uid": user_id, "rid": role_id},
+        )
+        if bump_authz:
+            db.execute(
+                text("UPDATE users SET authz_version=authz_version+1 WHERE id=:uid"),
+                {"uid": user_id},
+            )
 
-    Người được mời phải là user ACTIVE/INVITED chưa có trong enterprise_members.
-    Chỉ ghi enterprise_members khi SMTP thành công; không tạo account mới.
+
+def _find_or_create_invited_user(db, payload):
+    if payload.user_id is not None:
+        target = (
+            db.execute(
+                text("SELECT * FROM users WHERE id=:uid FOR UPDATE"),
+                {"uid": payload.user_id},
+            )
+            .mappings()
+            .first()
+        )
+        if not target:
+            raise DomainError(404, "USER_NOT_FOUND", "Không tìm thấy tài khoản")
+        return dict(target), False
+
+    email = str(payload.email).strip().lower()
+    target = (
+        db.execute(
+            text("SELECT * FROM users WHERE lower(email)=:email FOR UPDATE"),
+            {"email": email},
+        )
+        .mappings()
+        .first()
+    )
+    if target:
+        return dict(target), True
+
+    base_username = email.split("@", 1)[0][:40] or "enterprise"
+    username = base_username
+    if db.scalar(text("SELECT id FROM users WHERE lower(username)=:u"), {"u": username.lower()}):
+        username = f"{base_username}_{uuid4().hex[:6]}"
+    uid = db.scalar(
+        text(
+            """INSERT INTO users(username, email, status)
+               VALUES(:username, :email, 'INVITED')
+               RETURNING id"""
+        ),
+        {"username": username, "email": email},
+    )
+    _ensure_enterprise_role(db, uid, bump_authz=False)
+    created = (
+        db.execute(text("SELECT * FROM users WHERE id=:uid"), {"uid": uid})
+        .mappings()
+        .one()
+    )
+    return dict(created), True
+
+
+def invite_member(db, principal, partnership_id, payload):
+    """TRAINING/FACULTY mời tài khoản hoặc email thành thành viên DN qua SMTP.
+
+    - Nếu truyền user_id: giữ nguyên kiểm tra user ACTIVE/INVITED.
+    - Nếu truyền email: tìm theo email hoặc tạo tài khoản INVITED + vai trò ENTERPRISE.
+    - Tạo token kích hoạt thật trong auth_action_tokens và gửi link /account/activate.
+    - Chỉ ghi DB (commit) khi SMTP thành công; lỗi SMTP sẽ rollback toàn bộ.
     """
     lock_actor(db, principal)
-    _require_training(principal)
+    _require_manager(principal)
 
     partnership = _get_partnership(db, partnership_id, lock=False)
     if partnership["status"] != "ACTIVE":
@@ -346,46 +428,19 @@ def invite_member(db, principal, partnership_id, payload):
         {"id": partnership_id},
     )
 
-    # Tìm user được mời
-    target = (
-        db.execute(
-            text("SELECT * FROM users WHERE id=:uid FOR UPDATE"),
-            {"uid": payload.user_id},
-        )
-        .mappings()
-        .first()
-    )
-    if not target:
-        raise DomainError(404, "USER_NOT_FOUND", "Không tìm thấy tài khoản")
+    target, via_email = _find_or_create_invited_user(db, payload)
     if target["status"] not in {"ACTIVE", "INVITED"}:
         raise DomainError(409, "USER_INACTIVE", "Tài khoản cần ở trạng thái ACTIVE hoặc INVITED")
+    if via_email:
+        _ensure_enterprise_role(db, target["id"], bump_authz=(target["status"] == "ACTIVE"))
 
     # Không thêm thành viên đã có
     existing = db.scalar(
         text("SELECT id FROM enterprise_members WHERE enterprise_id=:eid AND user_id=:uid"),
-        {"eid": partnership["enterprise_id"], "uid": payload.user_id},
+        {"eid": partnership["enterprise_id"], "uid": target["id"]},
     )
     if existing:
         raise DomainError(409, "ALREADY_MEMBER", "Người dùng đã là thành viên của doanh nghiệp này")
-
-    # Gửi email trước; nếu lỗi thì rollback, không ghi DB thành công giả.
-    from app.core.config import get_settings
-
-    settings = get_settings()
-    invite_link = f"{settings.web_origin}/enterprise/activate"
-
-    try:
-        send_action_email(
-            recipient=target["email"],
-            subject=f"Lời mời tham gia doanh nghiệp đối tác: {partnership['enterprise_name']}",
-            link=invite_link,
-        )
-    except DomainError:
-        raise
-    except Exception as exc:
-        raise DomainError(
-            503, "MAIL_FAILED", "Không gửi được email mời; chưa thêm thành viên"
-        ) from exc
 
     member_id = uuid4()
     db.execute(
@@ -396,10 +451,62 @@ def invite_member(db, principal, partnership_id, payload):
         {
             "id": member_id,
             "eid": partnership["enterprise_id"],
-            "uid": payload.user_id,
+            "uid": target["id"],
             "role": payload.member_role,
         },
     )
+
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    if target["status"] == "INVITED":
+        raw_token = action_token(db, target["id"], "ACCOUNT_INVITE", minutes=7 * 24 * 60)
+        db.execute(
+            text(
+                "UPDATE auth_action_tokens SET metadata_json=CAST(:meta AS jsonb) WHERE token_hash=:hash"
+            ),
+            {
+                "meta": json.dumps({"enterprise_member_id": str(member_id)}),
+                "hash": digest_token(raw_token),
+            },
+        )
+        invite_link = f"{settings.web_origin}/account/activate?{urlencode({'token': raw_token})}"
+    else:
+        raw_token = action_token(db, target["id"], "VERIFY_EMAIL", minutes=7 * 24 * 60)
+        db.execute(
+            text(
+                "UPDATE auth_action_tokens SET metadata_json=CAST(:meta AS jsonb) WHERE token_hash=:hash"
+            ),
+            {
+                "meta": json.dumps(
+                    {
+                        "enterprise_member_id": str(member_id),
+                        "kind": "ENTERPRISE_MEMBER_ACTIVATE",
+                    }
+                ),
+                "hash": digest_token(raw_token),
+            },
+        )
+        invite_link = (
+            f"{settings.web_origin}/account/activate?"
+            + urlencode({"mode": "enterprise-activate", "token": raw_token})
+        )
+
+    try:
+        send_action_email(
+            recipient=target["email"],
+            subject=f"Lời mời tham gia doanh nghiệp đối tác: {partnership['enterprise_name']}",
+            link=invite_link,
+        )
+    except DomainError:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        raise DomainError(
+            503, "MAIL_FAILED", "Không gửi được email mời; chưa thêm thành viên"
+        ) from exc
+
     _audit(
         db,
         principal,
@@ -407,7 +514,7 @@ def invite_member(db, principal, partnership_id, payload):
         "ENTERPRISE_MEMBER_INVITED",
         None,
         {
-            "user_id": str(payload.user_id),
+            "user_id": str(target["id"]),
             "enterprise_id": str(partnership["enterprise_id"]),
             "member_role": payload.member_role,
         },
@@ -418,4 +525,73 @@ def invite_member(db, principal, partnership_id, payload):
         "invited": True,
         "member_id": str(member_id),
         "enterprise_id": str(partnership["enterprise_id"]),
+        "message": f"Đã gửi lời mời kích hoạt tới {target['email']}",
     }
+
+
+def activate_member(db, token: str):
+    """Kích hoạt thành viên doanh nghiệp cho tài khoản đã ACTIVE thông qua token email."""
+    hashed = digest_token(token)
+    action = (
+        db.execute(
+            text(
+                """SELECT * FROM auth_action_tokens
+                   WHERE token_hash=:hash AND purpose='VERIFY_EMAIL' FOR UPDATE"""
+            ),
+            {"hash": hashed},
+        )
+        .mappings()
+        .first()
+    )
+    invalid = DomainError(400, "INVALID_ACTION_TOKEN", "Liên kết kích hoạt không hợp lệ hoặc đã hết hạn")
+    if not action or action["used_at"] is not None:
+        raise invalid
+    expired = db.scalar(text("SELECT :exp <= now()"), {"exp": action["expires_at"]})
+    if expired:
+        raise invalid
+    meta = action["metadata_json"] or {}
+    member_id = meta.get("enterprise_member_id")
+    if meta.get("kind") != "ENTERPRISE_MEMBER_ACTIVATE" or not member_id:
+        raise invalid
+
+    user = (
+        db.execute(text("SELECT * FROM users WHERE id=:uid FOR UPDATE"), {"uid": action["user_id"]})
+        .mappings()
+        .first()
+    )
+    if not user or user["status"] != "ACTIVE":
+        raise invalid
+
+    member = (
+        db.execute(
+            text("SELECT * FROM enterprise_members WHERE id=CAST(:mid AS uuid) AND user_id=:uid FOR UPDATE"),
+            {"mid": member_id, "uid": action["user_id"]},
+        )
+        .mappings()
+        .first()
+    )
+    if not member:
+        raise invalid
+
+    db.execute(
+        text("UPDATE enterprise_members SET active=true, updated_at=now() WHERE id=:mid"),
+        {"mid": member["id"]},
+    )
+    db.execute(
+        text("UPDATE auth_action_tokens SET used_at=now() WHERE id=:id"),
+        {"id": action["id"]},
+    )
+    db.execute(
+        text(
+            """INSERT INTO audit_logs(actor_id,entity,entity_id,action,after_json)
+               VALUES(:actor,'enterprise_members',:id,'ENTERPRISE_MEMBER_ACTIVATED',
+                      CAST(:after AS jsonb))"""
+        ),
+        {
+            "actor": action["user_id"],
+            "id": member["id"],
+            "after": json.dumps({"enterprise_id": str(member["enterprise_id"]), "active": True}),
+        },
+    )
+    db.commit()
+    return {"activated": True, "enterprise_id": str(member["enterprise_id"])}

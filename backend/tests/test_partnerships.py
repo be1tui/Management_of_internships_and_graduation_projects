@@ -192,3 +192,101 @@ def test_invite_member_mail_failure_does_not_create_member(
         )
         == 0
     )
+
+
+def _extract_activate_query(raw_mail: bytes):
+    from email import message_from_bytes
+    from urllib.parse import parse_qs, urlparse
+
+    msg = message_from_bytes(raw_mail)
+    body = msg.get_payload(decode=True).decode("utf-8")
+    link = next(line.strip() for line in body.splitlines() if "/account/activate" in line)
+    return parse_qs(urlparse(link).query)
+
+
+def test_faculty_invite_by_email_creates_enterprise_account_and_activates(
+    client, db, create_user, smtp
+):
+    faculty1 = create_user("FACULTY")
+    faculty2 = create_user("FACULTY")
+    login(client, faculty1)
+    p = create(
+        client,
+        reference_no="HTHT-FAC-01",
+        tax_code="0311112222",
+        enterprise_name="Công ty Phần mềm ABC",
+    )
+    login(client, faculty2)
+    approved = client.patch(
+        f"{BASE}/{p['id']}/approve",
+        json={"expected_revision": p["revision"], "reason": "Khoa duyệt liên kết"},
+    )
+    assert approved.status_code == 200, approved.text
+
+    invite_res = client.post(
+        f"/api/v1/enterprise-partnerships/{p['id']}/invite-member",
+        json={
+            "email": "hr.abc@example.com",
+            "full_name": "HR Công ty ABC",
+            "member_role": "RECRUITER",
+        },
+    )
+    assert invite_res.status_code == 201, invite_res.text
+    assert len(smtp) == 1
+    token = _extract_activate_query(smtp[-1])["token"][0]
+
+    client.cookies.clear()
+    accept_res = client.post(
+        "/api/v1/auth/accept-invitation",
+        json={"token": token, "new_password": "Enterprise#Password123"},
+    )
+    assert accept_res.status_code == 200, accept_res.text
+
+    member_active = db.scalar(
+        text(
+            """SELECT em.active FROM enterprise_members em
+               JOIN users u ON u.id = em.user_id
+               WHERE lower(u.email)='hr.abc@example.com'"""
+        )
+    )
+    assert member_active is True
+
+    login_res = client.post(
+        "/api/v1/auth/login",
+        json={"identifier": "hr.abc@example.com", "password": "Enterprise#Password123"},
+    )
+    assert login_res.status_code == 200, login_res.text
+
+    own_partnerships = client.get(BASE)
+    assert own_partnerships.status_code == 200, own_partnerships.text
+    assert own_partnerships.json()["meta"]["total"] == 1
+    assert own_partnerships.json()["data"][0]["id"] == p["id"]
+
+
+def test_activate_existing_active_user_into_enterprise(client, db, create_user, trainer, smtp):
+    partnership = active_partnership(client, create_user)
+    existing_user = create_user("ENTERPRISE")
+
+    invite_res = client.post(
+        f"/api/v1/enterprise-partnerships/{partnership['id']}/invite-member",
+        json={"email": existing_user["email"], "member_role": "ADMIN"},
+    )
+    assert invite_res.status_code == 201, invite_res.text
+    assert len(smtp) == 1
+    query = _extract_activate_query(smtp[-1])
+    assert query.get("mode") == ["enterprise-activate"]
+    token = query["token"][0]
+
+    client.cookies.clear()
+    act_res = client.post(
+        "/api/v1/enterprise-partnerships/activate-member",
+        json={"token": token},
+    )
+    assert act_res.status_code == 200, act_res.text
+    assert (
+        db.scalar(
+            text("SELECT active FROM enterprise_members WHERE user_id=:uid"),
+            {"uid": existing_user["id"]},
+        )
+        is True
+    )

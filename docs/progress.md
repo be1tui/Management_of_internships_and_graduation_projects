@@ -401,3 +401,13 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
 - **Kiểm tra QA Stack Docker Compose (`scripts/check_qa_stack.py`)**: PASS toàn bộ 6 dịch vụ (`db`, `minio`, `clamav`, `api`, `web`, `mailpit`), xác nhận ClamAV Linux, private MinIO, persistence sau restart, SPA fallback, `/api/v1` proxy và Mailpit SMTP.
 - **Tài liệu nghiệm thu**: Đã cập nhật [acceptance-matrix.md](file:///c:/Users/admin/Downloads/DATN/docs/testing/acceptance-matrix.md) và [test-results.md](file:///c:/Users/admin/Downloads/DATN/docs/testing/test-results.md).
 - **Lưu ý còn lại**: Còn một số luồng phụ chưa chạy browser click-through riêng cho toàn bộ 8 vai trò (đã có backend pytest PASS); `frontend/package-lock.json` của người dùng được giữ nguyên không sửa đổi/commit.
+
+## Sửa đồng bộ luồng Doanh nghiệp – Khoa – Admin (15/11/2026)
+
+- **Backend (`partnership_schemas.py`, `partnership_service.py`, `partnership_router.py`, `auth/service.py`)**:
+  - Cho phép cả `TRAINING` và `FACULTY` quản lý liên kết doanh nghiệp; cho phép `ENTERPRISE` xem liên kết của chính doanh nghiệp mình trên `GET /api/v1/partnerships` (không bị 403 trên trang Hồ sơ doanh nghiệp).
+  - Mở rộng `invite_member` nhận `user_id` hoặc `email` (tự tạo tài khoản `INVITED` + vai trò `ENTERPRISE` nếu chưa có), sinh token thật trong `auth_action_tokens` và gửi link `/account/activate`.
+  - Tự động bật `enterprise_members.active = true` khi kích hoạt qua `/api/v1/auth/accept-invitation` (tài khoản mới) hoặc `POST /api/v1/enterprise-partnerships/activate-member` (tài khoản đã `ACTIVE`).
+- **Frontend (`internships/api.ts`, `ActivateAccountPage.tsx`, `FacultyPartnershipsPage.tsx`)**:
+  - Bổ sung modal mời nhân sự HR (Email, Họ tên, Vai trò DN) khi bấm "Mời nhân sự HR", và hỗ trợ `mode=enterprise-activate` trên trang kích hoạt.
+- **Kiểm thử**: `run_qa_tests.py` (5 file liên kết/tuyển dụng/ứng tuyển/đánh giá DN) **17 passed** trên PostgreSQL 17 Docker; `ruff check backend` **PASS**; `tsc --noEmit` & `vite build` **PASS**.

@@ -4,7 +4,7 @@ from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, EmailStr, Field, field_validator
+from pydantic import ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.modules.auth.schemas import Input
 
@@ -49,5 +49,18 @@ class PartnershipApprove(Input):
 
 class MemberInvite(Input):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    user_id: UUID
+    user_id: UUID | None = None
+    email: EmailStr | None = None
+    full_name: str | None = Field(default=None, min_length=2, max_length=200)
     member_role: Literal["ADMIN", "RECRUITER", "SUPERVISOR", "VIEWER"] = "RECRUITER"
+
+    @model_validator(mode="after")
+    def require_user_or_email(self):
+        if self.user_id is None and self.email is None:
+            raise ValueError("Cần cung cấp user_id hoặc email người được mời")
+        return self
+
+
+class MemberActivate(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    token: str = Field(min_length=16, max_length=255)

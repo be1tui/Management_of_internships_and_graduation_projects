@@ -7,8 +7,10 @@ from sqlalchemy.orm import Session
 from app.core.pagination import Page
 from app.core.permissions import Principal, require_principal
 from app.db.session import get_db
+from app.modules.auth.router import require_same_origin
 from app.modules.internships import partnership_service as service
 from app.modules.internships.partnership_schemas import (
+    MemberActivate,
     MemberInvite,
     PartnershipApprove,
     PartnershipCreate,
@@ -63,3 +65,12 @@ def invite_member(
     db: Session = Depends(get_db),
 ):
     return {"data": service.invite_member(db, principal, partnership_id, payload)}
+
+
+@router.post("/activate-member", dependencies=[Depends(require_same_origin)])
+@alias_router.post("/activate-member", dependencies=[Depends(require_same_origin)])
+def activate_member(
+    payload: MemberActivate,
+    db: Session = Depends(get_db),
+):
+    return {"data": service.activate_member(db, payload.token)}
