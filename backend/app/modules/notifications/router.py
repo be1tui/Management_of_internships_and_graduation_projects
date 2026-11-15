@@ -7,8 +7,9 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import DomainError
 from app.core.pagination import Page
-from app.core.permissions import Principal, lock_actor, require_principal
+from app.core.permissions import Principal, lock_actor, require_principal, require_role
 from app.db.session import get_db
+from app.modules.notifications.scheduler import run_all_maintenance
 
 router = APIRouter(prefix="/api/v1/notifications", tags=["notifications"])
 FIELDS = "id,recipient_id,type,subject,COALESCE(payload_json->>'body','') body,payload_json->>'link' link,read_at,created_at"
@@ -52,3 +53,12 @@ def read(
         raise DomainError(404, "NOT_FOUND", "Không tìm thấy thông báo")
     db.commit()
     return {"data": dict(row)}
+
+
+@router.post("/run-maintenance")
+def trigger_maintenance(
+    principal: Principal = Depends(require_role("ADMIN")),
+    db: Session = Depends(get_db),
+):
+    lock_actor(db, principal)
+    return {"data": run_all_maintenance(db)}
