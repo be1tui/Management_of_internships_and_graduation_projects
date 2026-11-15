@@ -315,3 +315,11 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
 - SV xác nhận (`CONFIRM`/`DECLINE`): kiểm tra chính chủ và chưa hết hạn 72h (quá hạn tự chuyển `EXPIRED` và trả `409 RESERVATION_EXPIRED`). Khi `CONFIRM`, khóa `course_enrollments` tránh race, chuyển `STUDENT_CONFIRMED` và tự động `EXPIRED` các đơn `RESERVED` khác của cùng enrollment để giải phóng quota.
 - Khoa duyệt (`faculty-confirm`): kiểm scope `FACULTY`, đơn đang `STUDENT_CONFIRMED`, tạo `internship_placements` với `source='PARTNER'`, `status='ACTIVE'`, gửi thông báo `PLACEMENT_CONFIRMED` cho sinh viên, ghi `audit_logs` và `approval_events`.
 - Test: `tests/test_application_flow.py` 2 PASS trên PG17 QA (quota đầy, từ chối trả quota, hết hạn 72h, confirm thu hồi đơn khác, khoa ngoài scope 404, khoa duyệt tạo placement PARTNER ACTIVE). Chưa làm transfer nơi thực tập, kích hoạt thành viên DN và UI.
+
+## Phase 5A — danh mục đề tài, GVHD và đề xuất đề tài ĐATN
+
+- Tạo module `backend/app/modules/theses/` (`schemas.py`, `proposal_service.py`, `router.py`, đăng ký trong `main.py`).
+- API: `GET /api/v1/thesis/topics`, `GET /api/v1/thesis/advisors`, `GET/POST /api/v1/thesis/proposals`, `PATCH /api/v1/thesis/proposals/{id}/advisor-review`, `PATCH /api/v1/thesis/proposals/{id}/faculty-approve`.
+- Nghiệp vụ: SV tạo/bổ sung đề xuất theo phiên bản (`topic_proposals` + `topic_proposal_versions`), bắt buộc `docx_file_id` chính chủ `READY` loại DOCX, kiểm tra GVHD có `staff_profiles` + role `ADVISOR` còn hiệu lực và chưa vượt `max_supervisions`. GVHD được phân công duyệt `SUBMITTED` → `ADVISOR_APPROVED`/`CHANGES_REQUESTED`/`REJECTED`; Khoa đúng phạm vi duyệt `ADVISOR_APPROVED` → `APPROVED` tự tạo `thesis_topics` (`APPROVED`), `thesis_assignments` (`ACTIVE`), và gửi thông báo `THESIS_PROPOSAL_APPROVED`.
+- Mở rộng `readable()` trong `files/service.py` để GVHD được phân công và Khoa đúng phạm vi đọc được file DOCX thuyết minh đề tài.
+- Test: `tests/test_thesis_proposals.py` 1 PASS trên PG17 QA (list advisors/topics, kiểm DOCX, revision 1→CHANGES_REQUESTED→revision 2→ADVISOR_APPROVED→FACULTY_APPROVED, ACL file DOCX, tạo topic & assignment). Chưa làm quản lý phân công, báo cáo tuần, nộp bài cuối kỳ và phản biện.

@@ -18,6 +18,7 @@ from app.modules.internships.placement_router import router as placement_router
 from app.modules.internships.posting_router import router as posting_router
 from app.modules.internships.router import router as internships_router
 from app.modules.notifications.router import router as notifications_router
+from app.modules.theses.router import router as theses_router
 
 
 def create_app():
@@ -39,6 +40,7 @@ def create_app():
     app.include_router(grades_router)
     app.include_router(academic_router)
     app.include_router(academic_accounts_router)
+    app.include_router(theses_router)
     return app
 
 
