@@ -12,6 +12,7 @@ from app.modules.files.cv_router import router as cv_router
 from app.modules.files.router import router as files_router
 from app.modules.grades.router import router as grades_router
 from app.modules.health.router import router as health_router
+from app.modules.internships.application_router import router as application_router
 from app.modules.internships.partnership_router import router as partnership_router
 from app.modules.internships.placement_router import router as placement_router
 from app.modules.internships.posting_router import router as posting_router
@@ -31,6 +32,7 @@ def create_app():
     app.include_router(placement_router)
     app.include_router(partnership_router)
     app.include_router(posting_router)
+    app.include_router(application_router)
     app.include_router(auth_router)
     app.include_router(admin_router)
     app.include_router(notifications_router)
