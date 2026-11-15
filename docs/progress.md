@@ -428,3 +428,9 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
   - Thêm mục menu & route `/training/partnerships` cho `TRAINING` (nút Thêm đối tác liên kết + nút Gửi Email tài khoản DN khi đối tác đã `ACTIVE`).
   - Trang `/faculty/partnerships` của `FACULTY` hiển thị danh sách chờ duyệt và nút "Duyệt & Kích hoạt ACTIVE".
 - **Kiểm thử**: `run_qa_tests.py` (7 file liên kết/tuyển dụng/ứng tuyển/đánh giá DN/admin/role) **29 passed** trong 42.00s trên PostgreSQL 17 Docker; `ruff check backend`, `tsc --noEmit`, `vite build` đều **PASS**.
+
+## Dọn sạch thư mục dữ liệu giả `frontend/src/mocks/` (15/11/2026)
+
+- Đã rà soát toàn bộ `frontend/src`, `backend/app` và `tests/e2e`, xác nhận không còn bất kỳ import hay tham chiếu nào tới `frontend/src/mocks/` (`db.ts`, `install-mock.ts`, `router.ts`).
+- Đã xóa sạch thư mục untracked `frontend/src/mocks/` khỏi working tree (không ảnh hưởng tới Frontend, Backend, API hay Database).
+- **Kiểm thử sau khi xóa**: `tsc --noEmit` **PASS**, `vite build` **PASS** (2.395 module), `npm.cmd test --prefix frontend` **8/8 PASS**.
