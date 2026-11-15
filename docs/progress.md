@@ -368,3 +368,28 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
 - Mở rộng `backend/app/modules/internships/` (`submission_schemas.py`, `evaluation_service.py`, `placement_router.py`).
 - API: `POST /api/v1/internship-placements/{placement_id}/evaluation` cho thành viên hoạt động của doanh nghiệp (`enterprise_members.active=true`, không phải `VIEWER`) nộp điểm và nhận xét kèm `signed_file_id` ở trạng thái `READY` cho lượt thực tập `ACTIVE`; chặn nộp trùng (`409 EVALUATION_ALREADY_SUBMITTED`), gửi thông báo `COMPANY_EVALUATION_SUBMITTED` và ghi `audit_logs`.
 - Test: `tests/test_company_evaluation_submit.py` 1 PASS trên PG17 QA.
+
+## Hoàn thiện Phase 7 & 8 — Dashboard SQL thật, chuyển nơi thực tập, đồng bộ Frontend file_id, Scheduler & Xuất báo cáo CSV
+
+- **Dashboard SQL thật (`backend/app/modules/dashboard/`)**:
+  - API `GET /api/v1/dashboard/{role}` truy vấn PostgreSQL thật cho các vai trò `STUDENT`, `FACULTY`, `ADVISOR`, `ENTERPRISE`, `ADMIN`, `TRAINING`, `REVIEWER`, `PANEL`; kiểm tra đúng vai trò từ DB, cách ly dữ liệu theo khoa/doanh nghiệp và không rò rỉ điểm chưa `PUBLISHED` cho sinh viên.
+  - Sửa `frontend/src/pages/student/StudentDashboardPage.tsx` bổ sung trạng thái rỗng an toàn khi sinh viên chưa có `enrollment`.
+  - Test: `tests/test_dashboard.py` 2 PASS trên PG17 QA.
+- **Đồng bộ Enterprise Partnership & Chuyển nơi thực tập (UC-13)**:
+  - Bổ sung alias router `/api/v1/enterprise-partnerships` (`invite-member`) khớp frontend và giữ nguyên `/api/v1/partnerships`.
+  - Thêm `POST /api/v1/internship-placements/{placement_id}/transfer` cho `FACULTY` đúng phạm vi, kiểm tra nguồn `APPROVED`/`CONFIRMED_BY_FACULTY` khớp doanh nghiệp mới, chuyển placement cũ sang `TRANSFERRED` và tạo placement `ACTIVE` mới, ghi `audit_logs`, `approval_events`, `notifications`.
+  - Frontend: sửa `EnterpriseInternsPage.tsx` dùng `FileUploadDropzone` thật (`signed_file_id`) và bỏ prefill `8.5`; sửa `EnterpriseApplicantsPage.tsx` truyền `cv_file_id` cho `FilePreview`.
+  - Test: `tests/test_placement_transfer.py` + `tests/test_partnerships.py` 8 PASS trên PG17 QA.
+- **Đồng bộ toàn bộ Frontend ĐATN & Hội đồng với Backend thật**:
+  - Cập nhật `frontend/src/features/theses/api.ts`, `ThesisPage.tsx`, `WeeklyReportsPage.tsx`, `AdvisorProposalsPage.tsx`, `AdvisorWeeklyReportsPage.tsx`, `FacultyProposalsPage.tsx`, `FacultyDefensesPage.tsx` dùng `docx_file_id`, `file_id`, `report_file_id`, `slide_file_id` thật và bỏ các giá trị hardcode (`usr-advisor-1`, `usr-panel-1`, `usr-faculty-1`).
+- **Scheduler bảo trì & Xuất báo cáo CSV (UC-24, UC-33, UC-35, TC-64)**:
+  - Thêm `backend/app/modules/notifications/scheduler.py` và `POST /api/v1/notifications/run-maintenance` (`ADMIN`): tự động hết hạn giữ chỗ 72h (`EXPIRED`) giải phóng quota và gửi thông báo nhắc hạn/trễ hạn báo cáo tuần (chống gửi trùng trong 24h).
+  - Thêm `backend/app/modules/reports/` với `GET /api/v1/reports/{internships,thesis-progress,grades}.csv` xuất UTF-8 BOM, chống CSV formula injection và cách ly theo phạm vi `FACULTY`/`TRAINING`.
+  - Test: `tests/test_scheduler_and_reports.py` 1 PASS trên PG17 QA.
+- **Kiểm thử tổng hợp cuối phiên**:
+  - `backend/.venv/Scripts/python.exe scripts/run_qa_tests.py`: **206 passed** trên PostgreSQL 17 Docker QA (cùng MinIO & ClamAV thật).
+  - `ruff check .`: **All checks passed**.
+  - `npm.cmd test --prefix frontend`: **8 passed**.
+  - `npm.cmd run lint --prefix frontend` (`tsc --noEmit`) & `npm.cmd run build --prefix frontend`: **PASS**.
+  - OpenAPI & Coverage (`docs/api/openapi.json`, `docs/api/coverage.md`): **125/126** endpoint frontend đã khai báo (còn 1 `PATCH /student-cvs/{cvId}/default` đã bỏ theo G46).
+  - Ghi chú còn lại: chưa chạy lại browser E2E (`scripts/run_qa_tests.py --browser`) cho các màn hình ĐATN/Hội đồng/Điểm sau khi đồng bộ và chưa diễn tập backup/restore trên môi trường production.
