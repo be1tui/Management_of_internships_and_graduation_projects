@@ -1,4 +1,4 @@
-# Tiến độ triển khai DATN
+﻿# Tiến độ triển khai DATN
 
 ## Trạng thái ngày 15/11/2026
 
@@ -286,3 +286,10 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
 - Test đúng role, ownership, bản hiện tại/lịch sử, lọc version chưa công bố, lịch sử phúc khảo, snapshot sai, ngưỡng trên điểm đã làm tròn và dữ liệu rỗng: **13 passed** trên PostgreSQL 17 QA. Ruff PASS; Pylance không có diagnostics ở source/router. Warning Starlette/httpx có sẵn.
 - Không đổi DDL, UI hay sửa `frontend/package-lock.json`; OpenAPI, coverage và TC-89 cập nhật. UC-31 vẫn IN_PROGRESS (chưa có E2E toàn bộ); UC-32, resolve appeal, `grade_change_requests` và final-grade versioning còn TODO.
 - Lát cắt dùng shape `{current, history, appeals}` hiện có của FE nên chọn enrollment mới nhất có final-grade record; xem xét trải nghiệm nhiều enrollment cần API/UI riêng, không suy diễn thành đã nghiệm thu toàn UC-31.
+
+## Phase 4C — liên kết doanh nghiệp PARTNER (partnership + mời thành viên)
+
+- Thêm `GET/POST /api/v1/partnerships`, `PATCH /api/v1/partnerships/{id}/approve`, `POST /api/v1/partnerships/{id}/members` (`backend/app/modules/internships/partnership_*.py`, đăng ký trong `main.py`). Chỉ TRAINING, không ADMIN bypass.
+- Tạo liên kết PENDING: tái dùng `enterprises` theo mã số thuế (khác tên/không ACTIVE → 409), chặn trùng `reference_no`, file hợp đồng phải READY đã quét và là PDF/DOCX. Duyệt PENDING→ACTIVE cần `expected_revision`, chặn người tạo tự duyệt, liên kết đã hết hạn, trạng thái sai; ghi audit + approval.
+- Mời thành viên: chỉ liên kết ACTIVE, user ACTIVE/INVITED chưa là thành viên; gửi SMTP thật trước, lỗi mail thì không tạo `enterprise_members`; thành viên tạo với `active=false`.
+- Test: `tests/test_partnerships.py` 7 PASS; toàn bộ backend 188 PASS trên PG17 QA (sau khi bật MinIO/ClamAV QA). Chưa có UI, đăng tin/duyệt tin, nộp CV, quota/reserve/transfer, kích hoạt thành viên (PARTNER vẫn IN_PROGRESS, không phải nghiệm thu V1).
