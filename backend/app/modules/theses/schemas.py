@@ -119,3 +119,63 @@ class WeeklyReviewInput(Input):
     decision: Literal["APPROVED", "NEEDS_REVISION", "REJECTED"]
     comment: str = Field(min_length=3, max_length=2000)
     revision_due_at: str | None = None
+
+
+class ThesisSubmissionCreate(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    report_file_id: UUID
+    slide_file_id: UUID | None = None
+    product_url: str | None = Field(default=None, max_length=1000)
+    github_url: str | None = Field(default=None, max_length=1000)
+    commit_sha: str | None = Field(default=None, max_length=100)
+
+    @field_validator("product_url", "github_url", "commit_sha", mode="before")
+    @classmethod
+    def blanks(cls, v):
+        return None if isinstance(v, str) and not v.strip() else v
+
+
+class ThesisSubmissionVerify(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    decision: Literal["VERIFIED", "CHANGES_REQUESTED"]
+    reason: str = Field(min_length=5, max_length=2000)
+
+
+class RubricItemInput(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    criterion: str = Field(min_length=2, max_length=300)
+    max_score: float = Field(gt=0, le=10)
+    score: float = Field(ge=0, le=10)
+    comment: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def check_bounds(self):
+        if self.score > self.max_score:
+            raise ValueError("Điểm tiêu chí không được vượt quá điểm tối đa")
+        return self
+
+
+class AdvisorEvaluationCreate(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    rubric_items: list[RubricItemInput] = Field(min_length=1, max_length=30)
+    defense_recommendation: Literal["READY", "NOT_READY", "NEEDS_REVISION"]
+    comments: str = Field(min_length=5, max_length=5000)
+
+
+class ReviewerAssignCreate(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    assignment_id: UUID
+    reviewer_id: UUID
+
+
+class ReviewerEvaluationCreate(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    conclusion: Literal["ACCEPT", "REVISION_REQUIRED", "NOT_READY"]
+    comments: str = Field(min_length=5, max_length=5000)
+    rubric_items: list[RubricItemInput] = Field(default_factory=list, max_length=30)

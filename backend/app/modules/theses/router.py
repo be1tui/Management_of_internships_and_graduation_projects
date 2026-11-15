@@ -7,13 +7,23 @@ from sqlalchemy.orm import Session
 from app.core.pagination import Page
 from app.core.permissions import Principal, require_principal
 from app.db.session import get_db
-from app.modules.theses import assignment_service, proposal_service, weekly_service
+from app.modules.theses import (
+    assignment_service,
+    proposal_service,
+    submission_service,
+    weekly_service,
+)
 from app.modules.theses.schemas import (
+    AdvisorEvaluationCreate,
     AdvisorProposalReview,
     DefenseEligibilityInput,
     FacultyProposalApprove,
     ProposalCreate,
     ReassignAdvisorInput,
+    ReviewerAssignCreate,
+    ReviewerEvaluationCreate,
+    ThesisSubmissionCreate,
+    ThesisSubmissionVerify,
     WeeklyReportVersionCreate,
     WeeklyReviewInput,
 )
@@ -155,3 +165,86 @@ def review_weekly_version(
     db: Session = Depends(get_db),
 ):
     return {"data": weekly_service.review_weekly_version(db, principal, version_id, payload)}
+
+
+@router.get("/thesis/assignments/{assignment_id}/submissions")
+def get_thesis_submission(
+    assignment_id: UUID,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": submission_service.get_thesis_submission(db, principal, assignment_id)}
+
+
+@router.post("/thesis/assignments/{assignment_id}/submissions", status_code=201)
+def submit_thesis_final(
+    assignment_id: UUID,
+    payload: ThesisSubmissionCreate,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": submission_service.submit_thesis_final(db, principal, assignment_id, payload)}
+
+
+@router.patch("/thesis/submissions/{submission_id}/verify")
+def verify_thesis_submission(
+    submission_id: UUID,
+    payload: ThesisSubmissionVerify,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {
+        "data": submission_service.verify_thesis_submission(db, principal, submission_id, payload)
+    }
+
+
+@router.get("/advisor-evaluations")
+def list_advisor_evaluations(
+    page: Annotated[Page, Query()],
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    rows, total = submission_service.list_advisor_evaluations(db, principal, page)
+    return {"data": rows, "meta": page.meta(total)}
+
+
+@router.post("/thesis/assignments/{assignment_id}/advisor-evaluation", status_code=201)
+def submit_advisor_evaluation(
+    assignment_id: UUID,
+    payload: AdvisorEvaluationCreate,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {
+        "data": submission_service.submit_advisor_evaluation(db, principal, assignment_id, payload)
+    }
+
+
+@router.get("/reviewer-assignments")
+def list_reviewer_assignments(
+    page: Annotated[Page, Query()],
+    scope: Literal["me", "faculty"] = "me",
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    rows, total = submission_service.list_reviewer_assignments(db, principal, scope, page)
+    return {"data": rows, "meta": page.meta(total)}
+
+
+@router.post("/reviewer-assignments", status_code=201)
+def assign_reviewer(
+    payload: ReviewerAssignCreate,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": submission_service.assign_reviewer(db, principal, payload)}
+
+
+@router.post("/reviewer-assignments/{ra_id}/evaluation", status_code=201)
+def submit_reviewer_evaluation(
+    ra_id: UUID,
+    payload: ReviewerEvaluationCreate,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": submission_service.submit_reviewer_evaluation(db, principal, ra_id, payload)}

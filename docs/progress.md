@@ -331,3 +331,12 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
 - API báo cáo tuần: `GET /api/v1/thesis/assignments/{id}/weekly-calendar`, `GET /api/v1/weekly-reports`, `POST /api/v1/thesis/assignments/{id}/weekly-reports/{week_no}/versions` (tạo phiên bản mới kèm `FILE` chính chủ `READY` hoặc `GITHUB` link, tự đánh dấu `is_late` nếu quá `effective_due_at`, khóa tuần khi đã `REVIEWED`/`CLOSED`), `POST /api/v1/weekly-report-versions/{version_id}/review` (đúng GVHD duyệt `APPROVED`/`NEEDS_REVISION`/`REJECTED`, gửi notification cho sinh viên).
 - Mở rộng `readable()` trong `files/service.py` cho GVHD được giao và Khoa đúng phạm vi tải file minh chứng tuần.
 - Test: `tests/test_thesis_weekly.py` 1 PASS trên PG17 QA (đổi GVHD thu hồi quyền GVHD cũ, nộp v1→NEEDS_REVISION→nộp v2→APPROVED→WEEK_LOCKED, ACL file tuần, set defense_eligibility). Chưa làm nộp bài ĐATN cuối kỳ, phản biện, hội đồng và điểm tổng kết.
+
+## Phase 5C — nộp bài ĐATN cuối kỳ, đánh giá GVHD và phân công phản biện
+
+- Thêm `submission_service.py` trong `backend/app/modules/theses/`, bổ sung schemas trong `schemas.py` và routes trong `router.py`.
+- API bài nộp ĐATN: `GET/POST /api/v1/thesis/assignments/{id}/submissions`, `PATCH /api/v1/thesis/submissions/{id}/verify` (nộp theo phiên bản `thesis_submission_versions` với file `READY` PDF/DOCX/PPTX, Khoa xác minh `CHANGES_REQUESTED`/`VERIFIED`, khóa nộp lại sau `VERIFIED`).
+- API đánh giá GVHD: `GET /api/v1/advisor-evaluations`, `POST /api/v1/thesis/assignments/{id}/advisor-evaluation` (chấm theo `rubric_items`, tổng điểm 0..10, chặn nộp trùng).
+- API phản biện: `GET/POST /api/v1/reviewer-assignments`, `POST /api/v1/reviewer-assignments/{id}/evaluation` (Khoa phân công phản biện độc lập khác GVHD, thỏa trigger `trg_independent_reviewer`, gửi thông báo `REVIEWER_ASSIGNED`; phản biện nộp kết luận `ACCEPT`/`REVISION_REQUIRED`/`NOT_READY` và rubric).
+- Mở rộng `readable()` trong `files/service.py` để phản biện được phân công, GVHD và Khoa đọc được `report_file_id` và `slide_file_id`.
+- Test: `tests/test_thesis_submissions_review.py` 1 PASS trên PG17 QA. Chưa làm Phase 6 (Hội đồng bảo vệ) và Phase 7 (Tổng hợp/khóa/công bố điểm & phúc khảo).

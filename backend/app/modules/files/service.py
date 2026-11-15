@@ -136,6 +136,36 @@ def readable(db, principal, file_id):
         {"id": file_id, "owner": row["owner_id"], "actor": principal.user_id},
     ):
         return dict(row)
+    if row and db.scalar(
+        text(
+            """SELECT EXISTS(
+                SELECT 1 FROM thesis_submission_versions tsv
+                JOIN thesis_submissions ts ON ts.id=tsv.submission_id
+                JOIN thesis_assignments ta ON ta.id=ts.assignment_id
+                JOIN course_enrollments ce ON ce.id=ta.enrollment_id
+                JOIN course_offerings o ON o.id=ce.offering_id
+                WHERE (tsv.report_file_id=:id OR tsv.slide_file_id=:id) AND ce.student_id=:owner
+                  AND ((ta.advisor_id=:actor AND EXISTS(
+                          SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+                          WHERE ur.user_id=:actor AND r.code='ADVISOR'
+                            AND (ur.valid_from IS NULL OR ur.valid_from<=now())
+                            AND (ur.valid_to IS NULL OR ur.valid_to>now())))
+                       OR EXISTS(
+                          SELECT 1 FROM reviewer_assignments ra
+                          JOIN user_roles ur ON ur.user_id=ra.reviewer_id
+                          JOIN roles r ON r.id=ur.role_id
+                          WHERE ra.assignment_id=ta.id AND ra.reviewer_id=:actor AND ra.status<>'CANCELLED'
+                            AND r.code='REVIEWER'
+                            AND (ur.valid_from IS NULL OR ur.valid_from<=now())
+                            AND (ur.valid_to IS NULL OR ur.valid_to>now()))
+                       OR """
+            + faculty_scope()
+            + ")"
+            + ")"
+        ),
+        {"id": file_id, "owner": row["owner_id"], "actor": principal.user_id},
+    ):
+        return dict(row)
     raise DomainError(404, "NOT_FOUND", "Không tìm thấy file trong phạm vi được cấp")
 
 
