@@ -11,6 +11,7 @@ from app.db.session import get_db
 from app.modules.internships import evaluation_service, grade_service
 from app.modules.internships import placement_service as service
 from app.modules.internships.submission_schemas import (
+    CompanyEvaluationSubmit,
     EvaluationReview,
     FinalSubmission,
     InternshipGradeApprove,
@@ -104,6 +105,18 @@ def submit(
     db: Session = Depends(get_db),
 ):
     return {"data": service.submit(db, principal, placement_id, payload)}
+
+
+@router.post("/internship-placements/{placement_id}/evaluation", status_code=201)
+def submit_company_evaluation(
+    placement_id: UUID,
+    payload: CompanyEvaluationSubmit,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {
+        "data": evaluation_service.submit_company_evaluation(db, principal, placement_id, payload)
+    }
 
 
 @router.patch("/internship-submissions/{submission_id}/verify")

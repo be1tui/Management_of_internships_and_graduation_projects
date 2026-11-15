@@ -173,3 +173,120 @@ def verify(db, principal, evaluation_id, payload):
     result = placements.submission(db, sid, "faculty")["company_evaluation"]
     db.commit()
     return result
+
+
+def submit_company_evaluation(db, principal, placement_id, payload):
+    lock_actor(db, principal)
+    placement = (
+        db.execute(
+            text(
+                """SELECT p.*, e.student_id, e.offering_id, e.status AS enrollment_status
+                FROM internship_placements p
+                JOIN course_enrollments e ON e.id=p.enrollment_id
+                WHERE p.id=:pid
+                FOR UPDATE OF p"""
+            ),
+            {"pid": placement_id},
+        )
+        .mappings()
+        .first()
+    )
+    if placement is None:
+        raise DomainError(404, "NOT_FOUND", "Không tìm thấy lượt thực tập")
+
+    member = (
+        db.execute(
+            text(
+                """SELECT em.id, em.member_role, u.username
+                FROM enterprise_members em
+                JOIN users u ON u.id=em.user_id
+                WHERE em.enterprise_id=:eid AND em.user_id=:uid AND em.active=TRUE"""
+            ),
+            {"eid": placement["enterprise_id"], "uid": principal.user_id},
+        )
+        .mappings()
+        .first()
+    )
+    if member is None or member["member_role"] == "VIEWER":
+        raise DomainError(403, "FORBIDDEN", "Bạn không có quyền nộp đánh giá cho doanh nghiệp này")
+    if placement["status"] != "ACTIVE":
+        raise DomainError(409, "PLACEMENT_NOT_ACTIVE", "Lượt thực tập không ở trạng thái ACTIVE")
+
+    if db.scalar(
+        text(
+            """SELECT EXISTS(
+                SELECT 1 FROM company_evaluations
+                WHERE placement_id=:pid AND status IN ('SUBMITTED','VERIFIED')
+            )"""
+        ),
+        {"pid": placement_id},
+    ):
+        raise DomainError(
+            409,
+            "EVALUATION_ALREADY_SUBMITTED",
+            "Doanh nghiệp đã nộp phiếu đánh giá cho lượt thực tập này",
+        )
+
+    signed_file_id = payload.signed_file_id
+    if signed_file_id is None:
+        raise DomainError(
+            422, "EVALUATION_FILE_REQUIRED", "Cần cung cấp signed_file_id hợp lệ ở trạng thái READY"
+        )
+    f = (
+        db.execute(
+            text(
+                """SELECT id, owner_id, status, mime_type, size_bytes
+                FROM files WHERE id=:fid"""
+            ),
+            {"fid": signed_file_id},
+        )
+        .mappings()
+        .first()
+    )
+    if f is None or f["status"] != "READY":
+        raise DomainError(422, "EVALUATION_FILE_NOT_READY", "Tệp phiếu đánh giá chưa sẵn sàng")
+    if f["owner_id"] not in (principal.user_id, placement["student_id"]):
+        raise DomainError(403, "FORBIDDEN", "Không có quyền dùng tệp phiếu đánh giá này")
+
+    row = dict(
+        db.execute(
+            text(
+                """INSERT INTO company_evaluations(
+                    placement_id, score, signed_file_id, evaluator_name, evaluator_notes, status
+                ) VALUES(
+                    :pid, :score, :fid, :name, :notes, 'SUBMITTED'
+                ) RETURNING *"""
+            ),
+            {
+                "pid": placement_id,
+                "score": payload.score,
+                "fid": signed_file_id,
+                "name": member["username"],
+                "notes": payload.evaluator_notes,
+            },
+        )
+        .mappings()
+        .one()
+    )
+    placements.audit(
+        db,
+        principal,
+        "company_evaluations",
+        row["id"],
+        "COMPANY_EVALUATION_SUBMITTED",
+        {"placement_id": str(placement_id), "score": str(payload.score)},
+    )
+    db.execute(
+        text(
+            """INSERT INTO notifications(recipient_id, type, subject, payload_json)
+            VALUES(:uid, 'COMPANY_EVALUATION_SUBMITTED', 'Doanh nghiệp đã gửi đánh giá thực tập', CAST(:payload AS jsonb))"""
+        ),
+        {
+            "uid": placement["student_id"],
+            "payload": json.dumps(
+                {"placement_id": str(placement_id), "evaluation_id": str(row["id"])}
+            ),
+        },
+    )
+    db.commit()
+    return row

@@ -72,3 +72,11 @@ class InternshipGradeCorrection(Input):
     expected_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
     score: Decimal = Field(ge=0, le=10, max_digits=4, decimal_places=2)
     reason: str = Field(min_length=10, max_length=2000)
+
+
+class CompanyEvaluationSubmit(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    score: Decimal = Field(ge=0, le=10, max_digits=4, decimal_places=2)
+    evaluator_notes: str = Field(min_length=5, max_length=2000)
+    signed_file_id: UUID | None = None
+    signed_file_name: str | None = Field(default=None, max_length=255)

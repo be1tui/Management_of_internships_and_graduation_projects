@@ -362,3 +362,9 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
 - API: `GET /api/v1/grade-appeals`, `PATCH /api/v1/grade-appeals/{id}/resolve`, `GET /api/v1/grade-change-requests`, `POST /api/v1/grade-change-requests/{id}/apply`.
 - Nghiệp vụ: `TRAINING`/`FACULTY` đúng phạm vi xử lý phúc khảo `SUBMITTED`/`IN_REVIEW` → `ACCEPTED`/`REJECTED` (chặn xử lý trùng `409 APPEAL_ALREADY_RESOLVED`); khi `ACCEPTED` tự động tạo `grade_change_requests` trạng thái `APPROVED` gắn `old_grade_id`. Khi `apply`, khóa `course_enrollments` và `final_grades` gốc, tính lại `datn_score`/`final_score`/`final_display_score` theo `policy_snapshot`, chuyển bản cũ `is_current=false` và chèn phiên bản mới `version + 1` (`PUBLISHED`, `is_current=true`), cập nhật `grade_change_requests` → `APPLIED`, gửi notification và ghi `audit_logs`/`approval_events`.
 - Test: `tests/test_grade_change_requests.py` 1 PASS trên PG17 QA (nộp 2 phúc khảo, từ chối 1 + chặn xử lý lại, chấp nhận 1 tạo `grade_change_requests`, áp dụng tạo `final_grades` v2 giữ nguyên lịch sử v1 cho `/grades/me`).
+
+## Bổ sung Phase 4 — doanh nghiệp nộp phiếu đánh giá thực tập
+
+- Mở rộng `backend/app/modules/internships/` (`submission_schemas.py`, `evaluation_service.py`, `placement_router.py`).
+- API: `POST /api/v1/internship-placements/{placement_id}/evaluation` cho thành viên hoạt động của doanh nghiệp (`enterprise_members.active=true`, không phải `VIEWER`) nộp điểm và nhận xét kèm `signed_file_id` ở trạng thái `READY` cho lượt thực tập `ACTIVE`; chặn nộp trùng (`409 EVALUATION_ALREADY_SUBMITTED`), gửi thông báo `COMPANY_EVALUATION_SUBMITTED` và ghi `audit_logs`.
+- Test: `tests/test_company_evaluation_submit.py` 1 PASS trên PG17 QA.
