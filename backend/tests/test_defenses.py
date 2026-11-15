@@ -9,8 +9,8 @@ from tests.test_auth import login
 from tests.test_files import file_services as file_services_fixture  # noqa: F401
 from tests.test_files import pdf, upload
 from tests.test_thesis_proposals import BASE as THESIS_BASE
-from tests.test_thesis_proposals import thesis_setup  # noqa: F401
-from tests.test_thesis_weekly import assigned_setup  # noqa: F401
+from tests.test_thesis_proposals import thesis_setup as thesis_setup_fixture  # noqa: F401
+from tests.test_thesis_weekly import assigned_setup as assigned_setup_fixture  # noqa: F401
 
 BASE = "/api/v1/defense"
 
@@ -23,6 +23,16 @@ def school(request):
 @pytest.fixture
 def file_services(request):
     return request.getfixturevalue("file_services_fixture")
+
+
+@pytest.fixture
+def thesis_setup(request):
+    return request.getfixturevalue("thesis_setup_fixture")
+
+
+@pytest.fixture
+def assigned_setup(request):
+    return request.getfixturevalue("assigned_setup_fixture")
 
 
 def test_defense_panel_schedule_conflict_scores_minutes_and_close(
