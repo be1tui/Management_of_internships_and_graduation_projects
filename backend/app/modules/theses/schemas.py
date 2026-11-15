@@ -66,3 +66,56 @@ class FacultyProposalApprove(Input):
         if self.decision == "REJECTED" and (not self.reason or len(self.reason) < 5):
             raise ValueError("Từ chối đề xuất bắt buộc nhập lý do (>=5 ký tự)")
         return self
+
+
+class ReassignAdvisorInput(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    advisor_id: UUID
+    reason: str = Field(default="Điều chỉnh giảng viên hướng dẫn", min_length=5, max_length=2000)
+
+
+class DefenseEligibilityInput(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    defense_eligibility: Literal["READY", "NOT_READY"]
+    reason: str = Field(min_length=5, max_length=2000)
+
+
+class WeeklyEvidenceInput(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    type: Literal["FILE", "GITHUB"]
+    file_id: UUID | None = None
+    github_url: str | None = Field(default=None, max_length=1000)
+    branch: str | None = Field(default=None, max_length=200)
+    commit_sha: str | None = Field(default=None, max_length=100)
+    pull_request_url: str | None = Field(default=None, max_length=1000)
+    evidence_note: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def validate_evidence(self):
+        if self.type == "FILE" and not self.file_id:
+            raise ValueError("Minh chứng FILE bắt buộc có file_id")
+        if self.type == "GITHUB" and not (self.github_url or self.pull_request_url):
+            raise ValueError("Minh chứng GITHUB bắt buộc có github_url hoặc pull_request_url")
+        return self
+
+
+class WeeklyReportVersionCreate(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    completed_tasks: str = Field(min_length=5, max_length=5000)
+    issues: str = Field(default="", max_length=5000)
+    next_plan: str = Field(min_length=5, max_length=5000)
+    progress_percent: int = Field(ge=0, le=100)
+    evidences: list[WeeklyEvidenceInput] = Field(default_factory=list, max_length=10)
+    submit_now: bool = True
+
+
+class WeeklyReviewInput(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    decision: Literal["APPROVED", "NEEDS_REVISION", "REJECTED"]
+    comment: str = Field(min_length=3, max_length=2000)
+    revision_due_at: str | None = None

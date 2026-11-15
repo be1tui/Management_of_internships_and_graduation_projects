@@ -323,3 +323,11 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
 - Nghiệp vụ: SV tạo/bổ sung đề xuất theo phiên bản (`topic_proposals` + `topic_proposal_versions`), bắt buộc `docx_file_id` chính chủ `READY` loại DOCX, kiểm tra GVHD có `staff_profiles` + role `ADVISOR` còn hiệu lực và chưa vượt `max_supervisions`. GVHD được phân công duyệt `SUBMITTED` → `ADVISOR_APPROVED`/`CHANGES_REQUESTED`/`REJECTED`; Khoa đúng phạm vi duyệt `ADVISOR_APPROVED` → `APPROVED` tự tạo `thesis_topics` (`APPROVED`), `thesis_assignments` (`ACTIVE`), và gửi thông báo `THESIS_PROPOSAL_APPROVED`.
 - Mở rộng `readable()` trong `files/service.py` để GVHD được phân công và Khoa đúng phạm vi đọc được file DOCX thuyết minh đề tài.
 - Test: `tests/test_thesis_proposals.py` 1 PASS trên PG17 QA (list advisors/topics, kiểm DOCX, revision 1→CHANGES_REQUESTED→revision 2→ADVISOR_APPROVED→FACULTY_APPROVED, ACL file DOCX, tạo topic & assignment). Chưa làm quản lý phân công, báo cáo tuần, nộp bài cuối kỳ và phản biện.
+
+## Phase 5B — quản lý phân công ĐATN và báo cáo tiến độ tuần
+
+- Thêm `assignment_service.py`, `weekly_service.py` trong `backend/app/modules/theses/`, bổ sung schemas trong `schemas.py` và routes trong `router.py`.
+- API phân công: `GET /api/v1/thesis/assignments`, `PATCH /api/v1/thesis/assignments/{id}/advisor` (`FACULTY` đổi GVHD còn hiệu lực & chưa đầy `max_supervisions`), `PATCH /api/v1/thesis/assignments/{id}/defense-eligibility` (`ADVISOR` được giao hoặc `FACULTY` đúng khoa đặt `READY`/`NOT_READY` kèm lý do).
+- API báo cáo tuần: `GET /api/v1/thesis/assignments/{id}/weekly-calendar`, `GET /api/v1/weekly-reports`, `POST /api/v1/thesis/assignments/{id}/weekly-reports/{week_no}/versions` (tạo phiên bản mới kèm `FILE` chính chủ `READY` hoặc `GITHUB` link, tự đánh dấu `is_late` nếu quá `effective_due_at`, khóa tuần khi đã `REVIEWED`/`CLOSED`), `POST /api/v1/weekly-report-versions/{version_id}/review` (đúng GVHD duyệt `APPROVED`/`NEEDS_REVISION`/`REJECTED`, gửi notification cho sinh viên).
+- Mở rộng `readable()` trong `files/service.py` cho GVHD được giao và Khoa đúng phạm vi tải file minh chứng tuần.
+- Test: `tests/test_thesis_weekly.py` 1 PASS trên PG17 QA (đổi GVHD thu hồi quyền GVHD cũ, nộp v1→NEEDS_REVISION→nộp v2→APPROVED→WEEK_LOCKED, ACL file tuần, set defense_eligibility). Chưa làm nộp bài ĐATN cuối kỳ, phản biện, hội đồng và điểm tổng kết.
