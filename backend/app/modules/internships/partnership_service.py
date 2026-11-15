@@ -434,13 +434,23 @@ def invite_member(db, principal, partnership_id, payload):
     if via_email:
         _ensure_enterprise_role(db, target["id"], bump_authz=(target["status"] == "ACTIVE"))
 
-    # Không thêm thành viên đã có
+    # Không thêm thành viên đã có hoặc vượt quá 1 tài khoản / doanh nghiệp
     existing = db.scalar(
         text("SELECT id FROM enterprise_members WHERE enterprise_id=:eid AND user_id=:uid"),
         {"eid": partnership["enterprise_id"], "uid": target["id"]},
     )
     if existing:
         raise DomainError(409, "ALREADY_MEMBER", "Người dùng đã là thành viên của doanh nghiệp này")
+    other_member = db.scalar(
+        text("SELECT id FROM enterprise_members WHERE enterprise_id=:eid LIMIT 1"),
+        {"eid": partnership["enterprise_id"]},
+    )
+    if other_member:
+        raise DomainError(
+            409,
+            "ENTERPRISE_ACCOUNT_EXISTS",
+            "Mỗi doanh nghiệp liên kết chỉ được cấp tối đa 1 tài khoản truy cập",
+        )
 
     member_id = uuid4()
     db.execute(

@@ -189,6 +189,74 @@ def resend_invite(db, principal, uid):
     db.commit()
 
 
+def _sync_enterprise_on_user_status(db, actor_id, uid, new_status):
+    """Đồng bộ trạng thái doanh nghiệp, liên kết và tin tuyển dụng theo tài khoản DN (mô hình 1 DN = 1 tài khoản)."""
+    enterprise_ids = db.scalars(
+        text("SELECT enterprise_id FROM enterprise_members WHERE user_id=:uid"),
+        {"uid": uid},
+    ).all()
+    if not enterprise_ids:
+        return
+    if new_status in {"LOCKED", "SUSPENDED", "DISABLED"}:
+        db.execute(
+            text("UPDATE enterprise_members SET active=false, updated_at=now() WHERE user_id=:uid AND active=true"),
+            {"uid": uid},
+        )
+        for eid in enterprise_ids:
+            other_active = db.scalar(
+                text(
+                    """SELECT 1 FROM enterprise_members em
+                       JOIN users u ON u.id = em.user_id
+                       WHERE em.enterprise_id=:eid AND em.user_id<>:uid
+                         AND em.active=true AND u.status='ACTIVE'
+                       LIMIT 1"""
+                ),
+                {"eid": eid, "uid": uid},
+            )
+            if other_active:
+                continue
+            db.execute(
+                text("UPDATE enterprises SET status='SUSPENDED', updated_at=now() WHERE id=:eid AND status='ACTIVE'"),
+                {"eid": eid},
+            )
+            db.execute(
+                text(
+                    "UPDATE enterprise_partnerships SET status='SUSPENDED', updated_at=now() WHERE enterprise_id=:eid AND status='ACTIVE'"
+                ),
+                {"eid": eid},
+            )
+            db.execute(
+                text(
+                    """UPDATE internship_postings
+                       SET status='CLOSED', updated_at=now()
+                       WHERE partnership_id IN (SELECT id FROM enterprise_partnerships WHERE enterprise_id=:eid)
+                         AND status IN ('DRAFT','PENDING_REVIEW','PUBLISHED')"""
+                ),
+                {"eid": eid},
+            )
+            audit(db, actor_id, "ENTERPRISE_SUSPENDED_BY_USER_LOCK", eid)
+    elif new_status == "ACTIVE":
+        db.execute(
+            text("UPDATE enterprise_members SET active=true, updated_at=now() WHERE user_id=:uid AND active=false"),
+            {"uid": uid},
+        )
+        for eid in enterprise_ids:
+            db.execute(
+                text("UPDATE enterprises SET status='ACTIVE', updated_at=now() WHERE id=:eid AND status='SUSPENDED'"),
+                {"eid": eid},
+            )
+            db.execute(
+                text(
+                    """UPDATE enterprise_partnerships
+                       SET status='ACTIVE', updated_at=now()
+                       WHERE enterprise_id=:eid AND status='SUSPENDED'
+                         AND verified_by IS NOT NULL AND valid_to >= CURRENT_DATE"""
+                ),
+                {"eid": eid},
+            )
+            audit(db, actor_id, "ENTERPRISE_RESTORED_BY_USER_UNLOCK", eid)
+
+
 def change_status(db, principal, uid, payload):
     db.execute(text("SELECT pg_advisory_xact_lock(41770102)"))
     require_admin_after_lock(db, principal)
@@ -213,6 +281,7 @@ def change_status(db, principal, uid, payload):
         ),
         {"status": payload.status, "uid": uid},
     )
+    _sync_enterprise_on_user_status(db, principal.user_id, uid, payload.status)
     revoke_all(db, uid, "STATUS_CHANGED")
     db.execute(
         text(

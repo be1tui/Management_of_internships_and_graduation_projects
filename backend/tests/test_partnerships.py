@@ -251,11 +251,7 @@ def test_faculty_invite_by_email_creates_enterprise_account_and_activates(
     )
     assert member_active is True
 
-    login_res = client.post(
-        "/api/v1/auth/login",
-        json={"identifier": "hr.abc@example.com", "password": "Enterprise#Password123"},
-    )
-    assert login_res.status_code == 200, login_res.text
+    login(client, {"username": "hr.abc@example.com"}, password="Enterprise#Password123")
 
     own_partnerships = client.get(BASE)
     assert own_partnerships.status_code == 200, own_partnerships.text
@@ -289,4 +285,142 @@ def test_activate_existing_active_user_into_enterprise(client, db, create_user, 
             {"uid": existing_user["id"]},
         )
         is True
+    )
+
+
+def test_one_enterprise_allows_only_one_account(client, create_user, trainer, smtp):
+    partnership = active_partnership(client, create_user)
+    first = client.post(
+        f"/api/v1/enterprise-partnerships/{partnership['id']}/invite-member",
+        json={"email": "only1@company.vn", "member_role": "ADMIN"},
+    )
+    assert first.status_code == 201, first.text
+
+    second = client.post(
+        f"/api/v1/enterprise-partnerships/{partnership['id']}/invite-member",
+        json={"email": "second@company.vn", "member_role": "RECRUITER"},
+    )
+    assert second.status_code == 409
+    assert second.json()["error"]["code"] == "ENTERPRISE_ACCOUNT_EXISTS"
+
+
+def test_admin_locking_enterprise_user_suspends_enterprise_and_closes_postings(
+    client, db, create_user, smtp
+):
+    from datetime import date, timedelta
+
+    faculty1 = create_user("FACULTY")
+    faculty2 = create_user("FACULTY")
+    admin = create_user("ADMIN")
+    student = create_user("STUDENT")
+
+    login(client, faculty1)
+    p = create(
+        client,
+        reference_no="HTHT-LOCK-01",
+        tax_code="0388889999",
+        enterprise_name="Công ty Khóa Tự Động",
+    )
+    login(client, faculty2)
+    approved = client.patch(
+        f"{BASE}/{p['id']}/approve",
+        json={"expected_revision": p["revision"], "reason": "Khoa duyệt liên kết"},
+    )
+    assert approved.status_code == 200, approved.text
+
+    inv = client.post(
+        f"/api/v1/enterprise-partnerships/{p['id']}/invite-member",
+        json={"email": "hr.lock@company.vn", "member_role": "ADMIN"},
+    )
+    assert inv.status_code == 201, inv.text
+    token = _extract_activate_query(smtp[-1])["token"][0]
+
+    client.cookies.clear()
+    acc = client.post(
+        "/api/v1/auth/accept-invitation",
+        json={"token": token, "new_password": "Enterprise#LockPass123"},
+    )
+    assert acc.status_code == 200, acc.text
+
+    ent_uid = db.scalar(
+        text("SELECT id FROM users WHERE lower(email)='hr.lock@company.vn'")
+    )
+
+    # DN tạo và đăng tin PUBLISHED
+    due_at = (date.today() + timedelta(days=10)).isoformat() + "T17:00:00+07:00"
+    login(client, {"username": "hr.lock@company.vn"}, password="Enterprise#LockPass123")
+    created_post = client.post(
+        "/api/v1/internship-postings",
+        json={
+            "title": "Thực tập Backend FastAPI",
+            "position_name": "Backend Intern",
+            "quota": 2,
+            "due_at": due_at,
+        },
+    )
+    assert created_post.status_code == 201, created_post.text
+    posting_id = created_post.json()["data"]["id"]
+    assert client.post(f"/api/v1/internship-postings/{posting_id}/submit").status_code == 200
+
+    login(client, faculty1)
+    mod_res = client.patch(
+        f"/api/v1/internship-postings/{posting_id}/moderate",
+        json={"decision": "APPROVE", "reason": "Duyệt đăng tuyển"},
+    )
+    assert mod_res.status_code == 200, mod_res.text
+
+    # Sinh viên nhìn thấy tin đang mở
+    login(client, student)
+    visible = client.get("/api/v1/internship-postings", params={"status": "PUBLISHED"}).json()
+    assert any(row["id"] == posting_id for row in visible["data"])
+
+    # Admin khóa tài khoản DN -> khóa luôn DN, partnership và đóng/ẩn bài đăng
+    login(client, admin)
+    lock_res = client.patch(
+        f"/api/v1/admin/users/{ent_uid}/status",
+        json={"status": "DISABLED", "reason": "Doanh nghiệp ngừng hợp tác thực tập"},
+    )
+    assert lock_res.status_code == 200, lock_res.text
+
+    ent_status = db.scalar(
+        text("SELECT status FROM enterprises WHERE id=:eid"),
+        {"eid": p["enterprise_id"]},
+    )
+    part_status = db.scalar(
+        text("SELECT status FROM enterprise_partnerships WHERE id=:pid"),
+        {"pid": p["id"]},
+    )
+    post_status = db.scalar(
+        text("SELECT status FROM internship_postings WHERE id=:pid"),
+        {"pid": posting_id},
+    )
+    assert ent_status == "SUSPENDED"
+    assert part_status == "SUSPENDED"
+    assert post_status == "CLOSED"
+
+    # Sinh viên không còn thấy tin đã ẩn
+    login(client, student)
+    visible_after = client.get("/api/v1/internship-postings", params={"status": "PUBLISHED"}).json()
+    assert not any(row["id"] == posting_id for row in visible_after["data"])
+
+    # Admin mở khóa lại tài khoản -> khôi phục DN và partnership (tin vẫn CLOSED)
+    login(client, admin)
+    unlock_res = client.patch(
+        f"/api/v1/admin/users/{ent_uid}/status",
+        json={"status": "ACTIVE", "reason": "Gia hạn hợp tác lại"},
+    )
+    assert unlock_res.status_code == 200, unlock_res.text
+    assert (
+        db.scalar(text("SELECT status FROM enterprises WHERE id=:eid"), {"eid": p["enterprise_id"]})
+        == "ACTIVE"
+    )
+    assert (
+        db.scalar(
+            text("SELECT status FROM enterprise_partnerships WHERE id=:pid"), {"pid": p["id"]}
+        )
+        == "ACTIVE"
+    )
+    assert (
+        db.scalar(text("SELECT status FROM internship_postings WHERE id=:pid"), {"pid": posting_id})
+        == "CLOSED"
     )

@@ -411,3 +411,10 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
 - **Frontend (`internships/api.ts`, `ActivateAccountPage.tsx`, `FacultyPartnershipsPage.tsx`)**:
   - Bổ sung modal mời nhân sự HR (Email, Họ tên, Vai trò DN) khi bấm "Mời nhân sự HR", và hỗ trợ `mode=enterprise-activate` trên trang kích hoạt.
 - **Kiểm thử**: `run_qa_tests.py` (5 file liên kết/tuyển dụng/ứng tuyển/đánh giá DN) **17 passed** trên PostgreSQL 17 Docker; `ruff check backend` **PASS**; `tsc --noEmit` & `vite build` **PASS**.
+
+## Mô hình 1 Doanh nghiệp – 1 Tài khoản và tự động khóa DN khi Admin khóa user (15/11/2026)
+
+- **Backend (`partnership_service.py`, `admin/service.py`)**:
+  - Giới hạn mỗi doanh nghiệp liên kết chỉ được cấp tối đa 1 tài khoản truy cập (`409 ENTERPRISE_ACCOUNT_EXISTS`).
+  - Khi `ADMIN` đổi trạng thái tài khoản doanh nghiệp sang `LOCKED`/`SUSPENDED`/`DISABLED`, hệ thống tự động đặt `enterprise_members.active = false`, `enterprises.status = 'SUSPENDED'`, `enterprise_partnerships.status = 'SUSPENDED'`, đóng các tin tuyển dụng `DRAFT`/`PENDING_REVIEW`/`PUBLISHED` sang `CLOSED` và ghi audit log; đồng thời giữ nguyên `internship_placements` của sinh viên đang thực tập. Khi `ADMIN` mở lại `ACTIVE`, khôi phục `enterprises` và `enterprise_partnerships` (nếu còn hạn và đã từng duyệt).
+- **Kiểm thử**: `run_qa_tests.py` (7 file liên kết/tuyển dụng/ứng tuyển/đánh giá DN/admin pagination/role management) **29 passed** trên PostgreSQL 17 Docker; `ruff check backend` **PASS**.
