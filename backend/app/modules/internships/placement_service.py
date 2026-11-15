@@ -407,3 +407,167 @@ def review(db, principal, submission_id, payload):
     result = submission(db, submission_id, "faculty")
     db.commit()
     return result
+
+
+def transfer(db, principal, placement_id, payload):
+    lock_actor(db, principal)
+    row = placement(db, principal, placement_id, "faculty", lock=True)
+    if row["status"] not in {"ACTIVE", "PENDING"}:
+        raise DomainError(
+            409,
+            "PLACEMENT_NOT_TRANSFERRABLE",
+            "Chỉ được chuyển nơi thực tập khi lượt thực tập đang ACTIVE hoặc PENDING",
+        )
+    if row["enrollment_status"] != "ACTIVE" or row["offering_status"] not in {"OPEN", "ACTIVE"}:
+        raise DomainError(
+            409,
+            "OFFERING_OR_ENROLLMENT_INACTIVE",
+            "Đợt học phần hoặc lượt ghi danh không còn ở trạng thái hoạt động",
+        )
+    ent = (
+        db.execute(
+            text("SELECT id, legal_name, status FROM enterprises WHERE id=:eid"),
+            {"eid": payload.new_enterprise_id},
+        )
+        .mappings()
+        .first()
+    )
+    if not ent or ent["status"] != "ACTIVE":
+        raise DomainError(404, "ENTERPRISE_NOT_FOUND", "Không tìm thấy doanh nghiệp tiếp nhận hợp lệ")
+
+    app_id = payload.application_id if payload.source == "PARTNER" else None
+    req_id = payload.request_id if payload.source == "EXTERNAL" else None
+    if payload.source == "EXTERNAL":
+        if req_id is None:
+            raise DomainError(
+                422,
+                "REQUEST_ID_REQUIRED",
+                "Chuyển sang nơi thực tập EXTERNAL cần gắn request_id đã được duyệt cho doanh nghiệp mới",
+            )
+        valid_req = db.scalar(
+            text(
+                """SELECT EXISTS(
+                    SELECT 1 FROM external_company_requests
+                    WHERE id=:rid AND enrollment_id=:eid AND enterprise_id=:ent AND status='APPROVED'
+                )"""
+            ),
+            {"rid": req_id, "eid": row["enrollment_id"], "ent": payload.new_enterprise_id},
+        )
+        if not valid_req:
+            raise DomainError(
+                409,
+                "EXTERNAL_REQUEST_NOT_APPROVED",
+                "Hồ sơ doanh nghiệp tự tìm chưa được duyệt hoặc không khớp doanh nghiệp mới",
+            )
+    if payload.source == "PARTNER":
+        if app_id is None:
+            raise DomainError(
+                422,
+                "APPLICATION_ID_REQUIRED",
+                "Chuyển sang nơi thực tập PARTNER cần gắn application_id đã xác nhận cho doanh nghiệp mới",
+            )
+        valid_app = db.scalar(
+            text(
+                """SELECT EXISTS(
+                    SELECT 1 FROM internship_applications a
+                    JOIN internship_postings p ON p.id=a.posting_id
+                    JOIN enterprise_partnerships ep ON ep.id=p.partnership_id
+                    WHERE a.id=:aid AND a.enrollment_id=:eid AND ep.enterprise_id=:ent
+                      AND a.status='CONFIRMED_BY_FACULTY'
+                )"""
+            ),
+            {"aid": app_id, "eid": row["enrollment_id"], "ent": payload.new_enterprise_id},
+        )
+        if not valid_app:
+            raise DomainError(
+                409,
+                "APPLICATION_NOT_CONFIRMED",
+                "Đơn ứng tuyển chưa được Khoa xác nhận cho doanh nghiệp mới",
+            )
+
+    db.execute(
+        text(
+            "UPDATE internship_placements SET status='TRANSFERRED', transfer_reason=:reason, updated_at=now() WHERE id=:id"
+        ),
+        {"id": placement_id, "reason": payload.reason},
+    )
+    new_row = (
+        db.execute(
+            text(
+                """INSERT INTO internship_placements(
+                    enrollment_id, enterprise_id, source, application_id, request_id,
+                    supervisor_name, supervisor_email, start_date, end_date,
+                    status, faculty_approved_by, faculty_approved_at
+                ) VALUES (
+                    :eid, :ent, :source, :app_id, :req_id,
+                    :sup_name, :sup_email, :start_date, :end_date,
+                    'ACTIVE', :actor, now()
+                ) RETURNING id"""
+            ),
+            {
+                "eid": row["enrollment_id"],
+                "ent": payload.new_enterprise_id,
+                "source": payload.source,
+                "app_id": app_id,
+                "req_id": req_id,
+                "sup_name": payload.supervisor_name,
+                "sup_email": payload.supervisor_email,
+                "start_date": payload.start_date,
+                "end_date": payload.end_date,
+                "actor": principal.user_id,
+            },
+        )
+        .mappings()
+        .one()
+    )
+    audit(
+        db,
+        principal,
+        "internship_placements",
+        placement_id,
+        "PLACEMENT_TRANSFERRED",
+        {
+            "old_placement_id": str(placement_id),
+            "new_placement_id": str(new_row["id"]),
+            "new_enterprise_id": str(payload.new_enterprise_id),
+            "reason": payload.reason,
+        },
+    )
+    db.execute(
+        text(
+            """INSERT INTO approval_events(entity_type,entity_id,action,actor_id,reason,before_json,after_json)
+               VALUES('internship_placements',:id,'TRANSFER',:actor,:reason,CAST(:before AS jsonb),CAST(:after AS jsonb))"""
+        ),
+        {
+            "id": placement_id,
+            "actor": principal.user_id,
+            "reason": payload.reason,
+            "before": json.dumps({"status": row["status"], "enterprise_id": str(row["enterprise_id"])}),
+            "after": json.dumps(
+                {
+                    "status": "TRANSFERRED",
+                    "new_placement_id": str(new_row["id"]),
+                    "new_enterprise_id": str(payload.new_enterprise_id),
+                }
+            ),
+        },
+    )
+    db.execute(
+        text(
+            """INSERT INTO notifications(recipient_id,type,subject,payload_json)
+               VALUES(:uid,'PLACEMENT_TRANSFERRED','Khoa đã chuyển nơi thực tập cho bạn',CAST(:payload AS jsonb))"""
+        ),
+        {
+            "uid": row["student_id"],
+            "payload": json.dumps(
+                {
+                    "old_placement_id": str(placement_id),
+                    "new_placement_id": str(new_row["id"]),
+                    "enterprise_name": ent["legal_name"],
+                }
+            ),
+        },
+    )
+    result = placement(db, principal, new_row["id"], "faculty")
+    db.commit()
+    return result

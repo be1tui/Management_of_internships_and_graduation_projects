@@ -1,8 +1,9 @@
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, HttpUrl, model_validator
+from pydantic import ConfigDict, EmailStr, Field, HttpUrl, model_validator
 
 from app.modules.auth.schemas import Input
 
@@ -80,3 +81,22 @@ class CompanyEvaluationSubmit(Input):
     evaluator_notes: str = Field(min_length=5, max_length=2000)
     signed_file_id: UUID | None = None
     signed_file_name: str | None = Field(default=None, max_length=255)
+
+
+class PlacementTransfer(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    new_enterprise_id: UUID
+    source: Literal["PARTNER", "EXTERNAL"] = "EXTERNAL"
+    application_id: UUID | None = None
+    request_id: UUID | None = None
+    start_date: date
+    end_date: date
+    supervisor_name: str | None = Field(default=None, max_length=200)
+    supervisor_email: EmailStr | None = None
+    reason: str = Field(min_length=5, max_length=2000)
+
+    @model_validator(mode="after")
+    def validate_dates(self):
+        if self.end_date < self.start_date:
+            raise ValueError("Ngày kết thúc phải sau hoặc bằng ngày bắt đầu")
+        return self

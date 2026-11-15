@@ -16,6 +16,7 @@ from app.modules.internships.submission_schemas import (
     FinalSubmission,
     InternshipGradeApprove,
     InternshipGradeCorrection,
+    PlacementTransfer,
     SubmissionReview,
 )
 
@@ -117,6 +118,16 @@ def submit_company_evaluation(
     return {
         "data": evaluation_service.submit_company_evaluation(db, principal, placement_id, payload)
     }
+
+
+@router.post("/internship-placements/{placement_id}/transfer", status_code=201)
+def transfer_placement(
+    placement_id: UUID,
+    payload: PlacementTransfer,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.transfer(db, principal, placement_id, payload)}
 
 
 @router.patch("/internship-submissions/{submission_id}/verify")

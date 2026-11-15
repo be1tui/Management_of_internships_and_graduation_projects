@@ -15,11 +15,13 @@ from app.modules.internships.partnership_schemas import (
 )
 
 router = APIRouter(prefix="/api/v1/partnerships", tags=["partnerships"])
+alias_router = APIRouter(prefix="/api/v1/enterprise-partnerships", tags=["partnerships"])
 
 Status = Literal["DRAFT", "PENDING", "ACTIVE", "SUSPENDED", "EXPIRED", "TERMINATED"]
 
 
 @router.get("")
+@alias_router.get("")
 def list_partnerships(
     page: Annotated[Page, Query()],
     search: str | None = Query(None, max_length=200),
@@ -32,6 +34,7 @@ def list_partnerships(
 
 
 @router.post("", status_code=201)
+@alias_router.post("", status_code=201)
 def create_partnership(
     payload: PartnershipCreate,
     principal: Principal = Depends(require_principal),
@@ -41,6 +44,7 @@ def create_partnership(
 
 
 @router.patch("/{partnership_id}/approve")
+@alias_router.patch("/{partnership_id}/approve")
 def approve_partnership(
     partnership_id: UUID,
     payload: PartnershipApprove,
@@ -51,6 +55,7 @@ def approve_partnership(
 
 
 @router.post("/{partnership_id}/members", status_code=201)
+@alias_router.post("/{partnership_id}/invite-member", status_code=201)
 def invite_member(
     partnership_id: UUID,
     payload: MemberInvite,
