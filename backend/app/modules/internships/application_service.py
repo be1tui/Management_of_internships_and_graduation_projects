@@ -288,3 +288,353 @@ def list_applications(db, principal, scope, page, status=None):
         params,
     ).mappings()
     return [_row_to_dict(r) for r in rows], total
+
+
+ALLOWED_DECISION_TRANSITIONS = {
+    "APPLIED": {"IN_REVIEW", "INTERVIEW", "REJECTED", "RESERVED"},
+    "IN_REVIEW": {"INTERVIEW", "REJECTED", "RESERVED"},
+    "INTERVIEW": {"REJECTED", "RESERVED"},
+}
+
+
+def decide_application(db, principal, application_id, payload):
+    lock_actor(db, principal)
+    member = _require_enterprise_member(db, principal, roles=("ADMIN", "RECRUITER"))
+    before = _get_application(db, application_id, lock=True)
+    if before["enterprise_id"] != member["enterprise_id"]:
+        raise DomainError(403, "FORBIDDEN", "Không có quyền xử lý đơn của doanh nghiệp khác")
+    if (
+        payload.expected_row_version is not None
+        and before["row_version"] != payload.expected_row_version
+    ):
+        raise DomainError(
+            409, "STALE_APPLICATION", "Đơn ứng tuyển đã thay đổi; tải lại trước khi xử lý"
+        )
+    allowed = ALLOWED_DECISION_TRANSITIONS.get(before["status"], set())
+    if payload.status not in allowed:
+        raise DomainError(
+            409,
+            "INVALID_TRANSITION",
+            f"Không thể chuyển từ {before['status']} sang {payload.status}",
+        )
+
+    reserved_until_sql = "NULL"
+    if payload.status == "RESERVED":
+        # Khóa posting để kiểm tra quota đồng thời an toàn
+        posting = (
+            db.execute(
+                text(
+                    """SELECT p.id, p.quota, p.status, ep.status partnership_status, ep.valid_from, ep.valid_to
+                    FROM internship_postings p
+                    JOIN enterprise_partnerships ep ON ep.id = p.partnership_id
+                    WHERE p.id=:pid FOR UPDATE OF p"""
+                ),
+                {"pid": before["posting_id"]},
+            )
+            .mappings()
+            .one()
+        )
+        today = date.today()
+        if (
+            posting["status"] != "PUBLISHED"
+            or posting["partnership_status"] != "ACTIVE"
+            or not (posting["valid_from"] <= today <= posting["valid_to"])
+        ):
+            raise DomainError(
+                409, "POSTING_NOT_ACTIVE", "Tin tuyển hoặc liên kết không còn hiệu lực"
+            )
+        used = db.scalar(
+            text(
+                """SELECT count(*) FROM internship_applications
+                WHERE posting_id=:pid
+                  AND (status IN ('STUDENT_CONFIRMED','CONFIRMED_BY_FACULTY')
+                       OR (status='RESERVED' AND reserved_until > now()))"""
+            ),
+            {"pid": before["posting_id"]},
+        )
+        if used >= posting["quota"]:
+            raise DomainError(409, "POSTING_QUOTA_FULL", "Tin tuyển đã hết chỉ tiêu (quota)")
+        reserved_until_sql = "now() + interval '72 hours'"
+
+    db.execute(
+        text(
+            f"""UPDATE internship_applications
+               SET status=:status,
+                   reserved_until={reserved_until_sql},
+                   decided_at=now(),
+                   row_version=row_version + 1,
+                   updated_at=now()
+               WHERE id=:id"""
+        ),
+        {"id": application_id, "status": payload.status},
+    )
+    _audit(
+        db,
+        principal,
+        application_id,
+        "APPLICATION_DECIDED",
+        {"status": before["status"], "row_version": before["row_version"]},
+        {"status": payload.status, "note": payload.note},
+        payload.note or f"Doanh nghiệp chuyển trạng thái đơn sang {payload.status}",
+    )
+    result = _row_to_dict(_get_application(db, application_id))
+    db.commit()
+    return result
+
+
+def confirm_offer(db, principal, application_id, payload):
+    lock_actor(db, principal)
+    if not principal.has_role("STUDENT"):
+        raise DomainError(403, "FORBIDDEN", "Chỉ sinh viên mới được xác nhận đề nghị thực tập")
+
+    before = _get_application(db, application_id, lock=True)
+    if before["student_id"] != principal.user_id:
+        raise DomainError(404, "NOT_FOUND", "Không tìm thấy đề nghị tiếp nhận")
+    if (
+        payload.expected_row_version is not None
+        and before["row_version"] != payload.expected_row_version
+    ):
+        raise DomainError(
+            409, "STALE_APPLICATION", "Đề nghị đã thay đổi; tải lại trước khi xác nhận"
+        )
+    if before["status"] != "RESERVED":
+        raise DomainError(
+            409,
+            "INVALID_TRANSITION",
+            f"Chỉ xác nhận đề nghị ở trạng thái RESERVED (hiện: {before['status']})",
+        )
+
+    # Khóa enrollment để serialize các lần xác nhận của cùng sinh viên
+    db.execute(
+        text("SELECT id FROM course_enrollments WHERE id=:eid FOR UPDATE"),
+        {"eid": before["enrollment_id"]},
+    )
+
+    is_expired = db.scalar(
+        text("SELECT reserved_until <= now() FROM internship_applications WHERE id=:id"),
+        {"id": application_id},
+    )
+    if is_expired:
+        db.execute(
+            text(
+                "UPDATE internship_applications SET status='EXPIRED', row_version=row_version+1, updated_at=now() WHERE id=:id"
+            ),
+            {"id": application_id},
+        )
+        _audit(
+            db,
+            principal,
+            application_id,
+            "APPLICATION_EXPIRED",
+            {"status": "RESERVED"},
+            {"status": "EXPIRED"},
+            "Đề nghị giữ chỗ 72h đã hết hạn",
+        )
+        db.commit()
+        raise DomainError(409, "RESERVATION_EXPIRED", "Đề nghị giữ chỗ đã hết hạn 72 giờ")
+
+    if payload.decision == "DECLINE":
+        db.execute(
+            text(
+                """UPDATE internship_applications
+                   SET status='STUDENT_DECLINED', row_version=row_version+1, updated_at=now()
+                   WHERE id=:id"""
+            ),
+            {"id": application_id},
+        )
+        _audit(
+            db,
+            principal,
+            application_id,
+            "APPLICATION_DECLINED",
+            {"status": "RESERVED"},
+            {"status": "STUDENT_DECLINED"},
+            "Sinh viên từ chối đề nghị thực tập",
+        )
+        result = _row_to_dict(_get_application(db, application_id))
+        db.commit()
+        return result
+
+    # CONFIRM
+    if db.scalar(
+        text(
+            "SELECT EXISTS(SELECT 1 FROM internship_placements WHERE enrollment_id=:eid AND status IN ('ACTIVE','PENDING'))"
+        ),
+        {"eid": before["enrollment_id"]},
+    ):
+        raise DomainError(
+            409, "PLACEMENT_ALREADY_ACTIVE", "Bạn đã có vị trí thực tập trong đợt này"
+        )
+    if db.scalar(
+        text(
+            "SELECT EXISTS(SELECT 1 FROM internship_applications WHERE enrollment_id=:eid AND id<>:id AND status IN ('STUDENT_CONFIRMED','CONFIRMED_BY_FACULTY'))"
+        ),
+        {"eid": before["enrollment_id"], "id": application_id},
+    ):
+        raise DomainError(409, "ALREADY_CONFIRMED", "Bạn đã xác nhận một đề nghị thực tập khác")
+
+    db.execute(
+        text(
+            """UPDATE internship_applications
+               SET status='STUDENT_CONFIRMED', student_confirmed_at=now(),
+                   row_version=row_version+1, updated_at=now()
+               WHERE id=:id"""
+        ),
+        {"id": application_id},
+    )
+    # Thu hồi các đề nghị RESERVED khác của cùng enrollment để trả lại quota
+    other_ids = db.scalars(
+        text(
+            """UPDATE internship_applications
+               SET status='EXPIRED', row_version=row_version+1, updated_at=now()
+               WHERE enrollment_id=:eid AND id<>:id AND status='RESERVED'
+               RETURNING id"""
+        ),
+        {"eid": before["enrollment_id"], "id": application_id},
+    ).all()
+    for oid in other_ids:
+        _audit(
+            db,
+            principal,
+            oid,
+            "APPLICATION_SUPERSEDED",
+            {"status": "RESERVED"},
+            {"status": "EXPIRED"},
+            "Tự động hết hiệu lực do sinh viên đã xác nhận nơi thực tập khác",
+        )
+
+    _audit(
+        db,
+        principal,
+        application_id,
+        "APPLICATION_CONFIRMED",
+        {"status": "RESERVED"},
+        {"status": "STUDENT_CONFIRMED"},
+        "Sinh viên xác nhận tiếp nhận thực tập",
+    )
+    result = _row_to_dict(_get_application(db, application_id))
+    db.commit()
+    return result
+
+
+def faculty_confirm_application(db, principal, application_id, payload=None):
+    from app.modules.internships.external_service import faculty_scope
+
+    lock_actor(db, principal)
+    if not principal.has_role("FACULTY"):
+        raise DomainError(403, "FORBIDDEN", "Cần vai trò Khoa để xác nhận phân công thực tập")
+
+    before = _get_application(db, application_id, lock=True)
+    # Kiểm tra scope khoa/offering
+    allowed_scope = db.scalar(
+        text(
+            "SELECT EXISTS(SELECT 1 FROM course_offerings o WHERE o.id=:oid AND "
+            + faculty_scope("o")
+            + ")"
+        ),
+        {"oid": before["offering_id"], "actor": principal.user_id},
+    )
+    if not allowed_scope:
+        raise DomainError(404, "NOT_FOUND", "Không tìm thấy hồ sơ trong phạm vi khoa/đợt được cấp")
+
+    if (
+        payload
+        and payload.expected_row_version is not None
+        and before["row_version"] != payload.expected_row_version
+    ):
+        raise DomainError(409, "STALE_APPLICATION", "Hồ sơ đã thay đổi; tải lại trước khi xác nhận")
+    if before["status"] != "STUDENT_CONFIRMED":
+        raise DomainError(
+            409,
+            "INVALID_TRANSITION",
+            f"Chỉ xác nhận hồ sơ đang ở trạng thái STUDENT_CONFIRMED (hiện: {before['status']})",
+        )
+
+    # Khóa enrollment và kiểm tra chưa có placement ACTIVE/PENDING
+    db.execute(
+        text("SELECT id FROM course_enrollments WHERE id=:eid FOR UPDATE"),
+        {"eid": before["enrollment_id"]},
+    )
+    if db.scalar(
+        text(
+            "SELECT EXISTS(SELECT 1 FROM internship_placements WHERE enrollment_id=:eid AND status IN ('ACTIVE','PENDING'))"
+        ),
+        {"eid": before["enrollment_id"]},
+    ):
+        raise DomainError(409, "PLACEMENT_EXISTS", "Sinh viên đã có vị trí thực tập trong đợt này")
+
+    dates = (
+        db.execute(
+            text(
+                """SELECT COALESCE(p.start_date, o.start_at::date) start_date,
+                          COALESCE(p.end_date, o.end_at::date) end_date
+                   FROM internship_postings p, course_offerings o
+                   WHERE p.id=:pid AND o.id=:oid"""
+            ),
+            {"pid": before["posting_id"], "oid": before["offering_id"]},
+        )
+        .mappings()
+        .one()
+    )
+
+    db.execute(
+        text(
+            """UPDATE internship_applications
+               SET status='CONFIRMED_BY_FACULTY', row_version=row_version+1, updated_at=now()
+               WHERE id=:id"""
+        ),
+        {"id": application_id},
+    )
+    placement_id = uuid4()
+    db.execute(
+        text(
+            """INSERT INTO internship_placements(
+                id, enrollment_id, enterprise_id, source, application_id,
+                start_date, end_date, status, faculty_approved_by, faculty_approved_at
+            ) VALUES (
+                :id, :eid, :ent, 'PARTNER', :aid,
+                :start_d, :end_d, 'ACTIVE', :actor, now()
+            )"""
+        ),
+        {
+            "id": placement_id,
+            "eid": before["enrollment_id"],
+            "ent": before["enterprise_id"],
+            "aid": application_id,
+            "start_d": dates["start_date"],
+            "end_d": dates["end_date"],
+            "actor": principal.user_id,
+        },
+    )
+    reason = (
+        payload.reason if payload and payload.reason else None
+    ) or "Khoa xác nhận tiếp nhận thực tập đối tác"
+    _audit(
+        db,
+        principal,
+        application_id,
+        "APPLICATION_FACULTY_CONFIRMED",
+        {"status": "STUDENT_CONFIRMED"},
+        {"status": "CONFIRMED_BY_FACULTY", "placement_id": str(placement_id)},
+        reason,
+    )
+    db.execute(
+        text(
+            """INSERT INTO notifications(recipient_id, type, subject, payload_json)
+            VALUES(:uid, 'PLACEMENT_CONFIRMED', 'Khoa đã xác nhận vị trí thực tập đối tác', CAST(:payload AS jsonb))"""
+        ),
+        {
+            "uid": before["student_id"],
+            "payload": json.dumps(
+                {
+                    "placement_id": str(placement_id),
+                    "application_id": str(application_id),
+                    "enterprise_name": before["enterprise_name"],
+                }
+            ),
+        },
+    )
+    result = _row_to_dict(_get_application(db, application_id))
+    result["placement_id"] = str(placement_id)
+    db.commit()
+    return result

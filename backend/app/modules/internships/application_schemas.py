@@ -39,3 +39,30 @@ class ApplicationCreate(Input):
         if not self.consent_accepted:
             raise ValueError("Cần đồng ý chia sẻ CV cho doanh nghiệp")
         return self
+
+
+class ApplicationDecision(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    status: Literal["IN_REVIEW", "INTERVIEW", "REJECTED", "RESERVED"]
+    note: str | None = Field(default=None, max_length=2000)
+    expected_row_version: int | None = Field(default=None, ge=1)
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def blank_note(cls, v):
+        return None if isinstance(v, str) and not v.strip() else v
+
+
+class ApplicationConfirm(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    decision: Literal["CONFIRM", "DECLINE"]
+    expected_row_version: int | None = Field(default=None, ge=1)
+
+
+class FacultyConfirmApplication(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    reason: str | None = Field(default=None, max_length=2000)
+    expected_row_version: int | None = Field(default=None, ge=1)
