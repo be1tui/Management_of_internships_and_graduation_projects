@@ -113,6 +113,7 @@ class PolicyConfig(Input):
     max_redefenses_in_offering: int = Field(default=1, ge=0, le=20)
     max_weekly_revisions: int = Field(default=3, ge=0, le=100)
     revision_days: int = Field(default=7, ge=1, le=365)
+    appeal_window_days: int | None = Field(default=None, ge=1, le=365)
 
 
 class PolicyCreate(Input):

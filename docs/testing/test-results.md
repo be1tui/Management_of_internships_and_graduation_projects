@@ -165,3 +165,9 @@ Chưa chạy migration/API/E2E ở thời điểm commit kiểm kê. Xem các c�
 - `backend/.venv/Scripts/python.exe scripts/run_qa_tests.py tests/test_internship_grade_approval.py tests/test_grade_approval_concurrency.py`: **16 passed, 1 warning, 40.34s** trên PostgreSQL 17 QA. Hai kết nối/actor tranh cùng revision: đúng một correction commit, một stale 409; audit/approval/history và notification chỉ có một kết quả correction.
 - Bao phủ sửa điểm 8.25→9.00 sau đổi policy vẫn giữ policy snapshot cũ, rồi đính chính tiếp thành version kế tiếp; mọi bản cũ giữ score/source và thành `SUPERSEDED`, chỉ còn một bản APPROVED. Score lặp, stale, invalid, thiếu grade, actor sai scope/tự chấm và final grade CALCULATED bị chặn. Không tạo `final_grades`; điểm vẫn ẩn khỏi DTO SV.
 - `backend/.venv/Scripts/python.exe -m ruff check` trên 5 file backend thay đổi: **PASS**. Một warning hiện hữu: Starlette deprecates `httpx` integration; frontend/build/Edge không thuộc lát cắt này.
+
+## Phase 4B follow-on — nộp phúc khảo final grade
+
+- `backend/.venv/Scripts/python.exe -X utf8 scripts/run_qa_tests.py tests/test_academic.py tests/test_grade_appeals.py tests/test_internship_grade_approval.py`: **37 passed, 1 warning, 46.97s** trên PostgreSQL 17 QA. Ruff targeted, `git diff --check`, OpenAPI route + grade_type schema: PASS.
+- Test gồm submit đúng owner/bản hiện tại PUBLISHED/trong hạn cho INTERNSHIP/THESIS/FINAL, reason validation, invalid/missing/expired policy window, chưa PUBLISHED/bản cũ, duplicate theo thành phần và audit event liên kết grade version. Không test hoặc triển khai resolve phúc khảo, tạo grade-change request hay phiên bản final grade.
+- Policy window lấy từ `grading_policies.policy_json.appeal_window_days` và được lưu cùng policy snapshot; không đặt mặc định cho policy cũ, thiếu cấu hình thì từ chối. Không đổi SQL schema; form UI và frontend sources chưa được đưa vào lát cắt/commit. Warning còn lại là Starlette/httpx deprecation.

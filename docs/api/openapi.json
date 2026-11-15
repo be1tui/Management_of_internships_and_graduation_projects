@@ -2484,6 +2484,62 @@
         }
       }
     },
+    "/api/v1/grades/{grade_id}/appeals": {
+      "post": {
+        "tags": [
+          "grades"
+        ],
+        "summary": "Submit Appeal",
+        "operationId": "submit_appeal_api_v1_grades__grade_id__appeals_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "grade_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Grade Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GradeAppealCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/academic/catalog": {
       "get": {
         "tags": [
@@ -5290,6 +5346,32 @@
         ],
         "title": "ForgotPassword"
       },
+      "GradeAppealCreate": {
+        "properties": {
+          "grade_type": {
+            "type": "string",
+            "enum": [
+              "INTERNSHIP",
+              "THESIS",
+              "FINAL"
+            ],
+            "title": "Grade Type",
+            "default": "FINAL"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "GradeAppealCreate"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -5795,6 +5877,19 @@
             "minimum": 1.0,
             "title": "Revision Days",
             "default": 7
+          },
+          "appeal_window_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 365.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appeal Window Days"
           }
         },
         "additionalProperties": false,

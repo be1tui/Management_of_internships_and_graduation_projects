@@ -69,7 +69,7 @@ DECLARED chỉ là tồn tại method/path trong OpenAPI; không khẳng định
 | grades.listGrades | GET `/grades` | TODO — chưa có API |
 | grades.recalculateAll | POST `/grades/recalculate` | TODO — chưa có API |
 | grades.transitionGrade | POST `/grades/${id}/${action}` | TODO — chưa có API |
-| grades.submitAppeal | POST `/grades/${gradeId}/appeals` | TODO — chưa có API |
+| grades.submitAppeal | POST `/grades/${gradeId}/appeals` | BACKEND_PARTIAL — endpoint nhận grade_type; GET điểm SV, list/resolve và version change chưa triển khai |
 | grades.listAppeals | GET `/grade-appeals` | TODO — chưa có API |
 | grades.resolveAppeal | PATCH `/grade-appeals/${id}/resolve` | TODO — chưa có API |
 | grades.listChangeRequests | GET `/grade-change-requests` | TODO — chưa có API |

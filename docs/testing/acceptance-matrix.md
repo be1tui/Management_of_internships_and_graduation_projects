@@ -39,7 +39,7 @@ BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa 
 | UC-28 | Hội đồng Nhập điểm từng thành viên/tiêu chí. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-29 | Thư ký Chốt biên bản và điểm HĐ. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-30 | Đào tạo Tính điểm, khóa/công bố bảng điểm. | TODO | Chưa triển khai/kiểm thử backend |
-| UC-31 | Sinh viên Xem điểm và yêu cầu phúc khảo. | TODO | Chưa triển khai/kiểm thử backend |
+| UC-31 | Sinh viên Xem điểm và yêu cầu phúc khảo. | IN_PROGRESS | POST phúc khảo final grade đã có test; GET điểm SV và resolve/version chưa triển khai |
 | UC-32 | Đào tạo Xử lý phúc khảo, điều chỉnh hợp lệ. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-33 | Quản trị Xuất Excel/PDF, dashboard và thống kê. | TODO | Chưa triển khai/kiểm thử backend |
 | UC-34 | Quản trị Audit, log bảo mật, backup, lưu trữ. | IN_PROGRESS | test_admin_pagination.py + admin-pagination-smoke.mjs: audit/search/filter/page PASS; backup/restore và lưu trữ vận hành còn thiếu |
@@ -132,3 +132,4 @@ BACKEND_PASS chỉ có nghĩa testcase backend chỉ định đã chạy, chưa 
 | TC-84 | Tài khoản đổi role qua nhiều tab Access cũ không dùng quyền bị thu hồi | BACKEND_PASS | test_role_status_and_authz_version_rechecked (backend); UI multi-tab chưa E2E |
 | TC-85 | DN A thử lấy CV DN B qua download 403/404, audit và signed URL không cấp | TODO | Chưa triển khai/kiểm thử backend |
 | TC-87 | Khoa đính chính TT đã APPROVED trước khi tính final grade Bản cũ giữ score/source, SUPERSEDED; bản mới APPROVED, CAS/audit/notification nguyên tử; chặn stale và final grade đã tính | BACKEND_PASS | test_internship_grade_approval.py + test_grade_approval_concurrency.py: quyền/scope, policy snapshot, history, guard final grade và 2 connection chỉ 1 correction commit |
+| TC-88 | SV gửi phúc khảo thành phần đúng bảng điểm final hiện tại trong hạn Cần bản PUBLISHED/đúng chủ, ghi appeal + audit gắn grade version, chặn trùng theo grade_type | BACKEND_PASS | test_grade_appeals.py: owner, status/version, INTERNSHIP/THESIS/FINAL, cửa sổ policy, validation, duplicate và audit |
