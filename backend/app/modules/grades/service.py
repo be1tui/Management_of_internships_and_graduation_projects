@@ -11,7 +11,12 @@ from app.core.pagination import Page
 from app.core.permissions import Principal, lock_actor
 from app.core.security import now
 from app.modules.auth.service import audit
-from app.modules.grades.schemas import GradeAppealCreate, GradeRecalculateRequest
+from app.modules.grades.schemas import (
+    GradeAppealCreate,
+    GradeAppealResolve,
+    GradeChangeApply,
+    GradeRecalculateRequest,
+)
 
 
 def _published_grade_read(row):
@@ -708,3 +713,426 @@ def transition_grade(db: Session, principal: Principal, grade_id: UUID, action: 
     )
     db.commit()
     return _grade_read(updated)
+
+
+def _scope_sql_filter() -> str:
+    return """EXISTS (
+        SELECT 1 FROM user_roles ur
+        JOIN roles r ON r.id=ur.role_id
+        WHERE ur.user_id=:actor_id
+          AND (ur.valid_from IS NULL OR ur.valid_from <= now())
+          AND (ur.valid_to IS NULL OR ur.valid_to >= now())
+          AND r.code IN ('TRAINING','FACULTY')
+          AND (ur.faculty_id IS NULL OR ur.faculty_id=o.faculty_id)
+          AND (ur.offering_id IS NULL OR ur.offering_id=o.id)
+    )"""
+
+
+def list_grade_appeals(
+    db: Session,
+    principal: Principal,
+    page: Page,
+    offering_id: UUID | None = None,
+    status: str | None = None,
+):
+    _require_grade_manager(principal)
+    conditions = [_scope_sql_filter()]
+    params: dict = {"actor_id": principal.user_id}
+    if offering_id is not None:
+        conditions.append("e.offering_id=:offering_id")
+        params["offering_id"] = offering_id
+    if status is not None:
+        conditions.append("a.status=:status")
+        params["status"] = status
+    where_sql = " AND ".join(conditions)
+
+    total = db.scalar(
+        text(
+            f"""SELECT count(*)
+            FROM grade_appeals a
+            JOIN course_enrollments e ON e.id=a.enrollment_id
+            JOIN course_offerings o ON o.id=e.offering_id
+            WHERE {where_sql}"""
+        ),
+        params,
+    )
+    rows = (
+        db.execute(
+            text(
+                f"""SELECT a.*, e.offering_id, e.student_id,
+                    COALESCE(sp.full_name, u.username) AS student_name, sp.student_code,
+                    o.name AS offering_name
+                FROM grade_appeals a
+                JOIN course_enrollments e ON e.id=a.enrollment_id
+                JOIN course_offerings o ON o.id=e.offering_id
+                JOIN users u ON u.id=e.student_id
+                LEFT JOIN student_profiles sp ON sp.user_id=e.student_id
+                WHERE {where_sql}
+                ORDER BY a.requested_at DESC
+                LIMIT :limit OFFSET :offset"""
+            ),
+            {**params, "limit": page.page_size, "offset": page.offset},
+        )
+        .mappings()
+        .all()
+    )
+    return [dict(r) for r in rows], int(total or 0)
+
+
+def resolve_grade_appeal(
+    db: Session,
+    principal: Principal,
+    appeal_id: UUID,
+    payload: GradeAppealResolve,
+):
+    _require_grade_manager(principal)
+    lock_actor(db, principal)
+    appeal = (
+        db.execute(
+            text(
+                """SELECT a.*, e.offering_id, e.student_id, o.faculty_id
+                FROM grade_appeals a
+                JOIN course_enrollments e ON e.id=a.enrollment_id
+                JOIN course_offerings o ON o.id=e.offering_id
+                WHERE a.id=:aid
+                FOR UPDATE OF a"""
+            ),
+            {"aid": appeal_id},
+        )
+        .mappings()
+        .first()
+    )
+    if appeal is None:
+        raise DomainError(404, "NOT_FOUND", "Không tìm thấy yêu cầu phúc khảo")
+    if not _can_manage_grade(principal, appeal["faculty_id"], appeal["offering_id"]):
+        raise DomainError(403, "FORBIDDEN", "Không có quyền xử lý phúc khảo này")
+    if appeal["status"] not in ("SUBMITTED", "IN_REVIEW"):
+        raise DomainError(409, "APPEAL_ALREADY_RESOLVED", "Yêu cầu phúc khảo đã được xử lý")
+
+    ts = now()
+    updated = dict(
+        db.execute(
+            text(
+                """UPDATE grade_appeals
+                SET status=:status, decision=:decision, decided_by=:actor, decided_at=:ts
+                WHERE id=:aid
+                RETURNING *"""
+            ),
+            {
+                "aid": appeal_id,
+                "status": payload.status,
+                "decision": payload.decision,
+                "actor": principal.user_id,
+                "ts": ts,
+            },
+        )
+        .mappings()
+        .one()
+    )
+
+    change_request_id = None
+    if payload.status == "ACCEPTED":
+        current_grade = (
+            db.execute(
+                text(
+                    """SELECT id FROM final_grades
+                    WHERE enrollment_id=:eid AND is_current=TRUE
+                    LIMIT 1"""
+                ),
+                {"eid": appeal["enrollment_id"]},
+            )
+            .mappings()
+            .first()
+        )
+        if current_grade is None:
+            raise DomainError(
+                409, "GRADE_NOT_FOUND", "Không tìm thấy bảng điểm hiện tại để điều chỉnh"
+            )
+        cr = (
+            db.execute(
+                text(
+                    """INSERT INTO grade_change_requests(
+                        appeal_id, enrollment_id, old_grade_id, reason,
+                        requested_by, approved_by, approved_at, status
+                    ) VALUES(
+                        :appeal_id, :eid, :old_grade_id, :reason,
+                        :actor, :actor, :ts, 'APPROVED'
+                    ) RETURNING id"""
+                ),
+                {
+                    "appeal_id": appeal_id,
+                    "eid": appeal["enrollment_id"],
+                    "old_grade_id": current_grade["id"],
+                    "reason": payload.decision,
+                    "actor": principal.user_id,
+                    "ts": ts,
+                },
+            )
+            .mappings()
+            .one()
+        )
+        change_request_id = cr["id"]
+
+    db.execute(
+        text(
+            """INSERT INTO notifications(recipient_id, type, subject, payload_json)
+            VALUES(:recipient, 'GRADE_APPEAL_RESOLVED', :subject, CAST(:payload AS jsonb))"""
+        ),
+        {
+            "recipient": appeal["student_id"],
+            "subject": "Kết quả xử lý phúc khảo điểm",
+            "payload": json.dumps(
+                {
+                    "appeal_id": str(appeal_id),
+                    "status": payload.status,
+                    "decision": payload.decision,
+                    "change_request_id": str(change_request_id) if change_request_id else None,
+                }
+            ),
+        },
+    )
+    audit(db, principal.user_id, "GRADE_APPEAL_RESOLVED", appeal_id, entity="grade_appeals")
+    db.execute(
+        text(
+            """INSERT INTO approval_events(entity_type, entity_id, action, actor_id, reason, after_json)
+            VALUES('grade_appeals', :aid, :action, :actor, :reason, CAST(:after AS jsonb))"""
+        ),
+        {
+            "aid": appeal_id,
+            "action": payload.status,
+            "actor": principal.user_id,
+            "reason": payload.decision,
+            "after": json.dumps(
+                {
+                    "status": payload.status,
+                    "change_request_id": str(change_request_id) if change_request_id else None,
+                }
+            ),
+        },
+    )
+    db.commit()
+    return {**updated, "change_request_id": change_request_id}
+
+
+def list_grade_change_requests(
+    db: Session,
+    principal: Principal,
+    page: Page,
+    offering_id: UUID | None = None,
+    status: str | None = None,
+):
+    _require_grade_manager(principal)
+    conditions = [_scope_sql_filter()]
+    params: dict = {"actor_id": principal.user_id}
+    if offering_id is not None:
+        conditions.append("e.offering_id=:offering_id")
+        params["offering_id"] = offering_id
+    if status is not None:
+        conditions.append("cr.status=:status")
+        params["status"] = status
+    where_sql = " AND ".join(conditions)
+
+    total = db.scalar(
+        text(
+            f"""SELECT count(*)
+            FROM grade_change_requests cr
+            JOIN course_enrollments e ON e.id=cr.enrollment_id
+            JOIN course_offerings o ON o.id=e.offering_id
+            WHERE {where_sql}"""
+        ),
+        params,
+    )
+    rows = (
+        db.execute(
+            text(
+                f"""SELECT cr.*, e.offering_id, e.student_id,
+                    COALESCE(sp.full_name, u.username) AS student_name, sp.student_code,
+                    o.name AS offering_name
+                FROM grade_change_requests cr
+                JOIN course_enrollments e ON e.id=cr.enrollment_id
+                JOIN course_offerings o ON o.id=e.offering_id
+                JOIN users u ON u.id=e.student_id
+                LEFT JOIN student_profiles sp ON sp.user_id=e.student_id
+                WHERE {where_sql}
+                ORDER BY cr.approved_at DESC NULLS LAST, cr.id DESC
+                LIMIT :limit OFFSET :offset"""
+            ),
+            {**params, "limit": page.page_size, "offset": page.offset},
+        )
+        .mappings()
+        .all()
+    )
+    return [dict(r) for r in rows], int(total or 0)
+
+
+def apply_grade_change_request(
+    db: Session,
+    principal: Principal,
+    request_id: UUID,
+    payload: GradeChangeApply | None = None,
+):
+    _require_grade_manager(principal)
+    lock_actor(db, principal)
+    req = payload or GradeChangeApply()
+
+    cr = (
+        db.execute(
+            text(
+                """SELECT cr.*, e.offering_id, e.student_id, o.faculty_id
+                FROM grade_change_requests cr
+                JOIN course_enrollments e ON e.id=cr.enrollment_id
+                JOIN course_offerings o ON o.id=e.offering_id
+                WHERE cr.id=:crid
+                FOR UPDATE OF cr"""
+            ),
+            {"crid": request_id},
+        )
+        .mappings()
+        .first()
+    )
+    if cr is None:
+        raise DomainError(404, "NOT_FOUND", "Không tìm thấy yêu cầu điều chỉnh điểm")
+    if not _can_manage_grade(principal, cr["faculty_id"], cr["offering_id"]):
+        raise DomainError(403, "FORBIDDEN", "Không có quyền áp dụng điều chỉnh điểm này")
+    if cr["status"] != "APPROVED":
+        raise DomainError(409, "INVALID_CHANGE_REQUEST_STATUS", "Chỉ được áp dụng yêu cầu đã duyệt")
+
+    db.execute(
+        text("SELECT id FROM course_enrollments WHERE id=:eid FOR UPDATE"),
+        {"eid": cr["enrollment_id"]},
+    )
+    old_grade = (
+        db.execute(
+            text("SELECT * FROM final_grades WHERE id=:gid FOR UPDATE"),
+            {"gid": cr["old_grade_id"]},
+        )
+        .mappings()
+        .first()
+    )
+    if old_grade is None:
+        raise DomainError(404, "NOT_FOUND", "Không tìm thấy bảng điểm gốc")
+    if not old_grade["is_current"]:
+        raise DomainError(409, "GRADE_NOT_CURRENT", "Bảng điểm gốc không còn là phiên bản hiện tại")
+
+    snapshot = dict(old_grade["policy_snapshot"] or {})
+    policy_json = dict(snapshot.get("policy_json") or {})
+    advisor_w = Decimal(str(snapshot.get("advisor_weight", "0.4")))
+    council_w = Decimal(str(snapshot.get("council_weight", "0.6")))
+    weight_tt = Decimal(str(snapshot.get("weight_tt", "0.4")))
+    weight_datn = Decimal(str(snapshot.get("weight_datn", "0.6")))
+    digits = int(policy_json.get("digits", 1))
+    rounding = _round_mode(policy_json.get("round_mode"))
+
+    tt_score = (
+        req.tt_score.quantize(Decimal("0.0001"))
+        if req.tt_score is not None
+        else Decimal(str(old_grade["tt_score"])).quantize(Decimal("0.0001"))
+    )
+    advisor_score = (
+        req.advisor_score.quantize(Decimal("0.0001"))
+        if req.advisor_score is not None
+        else Decimal(str(old_grade["advisor_score"])).quantize(Decimal("0.0001"))
+    )
+    council_score = (
+        req.council_score.quantize(Decimal("0.0001"))
+        if req.council_score is not None
+        else Decimal(str(old_grade["council_score"])).quantize(Decimal("0.0001"))
+    )
+    datn_score = (advisor_score * advisor_w + council_score * council_w).quantize(
+        Decimal("0.0001"), rounding=ROUND_HALF_UP
+    )
+    final_score = (tt_score * weight_tt + datn_score * weight_datn).quantize(
+        Decimal("0.0001"), rounding=ROUND_HALF_UP
+    )
+    final_display_score = final_score.quantize(Decimal("10") ** (-digits), rounding=rounding)
+
+    ts = now()
+    db.execute(
+        text("UPDATE final_grades SET is_current=FALSE WHERE id=:old_id"),
+        {"old_id": old_grade["id"]},
+    )
+    new_grade = (
+        db.execute(
+            text(
+                """INSERT INTO final_grades(
+                    enrollment_id, policy_version, policy_snapshot,
+                    tt_score, advisor_score, council_score, datn_score,
+                    final_score, final_display_score, is_current, version,
+                    grade_status, calculated_at, approved_by, approved_at,
+                    locked_by, locked_at, published_at
+                ) VALUES(
+                    :eid, :policy_version, CAST(:snapshot AS jsonb),
+                    :tt_score, :advisor_score, :council_score, :datn_score,
+                    :final_score, :final_display_score, TRUE, :version,
+                    'PUBLISHED', :ts, :actor, :ts, :actor, :ts, :ts
+                ) RETURNING *"""
+            ),
+            {
+                "eid": cr["enrollment_id"],
+                "policy_version": old_grade["policy_version"],
+                "snapshot": json.dumps(snapshot),
+                "tt_score": tt_score,
+                "advisor_score": advisor_score,
+                "council_score": council_score,
+                "datn_score": datn_score,
+                "final_score": final_score,
+                "final_display_score": final_display_score,
+                "version": int(old_grade["version"]) + 1,
+                "ts": ts,
+                "actor": principal.user_id,
+            },
+        )
+        .mappings()
+        .one()
+    )
+
+    updated_cr = dict(
+        db.execute(
+            text(
+                """UPDATE grade_change_requests
+                SET new_grade_id=:new_id, status='APPLIED', applied_at=:ts
+                WHERE id=:crid
+                RETURNING *"""
+            ),
+            {"new_id": new_grade["id"], "ts": ts, "crid": request_id},
+        )
+        .mappings()
+        .one()
+    )
+
+    db.execute(
+        text(
+            """INSERT INTO notifications(recipient_id, type, subject, payload_json)
+            VALUES(:recipient, 'GRADE_CHANGE_APPLIED', :subject, CAST(:payload AS jsonb))"""
+        ),
+        {
+            "recipient": cr["student_id"],
+            "subject": "Đã cập nhật phiên bản điểm mới sau phúc khảo",
+            "payload": json.dumps(
+                {
+                    "change_request_id": str(request_id),
+                    "old_grade_id": str(old_grade["id"]),
+                    "new_grade_id": str(new_grade["id"]),
+                    "version": new_grade["version"],
+                    "final_display_score": str(new_grade["final_display_score"]),
+                }
+            ),
+        },
+    )
+    audit(db, principal.user_id, "GRADE_CHANGE_APPLIED", request_id, entity="grade_change_requests")
+    db.execute(
+        text(
+            """INSERT INTO approval_events(entity_type, entity_id, entity_version_id, action, actor_id, after_json)
+            VALUES('grade_change_requests', :crid, :new_id, 'APPLIED', :actor, CAST(:after AS jsonb))"""
+        ),
+        {
+            "crid": request_id,
+            "new_id": new_grade["id"],
+            "actor": principal.user_id,
+            "after": json.dumps(
+                {"old_grade_id": str(old_grade["id"]), "new_grade_id": str(new_grade["id"])}
+            ),
+        },
+    )
+    db.commit()
+    return {"change_request": updated_cr, "new_grade": _grade_read(new_grade)}

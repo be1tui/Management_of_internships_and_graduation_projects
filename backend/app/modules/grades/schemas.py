@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -19,3 +20,19 @@ class GradeAppealCreate(Input):
     @classmethod
     def trim_reason(cls, value):
         return value.strip() if isinstance(value, str) else value
+
+
+class GradeAppealResolve(Input):
+    status: Literal["ACCEPTED", "REJECTED"]
+    decision: str = Field(min_length=5, max_length=2000)
+
+    @field_validator("decision", mode="before")
+    @classmethod
+    def trim_decision(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class GradeChangeApply(Input):
+    tt_score: Decimal | None = Field(default=None, ge=0, le=10)
+    advisor_score: Decimal | None = Field(default=None, ge=0, le=10)
+    council_score: Decimal | None = Field(default=None, ge=0, le=10)

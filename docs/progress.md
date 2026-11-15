@@ -1,4 +1,4 @@
-﻿# Tiến độ triển khai DATN
+# Tiến độ triển khai DATN
 
 ## Trạng thái ngày 15/11/2026
 
@@ -355,3 +355,10 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
 - API: `GET /api/v1/grades`, `POST /api/v1/grades/recalculate`, `POST /api/v1/grades/{id}/approve`, `POST /api/v1/grades/{id}/lock`, `POST /api/v1/grades/{id}/publish` (phân quyền `TRAINING`/`FACULTY` theo phạm vi khoa/đợt học phần).
 - Nghiệp vụ: tính điểm tổng hợp từ `internship_grades` (`APPROVED`), `advisor_evaluations`, trung bình `council_scores` (`SUBMITTED`/`CONFIRMED`) theo `grading_policies` hiệu lực và làm tròn theo `policy_json` (`digits`, `round_mode`), lưu `policy_snapshot`; trạng thái `INCOMPLETE` → `CALCULATED` → `APPROVED` → `LOCKED` → `PUBLISHED`; bỏ qua bản ghi đã `LOCKED`/`PUBLISHED` khi recalculate để tuân thủ trigger `trg_guard_final_grade`; gửi notification `GRADE_PUBLISHED`, ghi `audit_logs` và `approval_events`.
 - Test: `tests/test_final_grades.py` và `tests/test_grade_appeals.py` 14 PASS trên PG17 QA. Chưa làm Phase 7B (xử lý phúc khảo `grade_appeals` và áp dụng `grade_change_requests`).
+
+## Phase 7B — xử lý phúc khảo điểm và áp dụng điều chỉnh phiên bản điểm
+
+- Mở rộng module `backend/app/modules/grades/` (`schemas.py`, `service.py`, `router.py`).
+- API: `GET /api/v1/grade-appeals`, `PATCH /api/v1/grade-appeals/{id}/resolve`, `GET /api/v1/grade-change-requests`, `POST /api/v1/grade-change-requests/{id}/apply`.
+- Nghiệp vụ: `TRAINING`/`FACULTY` đúng phạm vi xử lý phúc khảo `SUBMITTED`/`IN_REVIEW` → `ACCEPTED`/`REJECTED` (chặn xử lý trùng `409 APPEAL_ALREADY_RESOLVED`); khi `ACCEPTED` tự động tạo `grade_change_requests` trạng thái `APPROVED` gắn `old_grade_id`. Khi `apply`, khóa `course_enrollments` và `final_grades` gốc, tính lại `datn_score`/`final_score`/`final_display_score` theo `policy_snapshot`, chuyển bản cũ `is_current=false` và chèn phiên bản mới `version + 1` (`PUBLISHED`, `is_current=true`), cập nhật `grade_change_requests` → `APPLIED`, gửi notification và ghi `audit_logs`/`approval_events`.
+- Test: `tests/test_grade_change_requests.py` 1 PASS trên PG17 QA (nộp 2 phúc khảo, từ chối 1 + chặn xử lý lại, chấp nhận 1 tạo `grade_change_requests`, áp dụng tạo `final_grades` v2 giữ nguyên lịch sử v1 cho `/grades/me`).

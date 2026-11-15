@@ -67,3 +67,51 @@ def transition_grade(
     db: Session = Depends(get_db),
 ):
     return {"data": service.transition_grade(db, principal, grade_id, action)}
+
+
+@router.get("/grade-appeals")
+def list_grade_appeals(
+    offering_id: UUID | None = Query(default=None),
+    status: str | None = Query(default=None),
+    page: Page = Depends(),
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    rows, total = service.list_grade_appeals(
+        db, principal, page, offering_id=offering_id, status=status
+    )
+    return {"data": rows, "meta": page.meta(total)}
+
+
+@router.patch("/grade-appeals/{appeal_id}/resolve")
+def resolve_grade_appeal(
+    appeal_id: UUID,
+    payload: schemas.GradeAppealResolve,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.resolve_grade_appeal(db, principal, appeal_id, payload)}
+
+
+@router.get("/grade-change-requests")
+def list_grade_change_requests(
+    offering_id: UUID | None = Query(default=None),
+    status: str | None = Query(default=None),
+    page: Page = Depends(),
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    rows, total = service.list_grade_change_requests(
+        db, principal, page, offering_id=offering_id, status=status
+    )
+    return {"data": rows, "meta": page.meta(total)}
+
+
+@router.post("/grade-change-requests/{request_id}/apply")
+def apply_grade_change_request(
+    request_id: UUID,
+    payload: schemas.GradeChangeApply | None = Body(default=None),
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.apply_grade_change_request(db, principal, request_id, payload)}
