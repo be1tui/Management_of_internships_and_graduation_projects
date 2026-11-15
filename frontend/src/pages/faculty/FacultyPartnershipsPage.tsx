@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Dialog from '@radix-ui/react-dialog';
 import { MailPlus, Plus, ShieldCheck, X } from 'lucide-react';
+import { useAuth } from '../../features/auth/auth-context';
 import { internshipsApi } from '../../features/internships/api';
 import { extractApiErrorMessage } from '../../lib/api-client';
 import { formatDateVN } from '../../lib/format';
@@ -15,6 +16,9 @@ import { Button } from '../../components/ui/button';
 import { FormField, Input, Select } from '../../components/ui/input';
 
 export function FacultyPartnershipsPage() {
+  const { activeRole } = useAuth();
+  const isTraining = activeRole === 'TRAINING';
+  const isFaculty = activeRole === 'FACULTY';
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
@@ -150,26 +154,33 @@ export function FacultyPartnershipsPage() {
       align: 'right',
       render: (r) => (
         <div className="flex justify-end gap-2">
-          {r.status !== 'ACTIVE' && (
+          {isFaculty && r.status === 'PENDING' && (
             <Button size="sm" onClick={() => setApproveTarget(r)}>
               <ShieldCheck className="h-3.5 w-3.5" />
-              Kích hoạt ACTIVE
+              Duyệt & Kích hoạt ACTIVE
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={r.status !== 'ACTIVE'}
-            onClick={() => {
-              setInviteTarget(r);
-              setInviteEmail(r.contact_email ?? '');
-              setInviteName('');
-              setInviteRole('RECRUITER');
-            }}
-          >
-            <MailPlus className="h-3.5 w-3.5" />
-            Mời nhân sự HR
-          </Button>
+          {isTraining && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={r.status !== 'ACTIVE'}
+              title={
+                r.status !== 'ACTIVE'
+                  ? 'Chờ Quản lý Khoa duyệt ACTIVE trước khi gửi tài khoản'
+                  : 'Gửi email cấp tài khoản cho doanh nghiệp'
+              }
+              onClick={() => {
+                setInviteTarget(r);
+                setInviteEmail(r.contact_email ?? '');
+                setInviteName('');
+                setInviteRole('ADMIN');
+              }}
+            >
+              <MailPlus className="h-3.5 w-3.5" />
+              Gửi Email tài khoản DN
+            </Button>
+          )}
         </div>
       ),
     },
@@ -178,13 +189,19 @@ export function FacultyPartnershipsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Đối tác Doanh nghiệp liên kết"
-        description="Quản lý thỏa thuận hợp tác (MOU) và cấp lời mời tài khoản cho doanh nghiệp liên kết."
+        title={isFaculty ? 'Duyệt Đối tác Doanh nghiệp' : 'Đối tác Doanh nghiệp liên kết'}
+        description={
+          isFaculty
+            ? 'Quản lý Khoa kiểm tra hồ sơ do Phòng Đào tạo gửi lên và bấm Kích hoạt ACTIVE.'
+            : 'Phòng Đào tạo lập hồ sơ đối tác gửi Khoa duyệt, theo dõi thông báo và gửi Email tài khoản cho doanh nghiệp đã được duyệt ACTIVE.'
+        }
         actions={
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="h-4 w-4" />
-            Thêm đối tác liên kết
-          </Button>
+          isTraining ? (
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus className="h-4 w-4" />
+              Thêm đối tác liên kết
+            </Button>
+          ) : undefined
         }
       />
 

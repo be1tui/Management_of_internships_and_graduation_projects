@@ -80,12 +80,28 @@ def test_duplicate_reference_identity_conflict_and_reuse_enterprise(client, db, 
     assert missing.status_code == 409
 
 
-def test_approve_requires_second_trainer_revision_and_pending(client, db, create_user, trainer):
+def test_approve_requires_faculty_revision_and_notifies_training(client, db, create_user, trainer):
+    faculty = create_user("FACULTY")
     row = create(client)
+    # Khoa nhận thông báo có đối tác mới chờ duyệt
+    assert (
+        db.scalar(
+            text(
+                "SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='PARTNERSHIP_PENDING_APPROVAL'"
+            ),
+            {"uid": faculty["id"]},
+        )
+        == 1
+    )
     payload = {"expected_revision": row["revision"], "reason": "Đã đối chiếu hồ sơ pháp lý"}
+    # Đào tạo không tự duyệt được
     own = client.patch(f"{BASE}/{row['id']}/approve", json=payload)
-    assert own.status_code == 403 and own.json()["error"]["code"] == "SELF_APPROVAL"
-    login(client, create_user("TRAINING"))
+    assert own.status_code == 403
+
+    login(client, faculty)
+    # Khoa không tự tạo mới được
+    assert client.post(BASE, json=body(reference_no="HTHT-FAC-FORBIDDEN")).status_code == 403
+
     stale = client.patch(
         f"{BASE}/{row['id']}/approve", json={**payload, "expected_revision": "0" * 64}
     )
@@ -94,6 +110,16 @@ def test_approve_requires_second_trainer_revision_and_pending(client, db, create
     assert ok.status_code == 200, ok.text
     data = ok.json()["data"]
     assert data["status"] == "ACTIVE" and data["verified_by"] and data["verified_at"]
+    # Đào tạo nhận thông báo đối tác đã được Khoa duyệt ACTIVE
+    assert (
+        db.scalar(
+            text(
+                "SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='PARTNERSHIP_APPROVED'"
+            ),
+            {"uid": trainer["id"]},
+        )
+        == 1
+    )
     again = client.patch(
         f"{BASE}/{row['id']}/approve", json={**payload, "expected_revision": data["revision"]}
     )
@@ -111,7 +137,7 @@ def test_approve_requires_second_trainer_revision_and_pending(client, db, create
 
 def test_approve_expired_rejected(client, db, create_user, trainer):
     row = create(client, valid_from="2020-01-01", valid_to="2020-12-31")
-    login(client, create_user("TRAINING"))
+    login(client, create_user("FACULTY"))
     response = client.patch(
         f"{BASE}/{row['id']}/approve",
         json={"expected_revision": row["revision"], "reason": "Thử duyệt hết hạn"},
@@ -125,14 +151,18 @@ def test_approve_expired_rejected(client, db, create_user, trainer):
     )
 
 
-def active_partnership(client, create_user):
+def active_partnership(client, create_user, trainer=None):
     row = create(client)
-    login(client, create_user("TRAINING"))
+    login(client, create_user("FACULTY"))
     response = client.patch(
         f"{BASE}/{row['id']}/approve",
         json={"expected_revision": row["revision"], "reason": "Đã đối chiếu hồ sơ pháp lý"},
     )
     assert response.status_code == 200, response.text
+    if trainer is not None:
+        login(client, trainer)
+    else:
+        login(client, create_user("TRAINING"))
     return response.json()["data"]
 
 
@@ -204,25 +234,47 @@ def _extract_activate_query(raw_mail: bytes):
     return parse_qs(urlparse(link).query)
 
 
-def test_faculty_invite_by_email_creates_enterprise_account_and_activates(
+def test_training_creates_faculty_approves_notifies_and_training_invites_enterprise(
     client, db, create_user, smtp
 ):
-    faculty1 = create_user("FACULTY")
-    faculty2 = create_user("FACULTY")
-    login(client, faculty1)
+    training_user = create_user("TRAINING")
+    faculty_user = create_user("FACULTY")
+
+    # 1. Phòng Đào tạo nhập thông tin DN gửi lên Khoa duyệt
+    login(client, training_user)
     p = create(
         client,
-        reference_no="HTHT-FAC-01",
+        reference_no="HTHT-TRN-01",
         tax_code="0311112222",
         enterprise_name="Công ty Phần mềm ABC",
     )
-    login(client, faculty2)
+    # 2. Quản lý Khoa nhận thông báo và duyệt kích hoạt ACTIVE
+    login(client, faculty_user)
     approved = client.patch(
         f"{BASE}/{p['id']}/approve",
         json={"expected_revision": p["revision"], "reason": "Khoa duyệt liên kết"},
     )
     assert approved.status_code == 200, approved.text
+    # Khoa không tự gửi email tài khoản DN được (thuộc Phòng Đào tạo)
+    assert (
+        client.post(
+            f"/api/v1/enterprise-partnerships/{p['id']}/invite-member",
+            json={"email": "hr.abc@example.com", "member_role": "ADMIN"},
+        ).status_code
+        == 403
+    )
 
+    # 3. Phòng Đào tạo nhận thông báo DN đã được duyệt và gửi Email tài khoản cho DN
+    assert (
+        db.scalar(
+            text(
+                "SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='PARTNERSHIP_APPROVED'"
+            ),
+            {"uid": training_user["id"]},
+        )
+        == 1
+    )
+    login(client, training_user)
     invite_res = client.post(
         f"/api/v1/enterprise-partnerships/{p['id']}/invite-member",
         json={
@@ -309,25 +361,26 @@ def test_admin_locking_enterprise_user_suspends_enterprise_and_closes_postings(
 ):
     from datetime import date, timedelta
 
-    faculty1 = create_user("FACULTY")
-    faculty2 = create_user("FACULTY")
+    training_user = create_user("TRAINING")
+    faculty_user = create_user("FACULTY")
     admin = create_user("ADMIN")
     student = create_user("STUDENT")
 
-    login(client, faculty1)
+    login(client, training_user)
     p = create(
         client,
         reference_no="HTHT-LOCK-01",
         tax_code="0388889999",
         enterprise_name="Công ty Khóa Tự Động",
     )
-    login(client, faculty2)
+    login(client, faculty_user)
     approved = client.patch(
         f"{BASE}/{p['id']}/approve",
         json={"expected_revision": p["revision"], "reason": "Khoa duyệt liên kết"},
     )
     assert approved.status_code == 200, approved.text
 
+    login(client, training_user)
     inv = client.post(
         f"/api/v1/enterprise-partnerships/{p['id']}/invite-member",
         json={"email": "hr.lock@company.vn", "member_role": "ADMIN"},
@@ -362,7 +415,7 @@ def test_admin_locking_enterprise_user_suspends_enterprise_and_closes_postings(
     posting_id = created_post.json()["data"]["id"]
     assert client.post(f"/api/v1/internship-postings/{posting_id}/submit").status_code == 200
 
-    login(client, faculty1)
+    login(client, faculty_user)
     mod_res = client.patch(
         f"/api/v1/internship-postings/{posting_id}/moderate",
         json={"decision": "APPROVE", "reason": "Duyệt đăng tuyển"},

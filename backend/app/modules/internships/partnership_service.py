@@ -25,10 +25,60 @@ from app.modules.auth.service import action_token
 # ---------------------------------------------------------------------------
 
 
-def _require_manager(principal):
-    """Cần TRAINING hoặc FACULTY để quản lý liên kết doanh nghiệp."""
-    if not (principal.has_role("TRAINING") or principal.has_role("FACULTY")):
-        raise DomainError(403, "FORBIDDEN", "Cần vai trò Đào tạo hoặc Khoa để quản lý liên kết doanh nghiệp")
+def _require_training(principal):
+    """Cần TRAINING (Phòng Đào tạo) để lập hồ sơ đối tác và cấp tài khoản DN."""
+    if not principal.has_role("TRAINING"):
+        raise DomainError(
+            403,
+            "FORBIDDEN",
+            "Cần vai trò Phòng Đào tạo để lập hồ sơ đối tác hoặc cấp tài khoản doanh nghiệp",
+        )
+
+
+def _require_faculty(principal):
+    """Cần FACULTY (Quản lý Khoa) để duyệt và kích hoạt đối tác liên kết."""
+    if not principal.has_role("FACULTY"):
+        raise DomainError(
+            403,
+            "FORBIDDEN",
+            "Cần vai trò Quản lý Khoa để duyệt và kích hoạt đối tác liên kết",
+        )
+
+
+def _notify_role_users(
+    db,
+    role_code: str,
+    notif_type: str,
+    subject: str,
+    payload: dict,
+    extra_recipient_id=None,
+):
+    recipient_ids = set(
+        db.scalars(
+            text(
+                """SELECT DISTINCT ur.user_id
+                   FROM user_roles ur
+                   JOIN roles r ON r.id = ur.role_id
+                   JOIN users u ON u.id = ur.user_id
+                   WHERE r.code = :code
+                     AND u.status = 'ACTIVE'
+                     AND (ur.valid_from IS NULL OR ur.valid_from <= now())
+                     AND (ur.valid_to IS NULL OR ur.valid_to > now())"""
+            ),
+            {"code": role_code},
+        ).all()
+    )
+    if extra_recipient_id:
+        recipient_ids.add(extra_recipient_id)
+    payload_json = json.dumps(payload, default=str)
+    for rid in recipient_ids:
+        db.execute(
+            text(
+                """INSERT INTO notifications(recipient_id, type, subject, payload_json)
+                   VALUES(:rid, :type, :subject, CAST(:payload AS jsonb))"""
+            ),
+            {"rid": rid, "type": notif_type, "subject": subject, "payload": payload_json},
+        )
 
 
 SELECT_PARTNERSHIP = """
@@ -138,13 +188,13 @@ def list_partnerships(db, principal, page, search=None, status=None):
 
 
 def create_partnership(db, principal, payload):
-    """TRAINING tạo liên kết enterprise_partnerships.
+    """TRAINING tạo liên kết enterprise_partnerships (PENDING) gửi Khoa duyệt.
 
     Nếu tax_code đã có enterprise, tái dùng nếu tên/địa chỉ khớp (không ghi đè).
     Không tạo account DN, không thêm thành viên.
     """
     lock_actor(db, principal)
-    _require_manager(principal)
+    _require_training(principal)
 
     reference_no = payload.reference_no.strip()
     valid_from: date = payload.valid_from
@@ -262,6 +312,19 @@ def create_partnership(db, principal, payload):
         },
         payload.reason,
     )
+    _notify_role_users(
+        db,
+        "FACULTY",
+        "PARTNERSHIP_PENDING_APPROVAL",
+        f"Có đối tác doanh nghiệp mới chờ Khoa duyệt: {payload.enterprise_name}",
+        {
+            "partnership_id": str(partnership_id),
+            "enterprise_name": payload.enterprise_name,
+            "reference_no": reference_no,
+            "status": "PENDING",
+            "link": "/faculty/partnerships",
+        },
+    )
     result = _row_to_dict(_get_partnership(db, partnership_id))
     db.commit()
     return result
@@ -273,9 +336,9 @@ def create_partnership(db, principal, payload):
 
 
 def approve_partnership(db, principal, partnership_id, payload):
-    """TRAINING duyệt liên kết: PENDING → ACTIVE."""
+    """FACULTY duyệt và kích hoạt liên kết: PENDING → ACTIVE."""
     lock_actor(db, principal)
-    _require_manager(principal)
+    _require_faculty(principal)
 
     before = _get_partnership(db, partnership_id, lock=True)
     if _row_to_dict(before)["revision"] != payload.expected_revision:
@@ -320,6 +383,20 @@ def approve_partnership(db, principal, partnership_id, payload):
         {"status": "PENDING"},
         {"status": "ACTIVE"},
         payload.reason,
+    )
+    _notify_role_users(
+        db,
+        "TRAINING",
+        "PARTNERSHIP_APPROVED",
+        f"Đối tác doanh nghiệp đã được Khoa duyệt ACTIVE: {before['enterprise_name']}",
+        {
+            "partnership_id": str(partnership_id),
+            "enterprise_name": before["enterprise_name"],
+            "reference_no": before["reference_no"],
+            "status": "ACTIVE",
+            "link": "/training/partnerships",
+        },
+        extra_recipient_id=creator,
     )
     result = _row_to_dict(_get_partnership(db, partnership_id))
     db.commit()
@@ -412,7 +489,7 @@ def invite_member(db, principal, partnership_id, payload):
     - Chỉ ghi DB (commit) khi SMTP thành công; lỗi SMTP sẽ rollback toàn bộ.
     """
     lock_actor(db, principal)
-    _require_manager(principal)
+    _require_training(principal)
 
     partnership = _get_partnership(db, partnership_id, lock=False)
     if partnership["status"] != "ACTIVE":

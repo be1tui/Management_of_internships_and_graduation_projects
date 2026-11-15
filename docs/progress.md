@@ -418,3 +418,13 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
   - Giới hạn mỗi doanh nghiệp liên kết chỉ được cấp tối đa 1 tài khoản truy cập (`409 ENTERPRISE_ACCOUNT_EXISTS`).
   - Khi `ADMIN` đổi trạng thái tài khoản doanh nghiệp sang `LOCKED`/`SUSPENDED`/`DISABLED`, hệ thống tự động đặt `enterprise_members.active = false`, `enterprises.status = 'SUSPENDED'`, `enterprise_partnerships.status = 'SUSPENDED'`, đóng các tin tuyển dụng `DRAFT`/`PENDING_REVIEW`/`PUBLISHED` sang `CLOSED` và ghi audit log; đồng thời giữ nguyên `internship_placements` của sinh viên đang thực tập. Khi `ADMIN` mở lại `ACTIVE`, khôi phục `enterprises` và `enterprise_partnerships` (nếu còn hạn và đã từng duyệt).
 - **Kiểm thử**: `run_qa_tests.py` (7 file liên kết/tuyển dụng/ứng tuyển/đánh giá DN/admin pagination/role management) **29 passed** trên PostgreSQL 17 Docker; `ruff check backend` **PASS**.
+
+## Chuyển luồng Đào tạo lập DN → Khoa duyệt → Thông báo Đào tạo → Cấp tài khoản DN (15/11/2026)
+
+- **Backend (`partnership_service.py`)**:
+  - `create_partnership` và `invite_member`: chỉ cho phép `TRAINING` (Phòng Đào tạo); khi tạo mới `PENDING` tự động gửi thông báo `PARTNERSHIP_PENDING_APPROVAL` tới `FACULTY`.
+  - `approve_partnership`: chỉ cho phép `FACULTY` (Quản lý Khoa) duyệt `PENDING` → `ACTIVE`; tự động gửi thông báo `PARTNERSHIP_APPROVED` tới người tạo và toàn bộ `TRAINING`.
+- **Frontend (`AppShell.tsx`, `router.tsx`, `FacultyPartnershipsPage.tsx`)**:
+  - Thêm mục menu & route `/training/partnerships` cho `TRAINING` (nút Thêm đối tác liên kết + nút Gửi Email tài khoản DN khi đối tác đã `ACTIVE`).
+  - Trang `/faculty/partnerships` của `FACULTY` hiển thị danh sách chờ duyệt và nút "Duyệt & Kích hoạt ACTIVE".
+- **Kiểm thử**: `run_qa_tests.py` (7 file liên kết/tuyển dụng/ứng tuyển/đánh giá DN/admin/role) **29 passed** trong 42.00s trên PostgreSQL 17 Docker; `ruff check backend`, `tsc --noEmit`, `vite build` đều **PASS**.
