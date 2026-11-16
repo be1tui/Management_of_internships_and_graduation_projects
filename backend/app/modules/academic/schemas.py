@@ -102,6 +102,32 @@ class OfferingTransition(Input):
     reason: str = Field(min_length=5, max_length=2000)
 
 
+class OfferingUpdate(Input):
+    name: str = Field(min_length=1, max_length=180)
+    start_at: AwareDatetime
+    end_at: AwareDatetime
+    enrollment_deadline: AwareDatetime
+    internship_submission_deadline: AwareDatetime | None = None
+    thesis_submission_deadline: AwareDatetime | None = None
+    reviewer_required: bool = True
+    offer_reservation_hours: int = Field(default=72, ge=1)
+    reason: str = Field(min_length=5, max_length=2000)
+
+    @field_validator("name", "reason", mode="before")
+    @classmethod
+    def trim_text(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def dates(self):
+        if self.end_at <= self.start_at or self.enrollment_deadline > self.end_at:
+            raise ValueError("Mốc thời gian đợt học phần không hợp lệ")
+        for deadline in [self.internship_submission_deadline, self.thesis_submission_deadline]:
+            if deadline and not self.start_at <= deadline <= self.end_at:
+                raise ValueError("Hạn nộp phải trong thời gian đợt")
+        return self
+
+
 class PolicyConfig(Input):
     min_pass_tt: float = Field(default=5, ge=0, le=10, allow_inf_nan=False)
     min_pass_datn: float = Field(default=5, ge=0, le=10, allow_inf_nan=False)

@@ -539,3 +539,51 @@ def test_unified_one_file_student_onboarding_preview_commit_and_idempotent(clien
         "SKIP_EXISTING",
         "SKIP_EXISTING",
     ]
+
+
+def test_update_offering_details_and_state_locks(client, db, school):
+    offering = school["offering"]
+    patch_url = f"/api/v1/academic/offerings/{offering['id']}"
+    payload = {
+        "name": "Đợt kiểm thử đã chỉnh sửa",
+        "start_at": offering["start_at"],
+        "end_at": offering["end_at"],
+        "enrollment_deadline": offering["enrollment_deadline"],
+        "reviewer_required": False,
+        "offer_reservation_hours": 96,
+        "reason": "Gia hạn và cập nhật thông tin đợt học phần",
+    }
+    res = client.patch(patch_url, json=payload)
+    assert res.status_code == 200, res.text
+    updated = res.json()["data"]
+    assert updated["name"] == "Đợt kiểm thử đã chỉnh sửa"
+    assert updated["offer_reservation_hours"] == 96
+    assert updated["reviewer_required"] is False
+    assert (
+        db.scalar(
+            text(
+                "SELECT count(*) FROM approval_events WHERE entity_type='course_offerings' AND entity_id=:id AND action='UPDATE'"
+            ),
+            {"id": offering["id"]},
+        )
+        == 1
+    )
+
+    # Lock reviewer_required change when ACTIVE, and lock all edits when CLOSED
+    db.execute(
+        text("UPDATE course_offerings SET status='ACTIVE' WHERE id=:id"),
+        {"id": offering["id"]},
+    )
+    db.commit()
+    locked_reviewer = client.patch(patch_url, json={**payload, "reviewer_required": True})
+    assert locked_reviewer.status_code == 409
+    assert locked_reviewer.json()["error"]["code"] == "REVIEWER_RULE_LOCKED"
+
+    db.execute(
+        text("UPDATE course_offerings SET status='CLOSED' WHERE id=:id"),
+        {"id": offering["id"]},
+    )
+    db.commit()
+    locked_closed = client.patch(patch_url, json=payload)
+    assert locked_closed.status_code == 409
+    assert locked_closed.json()["error"]["code"] == "OFFERING_LOCKED"

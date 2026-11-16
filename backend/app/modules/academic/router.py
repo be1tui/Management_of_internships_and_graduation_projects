@@ -224,6 +224,16 @@ def create_offering(
     return {"data": service.create_offering(db, principal, payload)}
 
 
+@router.patch("/offerings/{offering_id}")
+def update_offering(
+    offering_id: UUID,
+    payload: schemas.OfferingUpdate,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.update_offering(db, principal, offering_id, payload)}
+
+
 @router.patch("/offerings/{offering_id}/status")
 def offering_status(
     offering_id: UUID,

@@ -69,6 +69,40 @@ def create_offering(db, principal, payload):
     return dict(row)
 
 
+def update_offering(db, principal, oid, payload):
+    training_actor(db, principal)
+    offering = repo.get_offering(db, principal, oid, lock=True)
+    if offering["status"] in {"CLOSED", "ARCHIVED"}:
+        raise DomainError(
+            409, "OFFERING_LOCKED", "Không thể sửa đợt học phần đã đóng hoặc lưu trữ"
+        )
+    if offering["status"] == "ACTIVE" and payload.reviewer_required != offering["reviewer_required"]:
+        raise DomainError(
+            409,
+            "REVIEWER_RULE_LOCKED",
+            "Không thể đổi quy định phản biện độc lập khi đợt đang diễn ra",
+        )
+    values = payload.model_dump(exclude={"reason"})
+    assignments = ",".join(f"{key}=:{key}" for key in values)
+    row = (
+        db.execute(
+            text(f"UPDATE course_offerings SET {assignments},updated_at=now() WHERE id=:id RETURNING *"),
+            {**values, "id": oid},
+        )
+        .mappings()
+        .one()
+    )
+    db.execute(
+        text(
+            "INSERT INTO approval_events(entity_type,entity_id,action,actor_id,reason) VALUES ('course_offerings',:id,'UPDATE',:actor,:reason)"
+        ),
+        {"id": oid, "actor": principal.user_id, "reason": payload.reason},
+    )
+    audit(db, principal.user_id, "OFFERING_UPDATED", oid, entity="course_offerings")
+    db.commit()
+    return dict(row)
+
+
 def transition_offering(db, principal, oid, payload):
     training_actor(db, principal)
     offering = repo.get_offering(db, principal, oid, lock=True)
