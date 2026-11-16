@@ -64,6 +64,31 @@ export interface AccountImportResult {
   message?: string;
 }
 
+export interface UnifiedStudentImportRow {
+  line: number;
+  student_code: string;
+  full_name: string;
+  email: string;
+  username: string;
+  class_code: string;
+  eligible_status: string;
+  reason: string;
+  account_action: 'CREATE' | 'SKIP_EXISTING' | 'INVALID';
+  enrollment_action: 'CREATE' | 'SKIP_ACTIVE' | 'ELIGIBILITY_ONLY' | 'INVALID';
+  errors: string[];
+}
+
+export interface UnifiedStudentImportResult {
+  rows?: UnifiedStudentImportRow[];
+  preview_token?: string | null;
+  error_count: number;
+  imported_count: number;
+  enrolled_count: number;
+  skipped_count: number;
+  created_user_ids: string[];
+  message?: string;
+}
+
 export const academicApi = {
   async staffProfiles(params: { faculty_id: string; page: number; page_size: number; search?: string; sort?: string }) {
     return (await apiClient.get<ApiResponse<StaffProfile[]>>('/academic/staff', { params })).data;
@@ -141,6 +166,16 @@ export const academicApi = {
   },
   async sendStudentInvitation(userId: string) {
     const res = await apiClient.post<ApiResponse<{ sent: boolean; message: string }>>(`/academic/student-accounts/${userId}/send-invite`);
+    return res.data.data;
+  },
+  async importUnifiedStudents(input: { offeringId: string; sourceVerified: boolean; source: string | File; mode: 'PREVIEW' | 'COMMIT'; previewToken?: string }) {
+    const form = new FormData();
+    form.append('offering_id', input.offeringId);
+    form.append('source_verified', String(input.sourceVerified));
+    form.append('mode', input.mode);
+    form.append('file', input.source instanceof File ? input.source : new File([input.source], 'student_onboarding.csv', { type: 'text/csv' }));
+    if (input.previewToken) form.append('preview_token', input.previewToken);
+    const res = await apiClient.post<ApiResponse<UnifiedStudentImportResult>>('/academic/student-onboarding/import-file', form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return res.data.data;
   },
 };

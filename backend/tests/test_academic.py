@@ -473,3 +473,69 @@ def test_enrollment_deadline_and_staff_profile_rules(client, db, school, create_
         )
         == payload["full_name"]
     )
+
+
+def test_unified_one_file_student_onboarding_preview_commit_and_idempotent(client, db, school):
+    csv_text = (
+        "student_code,full_name,email,username,class_code,eligible_status,reason\n"
+        "UNIFIED_01,Nguyễn Văn Một,u01@example.com,sv_u01,TEST_C,APPROVED,Đủ điều kiện tham gia đợt\n"
+        "UNIFIED_02,Trần Thị Hai,u02@example.com,sv_u02,TEST_C,REJECTED,Chưa đủ tín chỉ tích lũy\n"
+    ).encode("utf-8")
+    endpoint = "/api/v1/academic/student-onboarding/import-file"
+    data = {
+        "offering_id": school["offering"]["id"],
+        "source_verified": "true",
+        "mode": "PREVIEW",
+    }
+    files = {"file": ("onboarding.csv", csv_text, "text/csv")}
+
+    preview = client.post(endpoint, data=data, files=files)
+    assert preview.status_code == 200, preview.text
+    pdata = preview.json()["data"]
+    assert pdata["error_count"] == 0, pdata["rows"]
+    assert pdata["preview_token"]
+    assert [r["enrollment_action"] for r in pdata["rows"]] == ["CREATE", "ELIGIBILITY_ONLY"]
+
+    data.update(mode="COMMIT", preview_token=pdata["preview_token"])
+    commit = client.post(endpoint, data=data, files=files)
+    assert commit.status_code == 200, commit.text
+    cdata = commit.json()["data"]
+    assert cdata["imported_count"] == 2
+    assert cdata["enrolled_count"] == 1
+    assert len(cdata["created_user_ids"]) == 2
+    assert (
+        db.scalar(
+            text(
+                "SELECT count(*) FROM student_profiles WHERE student_code IN ('UNIFIED_01','UNIFIED_02')"
+            )
+        )
+        == 2
+    )
+    assert (
+        db.scalar(
+            text(
+                "SELECT count(*) FROM course_enrollments e JOIN student_profiles sp ON sp.user_id=e.student_id WHERE sp.student_code='UNIFIED_01' AND e.status='ACTIVE'"
+            )
+        )
+        == 1
+    )
+    assert (
+        db.scalar(
+            text(
+                "SELECT count(*) FROM course_enrollments e JOIN student_profiles sp ON sp.user_id=e.student_id WHERE sp.student_code='UNIFIED_02'"
+            )
+        )
+        == 0
+    )
+
+    # Re-import same file: keeps existing users & active enrollment, updates eligibility safely
+    repreview = client.post(
+        endpoint,
+        data={"offering_id": school["offering"]["id"], "source_verified": "true", "mode": "PREVIEW"},
+        files=files,
+    )
+    assert repreview.status_code == 200, repreview.text
+    assert [r["account_action"] for r in repreview.json()["data"]["rows"]] == [
+        "SKIP_EXISTING",
+        "SKIP_EXISTING",
+    ]

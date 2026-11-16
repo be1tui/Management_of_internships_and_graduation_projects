@@ -5,12 +5,18 @@ from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import DomainError
 from app.core.pagination import Page
 from app.core.permissions import Principal, require_role
 from app.db.session import get_db
 from app.modules.academic import repository, schemas, service, staff_profiles, student_profiles
 from app.modules.academic.catalog_changes import change_catalog
-from app.modules.academic.import_files import parse_eligibility_file, parse_enrollment_file
+from app.modules.academic.import_files import (
+    parse_eligibility_file,
+    parse_enrollment_file,
+    parse_unified_student_file,
+)
+from app.modules.academic.unified_import import import_unified_students
 from app.modules.admin.schemas import UserStatusFilter
 
 router = APIRouter(prefix="/api/v1/academic", tags=["academic"])
@@ -338,3 +344,28 @@ def my_eligibility(
         {"id": principal.user_id},
     ).mappings()
     return {"data": [dict(r) for r in rows]}
+
+
+@router.post("/student-onboarding/import-file")
+def import_unified_file(
+    offering_id: Annotated[UUID, Form()],
+    source_verified: Annotated[bool, Form()],
+    file: Annotated[UploadFile, File()],
+    mode: Annotated[Literal["PREVIEW", "COMMIT"], Form()] = "PREVIEW",
+    preview_token: Annotated[str | None, Form()] = None,
+    principal: Principal = Depends(training),
+    db: Session = Depends(get_db),
+):
+    if not source_verified:
+        raise DomainError(
+            422, "OFFICIAL_SOURCE_REQUIRED", "Cần xác nhận danh sách đã đối chiếu hồ sơ chính thức"
+        )
+    content = file.file.read(2 * 1024 * 1024 + 1)
+    payload = schemas.UnifiedStudentImport(
+        offering_id=offering_id,
+        source_verified=True,
+        mode=mode,
+        preview_token=preview_token,
+        rows=parse_unified_student_file(file.filename or "", content),
+    )
+    return {"data": import_unified_students(db, principal, payload)}

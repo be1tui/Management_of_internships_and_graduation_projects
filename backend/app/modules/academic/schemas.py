@@ -234,3 +234,21 @@ class StudentAccountsImport(Input):
     mode: Literal["PREVIEW", "COMMIT"] = "PREVIEW"
     rows: list[StudentAccountRow] = Field(min_length=1, max_length=500)
     preview_token: str | None = Field(default=None, max_length=3000)
+
+
+class UnifiedStudentRow(Input):
+    student_code: str = Field(max_length=30)
+    full_name: str = Field(max_length=200)
+    email: str = Field(max_length=250)
+    username: str = Field(max_length=100)
+    class_code: str = Field(max_length=50)
+    eligible_status: str = Field(max_length=20)
+    reason: str = Field(max_length=2000)
+
+
+class UnifiedStudentImport(Input):
+    offering_id: UUID
+    source_verified: Literal[True]
+    mode: Literal["PREVIEW", "COMMIT"] = "PREVIEW"
+    rows: list[UnifiedStudentRow] = Field(min_length=1, max_length=500)
+    preview_token: str | None = Field(default=None, max_length=3000)

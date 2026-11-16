@@ -9,7 +9,12 @@ from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import ValidationError
 
 from app.core.exceptions import DomainError
-from app.modules.academic.schemas import EligibilityRow, EnrollmentRow, StudentAccountRow
+from app.modules.academic.schemas import (
+    EligibilityRow,
+    EnrollmentRow,
+    StudentAccountRow,
+    UnifiedStudentRow,
+)
 
 
 def read_import_rows(filename: str, content: bytes, columns=3, max_rows=500):
@@ -125,3 +130,26 @@ def parse_student_accounts_file(filename: str, content: bytes):
         return [StudentAccountRow(**dict(zip(header, row, strict=True))) for row in rows[1:]]
     except ValidationError as exc:
         raise DomainError(422, "IMPORT_FORMAT", "Cột hồ sơ vượt kích thước cho phép") from exc
+
+
+def parse_unified_student_file(filename: str, content: bytes):
+    rows = read_import_rows(filename, content, columns=7, max_rows=501)
+    header = [
+        "student_code",
+        "full_name",
+        "email",
+        "username",
+        "class_code",
+        "eligible_status",
+        "reason",
+    ]
+    if rows[0] != header or len(rows) < 2:
+        raise DomainError(
+            422,
+            "IMPORT_HEADER",
+            "Cần header student_code,full_name,email,username,class_code,eligible_status,reason và 1–500 dòng",
+        )
+    try:
+        return [UnifiedStudentRow(**dict(zip(header, row, strict=True))) for row in rows[1:]]
+    except ValidationError as exc:
+        raise DomainError(422, "IMPORT_FORMAT", "Cột dữ liệu vượt kích thước cho phép") from exc
