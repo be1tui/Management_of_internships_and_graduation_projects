@@ -288,3 +288,39 @@ def test_moderate_blocked_if_partnership_expired_or_suspended(client, db, partne
         )
         == "PENDING_REVIEW"
     )
+
+
+def test_posting_persists_skills_and_allowance_across_scopes(client, db, partner_setup):
+    login(client, partner_setup["recruiter_a"])
+    res = client.post(
+        BASE,
+        json=posting_body(
+            skills=[" Python ", "FastAPI", "PostgreSQL", ""],
+            allowance="4.000.000 VNĐ/tháng",
+        ),
+    )
+    assert res.status_code == 201, res.text
+    created = res.json()["data"]
+    assert created["skills"] == ["Python", "FastAPI", "PostgreSQL"]
+    assert created["allowance"] == "4.000.000 VNĐ/tháng"
+
+    assert client.post(f"{BASE}/{created['id']}/submit").status_code == 200
+
+    # Faculty sees skills & allowance before moderating
+    login(client, partner_setup["faculty"])
+    fac_list = client.get(BASE, params={"scope": "faculty"}).json()["data"]
+    fac_item = next(item for item in fac_list if item["id"] == created["id"])
+    assert fac_item["skills"] == ["Python", "FastAPI", "PostgreSQL"]
+    assert fac_item["allowance"] == "4.000.000 VNĐ/tháng"
+
+    assert (
+        client.patch(f"{BASE}/{created['id']}/moderate", json={"decision": "APPROVE"}).status_code
+        == 200
+    )
+
+    # Student sees persisted skills & allowance after PUBLISHED
+    login(client, partner_setup["student"])
+    stu_list = client.get(BASE, params={"scope": "student"}).json()["data"]
+    stu_item = next(item for item in stu_list if item["id"] == created["id"])
+    assert stu_item["skills"] == ["Python", "FastAPI", "PostgreSQL"]
+    assert stu_item["allowance"] == "4.000.000 VNĐ/tháng"

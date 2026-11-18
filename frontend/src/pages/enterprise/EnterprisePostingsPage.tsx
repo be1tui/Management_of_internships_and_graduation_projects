@@ -4,6 +4,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Plus, Send, X } from 'lucide-react';
 import { useAuth } from '../../features/auth/auth-context';
 import { internshipsApi } from '../../features/internships/api';
+import { extractApiErrorMessage } from '../../lib/api-client';
 import { formatDateVN } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -22,6 +23,7 @@ export function EnterprisePostingsPage() {
   const [positionName, setPositionName] = useState('');
   const [location, setLocation] = useState('Hà Nội');
   const [workMode, setWorkMode] = useState<'ONSITE' | 'HYBRID' | 'REMOTE'>('HYBRID');
+  const [allowance, setAllowance] = useState('');
   const [quota, setQuota] = useState(5);
   const [dueAt, setDueAt] = useState('2026-06-30');
   const [skillsText, setSkillsText] = useState('React, TypeScript, REST API');
@@ -42,6 +44,7 @@ export function EnterprisePostingsPage() {
         position_name: positionName || title,
         location,
         work_mode: workMode,
+        allowance: allowance.trim() || null,
         quota: Number(quota) || 1,
         due_at: new Date(dueAt).toISOString(),
         skills: skillsText
@@ -59,10 +62,12 @@ export function EnterprisePostingsPage() {
       });
       setOpenCreate(false);
       setTitle('');
+      setAllowance('');
       setDescription('');
       setRequirements('');
       void queryClient.invalidateQueries({ queryKey: ['postings'] });
     },
+    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
   });
 
   const submitMutation = useMutation({
@@ -71,6 +76,7 @@ export function EnterprisePostingsPage() {
       toast({ title: 'Đã gửi tin tuyển tới Khoa kiểm duyệt', variant: 'success' });
       void queryClient.invalidateQueries({ queryKey: ['postings'] });
     },
+    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
   });
 
   const postings = res?.data ?? [];
@@ -98,10 +104,22 @@ export function EnterprisePostingsPage() {
                   <StatusBadge status={p.status} />
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300">
-                  {p.location} · {p.work_mode} · Chỉ tiêu còn {p.remaining_quota}/{p.quota} · Hạn nộp{' '}
+                  {p.location} · {p.work_mode} · Trợ cấp: {p.allowance || 'Thỏa thuận'} · Chỉ tiêu còn{' '}
+                  {p.remaining_quota}/{p.quota} · Hạn nộp{' '}
                   <span className="tabular-nums">{formatDateVN(p.due_at)}</span>
                 </p>
-                <p className="text-xs text-slate-500">Kỹ năng: {p.skills.join(', ')}</p>
+                {p.skills.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {p.skills.map((skill) => (
+                      <span
+                        key={skill}
+                        className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-300"
+                      >
+                        {skill}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
               {p.status === 'DRAFT' && (
                 <Button
@@ -175,10 +193,17 @@ export function EnterprisePostingsPage() {
                 <FormField label="Hạn nhận hồ sơ">
                   <Input type="date" value={dueAt} onChange={(e) => setDueAt(e.target.value)} />
                 </FormField>
-                <FormField label="Kỹ năng (phân cách dấu phẩy)">
-                  <Input value={skillsText} onChange={(e) => setSkillsText(e.target.value)} />
+                <FormField label="Tiền trợ cấp thực tập">
+                  <Input
+                    value={allowance}
+                    onChange={(e) => setAllowance(e.target.value)}
+                    placeholder="vd: 3.000.000 - 5.000.000 VNĐ/tháng"
+                  />
                 </FormField>
               </div>
+              <FormField label="Kỹ năng (phân cách dấu phẩy)">
+                <Input value={skillsText} onChange={(e) => setSkillsText(e.target.value)} />
+              </FormField>
               <FormField label="Mô tả công việc" required>
                 <Textarea
                   rows={3}

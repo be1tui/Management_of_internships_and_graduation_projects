@@ -28,6 +28,7 @@ class PostingCreate(Input):
     requirements: str | None = Field(default=None, max_length=10000)
     location: str | None = Field(default=None, max_length=500)
     work_mode: WorkMode = "ONSITE"
+    allowance: str | None = Field(default=None, max_length=120)
     quota: int = Field(ge=1, le=500)
     due_at: datetime
     start_date: date | None = None
@@ -35,10 +36,19 @@ class PostingCreate(Input):
     skills: list[str] | None = None
     partnership_id: UUID | None = None
 
-    @field_validator("position_name", "description", "requirements", "location", mode="before")
+    @field_validator("position_name", "description", "requirements", "location", "allowance", mode="before")
     @classmethod
     def blanks(cls, v):
         return None if isinstance(v, str) and not v.strip() else v
+
+    @field_validator("skills", mode="before")
+    @classmethod
+    def normalize_skills(cls, v):
+        if v is None:
+            return []
+        if isinstance(v, list):
+            return [str(s).strip() for s in v if isinstance(s, str) and s.strip()][:20]
+        return v
 
     @model_validator(mode="after")
     def validate_dates(self):

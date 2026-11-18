@@ -261,6 +261,7 @@ export interface InternshipPosting {
   position_name: string;
   location: string;
   work_mode: 'ONSITE' | 'HYBRID' | 'REMOTE';
+  allowance?: string | null;
   quota: number;
   remaining_quota: number;
   due_at: string;

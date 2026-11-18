@@ -25,6 +25,8 @@ SELECT p.*,
     ep.status partnership_status,
     ep.valid_from partnership_valid_from,
     ep.valid_to partnership_valid_to,
+    COALESCE(al.after_json->'skills', '[]'::jsonb) AS skills,
+    al.after_json->>'allowance' AS allowance,
     GREATEST(
         p.quota - (
             SELECT count(*) FROM internship_applications ia
@@ -36,12 +38,17 @@ SELECT p.*,
 FROM internship_postings p
 JOIN enterprise_partnerships ep ON ep.id = p.partnership_id
 JOIN enterprises e ON e.id = ep.enterprise_id
+LEFT JOIN audit_logs al
+    ON al.entity = 'internship_postings'
+   AND al.entity_id = p.id
+   AND al.action = 'POSTING_CREATED'
 """
 
 
 def _row_to_dict(row):
     data = with_revision("internship_postings", dict(row))
-    data.setdefault("skills", [])
+    if not isinstance(data.get("skills"), list):
+        data["skills"] = []
     return data
 
 
@@ -232,6 +239,7 @@ def create_posting(db, principal, payload):
         )
 
     posting_id = uuid4()
+    skills = [s.strip() for s in (payload.skills or []) if s and s.strip()]
     db.execute(
         text(
             """INSERT INTO internship_postings(
@@ -268,6 +276,8 @@ def create_posting(db, principal, payload):
             "partnership_id": str(partnership["id"]),
             "title": payload.title,
             "quota": payload.quota,
+            "skills": skills,
+            "allowance": payload.allowance,
         },
     )
     result = _row_to_dict(_get_posting(db, posting_id))

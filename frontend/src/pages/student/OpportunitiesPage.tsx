@@ -149,9 +149,22 @@ export function OpportunitiesPage() {
                     </span>
                   </div>
 
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Kỹ năng: {p.skills.join(' · ')}
+                  <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                    Trợ cấp thực tập: {p.allowance || 'Thỏa thuận'}
                   </p>
+
+                  {p.skills.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {p.skills.map((skill) => (
+                        <span
+                          key={skill}
+                          className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-300"
+                        >
+                          {skill}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-3">
@@ -202,10 +215,32 @@ export function OpportunitiesPage() {
                 {WORK_MODE_LABEL[selected.work_mode]} · Hạn nhận CV: {formatDateVN(selected.due_at)}
               </p>
               <p>
+                <span className="text-slate-500">Tiền trợ cấp thực tập:</span>{' '}
+                <strong className="text-emerald-700 dark:text-emerald-400">
+                  {selected.allowance || 'Thỏa thuận'}
+                </strong>
+              </p>
+              <p>
                 <span className="text-slate-500">Người hướng dẫn dự kiến:</span>{' '}
                 {selected.supervisor_name || 'Doanh nghiệp phân công'}
               </p>
             </div>
+
+            {selected.skills.length > 0 && (
+              <div className="space-y-1.5">
+                <h4 className="text-sm font-semibold">Kỹ năng yêu cầu</h4>
+                <div className="flex flex-wrap gap-1.5">
+                  {selected.skills.map((skill) => (
+                    <span
+                      key={skill}
+                      className="rounded-md bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-900 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:text-indigo-300"
+                    >
+                      {skill}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <h4 className="text-sm font-semibold">Mô tả công việc</h4>
