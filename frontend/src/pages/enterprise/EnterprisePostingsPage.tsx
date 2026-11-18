@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Plus, Send, X } from 'lucide-react';
+import { Eye, Plus, Send, X } from 'lucide-react';
 import { useAuth } from '../../features/auth/auth-context';
 import { internshipsApi } from '../../features/internships/api';
 import { extractApiErrorMessage } from '../../lib/api-client';
 import { formatDateVN } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
+import type { InternshipPosting } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Button } from '../../components/ui/button';
@@ -18,6 +19,7 @@ export function EnterprisePostingsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [openCreate, setOpenCreate] = useState(false);
+  const [detailTarget, setDetailTarget] = useState<InternshipPosting | null>(null);
 
   const [title, setTitle] = useState('');
   const [positionName, setPositionName] = useState('');
@@ -121,20 +123,141 @@ export function EnterprisePostingsPage() {
                   </div>
                 )}
               </div>
-              {p.status === 'DRAFT' && (
-                <Button
-                  size="sm"
-                  loading={submitMutation.isPending}
-                  onClick={() => submitMutation.mutate(p.id)}
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  Gửi Khoa duyệt
+              <div className="flex shrink-0 items-center gap-2">
+                <Button size="sm" variant="outline" onClick={() => setDetailTarget(p)}>
+                  <Eye className="h-3.5 w-3.5" />
+                  Chi tiết
                 </Button>
-              )}
+                {p.status === 'DRAFT' && (
+                  <Button
+                    size="sm"
+                    loading={submitMutation.isPending}
+                    onClick={() => submitMutation.mutate(p.id)}
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    Gửi Khoa duyệt
+                  </Button>
+                )}
+              </div>
             </CardContent>
           </Card>
         ))}
       </div>
+
+      <Dialog.Root
+        open={Boolean(detailTarget)}
+        onOpenChange={(o) => !o && setDetailTarget(null)}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/50" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[88vh] overflow-y-auto w-[92vw] max-w-xl -translate-x-1/2 -translate-y-1/2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <Dialog.Title className="text-base font-semibold">
+                  {detailTarget?.title}
+                </Dialog.Title>
+                <p className="text-xs text-slate-500 mt-0.5">{detailTarget?.position_name}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                {detailTarget && <StatusBadge status={detailTarget.status} />}
+                <Dialog.Close asChild>
+                  <button type="button" className="rounded p-1 text-slate-400">
+                    <X className="h-4 w-4" />
+                  </button>
+                </Dialog.Close>
+              </div>
+            </div>
+
+            {detailTarget && (
+              <div className="space-y-4 text-xs">
+                <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3.5">
+                  <div>
+                    <p className="text-slate-400">Địa điểm</p>
+                    <p className="font-medium mt-0.5">{detailTarget.location || '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-400">Hình thức làm việc</p>
+                    <p className="font-medium mt-0.5">{detailTarget.work_mode}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-400">Tiền trợ cấp thực tập</p>
+                    <p className="font-medium mt-0.5">
+                      {detailTarget.allowance || 'Thỏa thuận / Không có'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-400">Chỉ tiêu</p>
+                    <p className="font-medium mt-0.5 tabular-nums">
+                      Còn {detailTarget.remaining_quota}/{detailTarget.quota} sinh viên
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-400">Hạn nhận hồ sơ</p>
+                    <p className="font-medium mt-0.5 tabular-nums">
+                      {formatDateVN(detailTarget.due_at)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-400">Ngày tạo</p>
+                    <p className="font-medium mt-0.5 tabular-nums">
+                      {formatDateVN(detailTarget.created_at)}
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <p className="font-semibold text-slate-900 dark:text-slate-100 mb-1.5">
+                    Kỹ năng yêu cầu
+                  </p>
+                  {detailTarget.skills.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {detailTarget.skills.map((skill) => (
+                        <span
+                          key={skill}
+                          className="rounded-md bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-900 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:text-indigo-300"
+                        >
+                          {skill}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-slate-400">Chưa khai báo kỹ năng</p>
+                  )}
+                </div>
+
+                <div>
+                  <p className="font-semibold text-slate-900 dark:text-slate-100 mb-1">
+                    Mô tả công việc
+                  </p>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 whitespace-pre-line leading-relaxed">
+                    {detailTarget.description || '—'}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="font-semibold text-slate-900 dark:text-slate-100 mb-1">
+                    Yêu cầu ứng viên
+                  </p>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 whitespace-pre-line leading-relaxed">
+                    {detailTarget.requirements || '—'}
+                  </p>
+                </div>
+
+                {detailTarget.moderation_note && (
+                  <div className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/30 p-3">
+                    <p className="font-semibold text-amber-800 dark:text-amber-300">
+                      Phản hồi từ Khoa
+                    </p>
+                    <p className="mt-0.5 text-amber-700 dark:text-amber-200">
+                      {detailTarget.moderation_note}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       <Dialog.Root open={openCreate} onOpenChange={setOpenCreate}>
         <Dialog.Portal>
