@@ -247,6 +247,7 @@ def test_training_creates_faculty_approves_notifies_and_training_invites_enterpr
         reference_no="HTHT-TRN-01",
         tax_code="0311112222",
         enterprise_name="Công ty Phần mềm ABC",
+        contact_name="Nguyễn Văn Đại Diện",
     )
     # 2. Quản lý Khoa nhận thông báo và duyệt kích hoạt ACTIVE
     login(client, faculty_user)
@@ -292,6 +293,7 @@ def test_training_creates_faculty_approves_notifies_and_training_invites_enterpr
     from email import message_from_bytes
 
     mail_body = message_from_bytes(smtp[-1]).get_payload(decode=True).decode("utf-8")
+    assert "Người đại diện: Nguyễn Văn Đại Diện" in mail_body
     assert "Tên tài khoản: cong_ty_abc" in mail_body
     assert "Email đăng nhập: hr.abc@example.com" in mail_body
     assert "/account/activate" in mail_body
@@ -319,6 +321,17 @@ def test_training_creates_faculty_approves_notifies_and_training_invites_enterpr
     assert own_partnerships.status_code == 200, own_partnerships.text
     assert own_partnerships.json()["meta"]["total"] == 1
     assert own_partnerships.json()["data"][0]["id"] == p["id"]
+
+    me_res = client.get("/api/v1/me")
+    assert me_res.status_code == 200, me_res.text
+    assert me_res.json()["data"]["user"]["username"] == "cong_ty_abc"
+    assert me_res.json()["data"]["user"]["full_name"] == "Nguyễn Văn Đại Diện"
+
+    admin_user = create_user("ADMIN")
+    login(client, admin_user)
+    admin_users = client.get("/api/v1/admin/users", params={"search": "cong_ty_abc"})
+    assert admin_users.status_code == 200, admin_users.text
+    assert admin_users.json()["data"][0]["full_name"] == "Nguyễn Văn Đại Diện"
 
 
 def test_activate_existing_active_user_into_enterprise(client, db, create_user, trainer, smtp):

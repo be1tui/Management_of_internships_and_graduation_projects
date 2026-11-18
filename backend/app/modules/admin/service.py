@@ -33,7 +33,7 @@ def sort_expression(sort, columns, tie_breaker):
 
 def list_users(db, page, search=None, status=None, sort="-created_at"):
     condition = """(CAST(:search AS text) IS NULL OR u.username::text ILIKE :pattern OR u.email::text ILIKE :pattern
-        OR COALESCE(sp.full_name,st.full_name,'') ILIKE :pattern
+        OR COALESCE(sp.full_name,st.full_name,emp.contact_person,emp.legal_name,'') ILIKE :pattern
         OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id
             AND (r.code ILIKE :pattern OR r.name ILIKE :pattern)
             AND (ur.valid_from IS NULL OR ur.valid_from<=now()) AND (ur.valid_to IS NULL OR ur.valid_to>now())))
@@ -49,7 +49,7 @@ def list_users(db, page, search=None, status=None, sort="-created_at"):
         sort,
         {
             "created_at": "u.created_at",
-            "full_name": "COALESCE(sp.full_name,st.full_name,u.username::text)",
+            "full_name": "COALESCE(sp.full_name,st.full_name,emp.contact_person,emp.legal_name,u.username::text)",
             "email": "u.email",
             "username": "u.username",
             "last_login_at": "u.last_login_at",
@@ -68,9 +68,18 @@ def list_users(db, page, search=None, status=None, sort="-created_at"):
 
 
 def list_audit_logs(db, page, search=None, entity=None, action=None, sort="-created_at"):
-    actor_name = "COALESCE(sp.full_name,st.full_name,u.username::text)"
+    actor_name = "COALESCE(sp.full_name,st.full_name,emp.contact_person,emp.legal_name,u.username::text)"
     joins = """FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id
-        LEFT JOIN student_profiles sp ON sp.user_id=u.id LEFT JOIN staff_profiles st ON st.user_id=u.id"""
+        LEFT JOIN student_profiles sp ON sp.user_id=u.id LEFT JOIN staff_profiles st ON st.user_id=u.id
+        LEFT JOIN LATERAL (
+            SELECT NULLIF(BTRIM(ent.contact_person), '') contact_person,
+                   NULLIF(BTRIM(ent.legal_name), '') legal_name
+            FROM enterprise_members em
+            JOIN enterprises ent ON ent.id=em.enterprise_id
+            WHERE em.user_id=u.id
+            ORDER BY em.active DESC, em.created_at DESC
+            LIMIT 1
+        ) emp ON TRUE"""
     condition = f"""(CAST(:search AS text) IS NULL OR a.action ILIKE :pattern OR a.entity ILIKE :pattern
         OR {actor_name} ILIKE :pattern OR u.email::text ILIKE :pattern)
         AND (CAST(:entity AS varchar) IS NULL OR a.entity=:entity)

@@ -588,8 +588,14 @@ def invite_member(db, principal, partnership_id, payload):
             + urlencode({"mode": "enterprise-activate", "token": raw_token})
         )
 
+    contact_line = (
+        f"- Người đại diện: {partnership['contact_person']}\n"
+        if partnership.get("contact_person")
+        else ""
+    )
     account_details = (
         f"Thông tin tài khoản đăng nhập hệ thống ({partnership['enterprise_name']}):\n"
+        f"{contact_line}"
         f"- Tên tài khoản: {target['username']}\n"
         f"- Email đăng nhập: {target['email']}\n"
         f"- Vai trò tại doanh nghiệp: {payload.member_role}\n\n"

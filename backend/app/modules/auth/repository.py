@@ -5,11 +5,20 @@ from sqlalchemy.orm import Session
 
 from app.core.permissions import active_roles
 
-USER_FIELDS = """u.id,u.email,u.username,COALESCE(sp.full_name,st.full_name,u.username::text) full_name,
+USER_FIELDS = """u.id,u.email,u.username,COALESCE(sp.full_name,st.full_name,emp.contact_person,emp.legal_name,u.username::text) full_name,
     u.status,u.authz_version,u.email_verified_at,u.password_changed_at,u.last_login_at,
     u.avatar_file_id,u.phone,u.alternate_email,u.contact_address,u.bio,u.created_at,u.updated_at"""
 USER_JOIN = """FROM users u LEFT JOIN student_profiles sp ON sp.user_id=u.id
-    LEFT JOIN staff_profiles st ON st.user_id=u.id"""
+    LEFT JOIN staff_profiles st ON st.user_id=u.id
+    LEFT JOIN LATERAL (
+        SELECT NULLIF(BTRIM(ent.contact_person), '') contact_person,
+               NULLIF(BTRIM(ent.legal_name), '') legal_name
+        FROM enterprise_members em
+        JOIN enterprises ent ON ent.id=em.enterprise_id
+        WHERE em.user_id=u.id
+        ORDER BY em.active DESC, em.created_at DESC
+        LIMIT 1
+    ) emp ON TRUE"""
 
 
 def user_read(db: Session, uid: UUID):
