@@ -1,0 +1,6 @@
+{
+  "name": "Hệ thống Quản lý Thực tập & Đồ án Tốt nghiệp",
+  "description": "Nền tảng quản lý trọn vòng đời học phần tích hợp Thực tập và Đồ án tốt nghiệp đại học: tuyển dụng đối tác, doanh nghiệp tự tìm, đề tài cá nhân, báo cáo tuần, hội đồng bảo vệ và tổng hợp bảng điểm.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

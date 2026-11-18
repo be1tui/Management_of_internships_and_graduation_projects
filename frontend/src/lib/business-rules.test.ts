@@ -1,0 +1,160 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  canTransitionGradeStatus,
+  computeFinalGrades,
+  computeRubricScore,
+  evaluatePasswordStrength,
+  findDefenseScheduleConflicts,
+  roundHalfUp,
+  validateFileUpload,
+} from './business-rules';
+
+const defaultPolicy = {
+  weight_tt: 0.4,
+  weight_datn: 0.6,
+  advisor_weight: 0.4,
+  council_weight: 0.6,
+  policy_json: {
+    min_pass_tt: 5.0,
+    min_pass_datn: 5.0,
+    min_pass_council: 5.0,
+    min_pass_final: 5.0,
+    digits: 1,
+  },
+};
+
+test('TC-23: computeFinalGrades calculates TT=8, GVHD=9, HD=7.5 -> DATN=8.10, FINAL=8.06 -> 8.1', () => {
+  const res = computeFinalGrades({
+    tt_score: 8.0,
+    advisor_score: 9.0,
+    council_score: 7.5,
+    policy: defaultPolicy,
+  });
+
+  assert.equal(res.grade_status, 'CALCULATED');
+  assert.equal(res.datn_score, 8.1);
+  assert.equal(res.final_score, 8.06);
+  assert.equal(res.final_display_score, 8.1);
+  assert.equal(res.passed, true);
+});
+
+test('TC-82: roundHalfUp handles 8.05 -> 8.1 accurately without float drift', () => {
+  assert.equal(roundHalfUp(8.05, 1), 8.1);
+  assert.equal(roundHalfUp(7.78, 1), 7.8);
+  assert.equal(roundHalfUp(4.94, 1), 4.9);
+  assert.equal(roundHalfUp(4.95, 1), 5.0);
+});
+
+test('BR-19 / TC-22: Missing source score returns INCOMPLETE and never coerces NULL to 0', () => {
+  const res = computeFinalGrades({
+    tt_score: 8.5,
+    advisor_score: 9.0,
+    council_score: null,
+    policy: defaultPolicy,
+  });
+
+  assert.equal(res.grade_status, 'INCOMPLETE');
+  assert.equal(res.final_score, null);
+  assert.equal(res.final_display_score, null);
+  assert.equal(res.passed, null);
+});
+
+test('Rubric calculation computes weighted sum accurately', () => {
+  const score = computeRubricScore([
+    { criterion_code: 'PROGRESS', label: 'Tiến độ', weight: 0.25, raw_score: 9 },
+    { criterion_code: 'PRODUCT', label: 'Sản phẩm', weight: 0.45, raw_score: 8 },
+    { criterion_code: 'REPORT', label: 'Báo cáo', weight: 0.2, raw_score: 8.5 },
+    { criterion_code: 'ATTITUDE', label: 'Thái độ', weight: 0.1, raw_score: 9 },
+  ]);
+  // 2.25 + 3.6 + 1.7 + 0.9 = 8.45
+  assert.equal(score, 8.45);
+});
+
+test('TC-78 / D01: Grade state machine enforces APPROVED -> LOCKED -> PUBLISHED', () => {
+  assert.equal(canTransitionGradeStatus('CALCULATED', 'APPROVED'), true);
+  assert.equal(canTransitionGradeStatus('APPROVED', 'PUBLISHED'), false);
+  assert.equal(canTransitionGradeStatus('APPROVED', 'LOCKED'), true);
+  assert.equal(canTransitionGradeStatus('LOCKED', 'PUBLISHED'), true);
+  assert.equal(canTransitionGradeStatus('PUBLISHED', 'LOCKED'), false);
+});
+
+test('TC-72 / TC-73 / TC-74: Defense schedule half-open interval conflict checks', () => {
+  const existing = [
+    {
+      id: 'sch-1',
+      panel_id: 'panel-1',
+      panel_name: 'HĐ 1',
+      assignment_id: 'assign-1',
+      student_id: 'stu-1',
+      student_code: 'SV20260001',
+      student_name: 'Nguyễn Văn An',
+      topic_title: 'Đề tài A',
+      advisor_id: 'adv-1',
+      advisor_name: 'TS. Trần Minh',
+      reviewer_id: 'rev-1',
+      reviewer_name: 'TS. Lê Hòa',
+      start_at: '2026-12-20T08:00:00+07:00',
+      end_at: '2026-12-20T09:00:00+07:00',
+      room: 'P301',
+      timezone: 'Asia/Ho_Chi_Minh',
+      attempt_no: 1,
+      status: 'SCHEDULED' as const,
+      status_reason: null,
+      scores: [],
+      minutes: null,
+      panel_staff_ids: ['staff-1', 'staff-2', 'staff-3'],
+    },
+  ];
+
+  // Back-to-back 09:00 - 10:00 is allowed (TC-73)
+  const backToBack = findDefenseScheduleConflicts(
+    {
+      panel_id: 'panel-1',
+      assignment_id: 'assign-2',
+      student_id: 'stu-2',
+      advisor_id: 'adv-2',
+      reviewer_id: 'rev-2',
+      room: 'P301',
+      start_at: '2026-12-20T09:00:00+07:00',
+      end_at: '2026-12-20T10:00:00+07:00',
+      panel_staff_ids: ['staff-1', 'staff-2', 'staff-3'],
+    },
+    existing,
+  );
+  assert.equal(backToBack.length, 0);
+
+  // Overlapping room and panel member in different room (TC-72, TC-74)
+  const overlapMember = findDefenseScheduleConflicts(
+    {
+      panel_id: 'panel-2',
+      assignment_id: 'assign-2',
+      student_id: 'stu-2',
+      advisor_id: 'adv-2',
+      reviewer_id: 'rev-2',
+      room: 'P302',
+      start_at: '2026-12-20T08:30:00+07:00',
+      end_at: '2026-12-20T09:30:00+07:00',
+      panel_staff_ids: ['staff-2', 'staff-4', 'staff-5'],
+    },
+    existing,
+  );
+  assert.equal(overlapMember.some((c) => c.type === 'PANEL_MEMBER'), true);
+});
+
+test('TC-28: File upload validation blocks double extension .pdf.exe and invalid MIME', () => {
+  const badExe = validateFileUpload('cv.pdf.exe', 'application/x-msdownload', 1024, 'CV');
+  assert.equal(badExe.valid, false);
+
+  const okPdf = validateFileUpload('CV_NguyenVanAn.pdf', 'application/pdf', 250000, 'CV');
+  assert.equal(okPdf.valid, true);
+});
+
+test('Password strength requires >= 12 characters', () => {
+  const short = evaluatePasswordStrength('Abc123!@#');
+  assert.equal(short.checks.minLength, false);
+
+  const strong = evaluatePasswordStrength('DaiHocBachKhoa@2026');
+  assert.equal(strong.checks.minLength, true);
+  assert.equal(strong.score >= 3, true);
+});

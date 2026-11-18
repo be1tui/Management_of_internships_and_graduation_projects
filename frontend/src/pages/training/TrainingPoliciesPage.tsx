@@ -1,0 +1,158 @@
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, Plus } from 'lucide-react';
+import { gradesApi } from '../../features/grades/api';
+import { useToast } from '../../hooks/use-toast';
+import { PageHeader } from '../../components/common/PageHeader';
+import { StatusBadge } from '../../components/common/StatusBadge';
+import { Button } from '../../components/ui/button';
+import { Card, CardContent, CardHeader } from '../../components/ui/card';
+import { FormField, Input, Select } from '../../components/ui/input';
+
+import { extractApiErrorMessage } from '../../lib/api-client';
+
+export function TrainingPoliciesPage() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [offeringId, setOfferingId] = useState('');
+  const [weightTt, setWeightTt] = useState('0.4');
+  const [weightDatn, setWeightDatn] = useState('0.6');
+  const [advisorWeight, setAdvisorWeight] = useState('0.4');
+  const [councilWeight, setCouncilWeight] = useState('0.6');
+  const [minPassFinal, setMinPassFinal] = useState('5.0');
+
+  const { data } = useQuery({
+    queryKey: ['academic-offerings'],
+    queryFn: () => gradesApi.getAcademicOfferings(),
+  });
+
+  const policies = data?.policies ?? [];
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      gradesApi.createPolicy({
+        offering_id: offeringId,
+        activate: true,
+        weight_tt: Number(weightTt),
+        weight_datn: Number(weightDatn),
+        advisor_weight: Number(advisorWeight),
+        council_weight: Number(councilWeight),
+        policy_json: {
+          min_pass_tt: Number(minPassFinal),
+          min_pass_datn: Number(minPassFinal),
+          min_pass_council: Number(minPassFinal),
+          min_pass_final: Number(minPassFinal),
+          round_mode: 'ROUND_HALF_UP',
+          digits: 1,
+          required_panel_members: 3,
+          max_redefenses_in_offering: 1,
+          max_weekly_revisions: 3,
+          revision_days: 7,
+        },
+      }),
+    onSuccess: () => {
+      toast({ title: 'Đã tạo phiên bản chính sách điểm mới', variant: 'success' });
+      void queryClient.invalidateQueries({ queryKey: ['academic-offerings'] });
+    },
+    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
+  });
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Chính sách tính điểm & Quy định bảo vệ (Versioned)"
+        description="Mỗi bảng điểm lưu snapshot chính sách tại thời điểm tính. Thay đổi chính sách tạo phiên bản mới, không tự động sửa điểm đã khóa."
+      />
+
+      <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/30 p-4 text-xs text-amber-900 dark:text-amber-200">
+        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+        <span>
+          Lưu ý: Tổng trọng số (TT + ĐATN) và (GVHD + Hội đồng) phải bằng 1.0 (100%). Làm tròn chuẩn học vụ <strong>ROUND_HALF_UP</strong> 1 chữ số thập phân ở bước hiển thị cuối cùng.
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader>
+            <h2 className="text-sm font-semibold">Danh sách phiên bản chính sách ({policies.length})</h2>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {policies.map((p) => (
+              <div
+                key={p.id}
+                className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 text-xs space-y-1.5"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-sm">Phiên bản v{p.version}</span>
+                  <StatusBadge status={p.status} />
+                </div>
+                <p className="tabular-nums">
+                  Tổng kết: <strong>{Math.round(p.weight_tt * 100)}% TT</strong> ({p.credits_tt} TC) +{' '}
+                  <strong>{Math.round(p.weight_datn * 100)}% ĐATN</strong> ({p.credits_datn} TC)
+                </p>
+                <p className="tabular-nums">
+                  ĐATN: <strong>{Math.round(p.advisor_weight * 100)}% GVHD</strong> +{' '}
+                  <strong>{Math.round(p.council_weight * 100)}% Hội đồng</strong>
+                </p>
+                <p className="text-slate-500 tabular-nums">
+                  Ngưỡng đạt: ≥ {p.policy_json.min_pass_final.toFixed(1)} · Hội đồng tối thiểu:{' '}
+                  {p.policy_json.required_panel_members} thành viên · Làm tròn: {p.policy_json.round_mode}
+                </p>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <h2 className="text-sm font-semibold">Tạo phiên bản chính sách mới</h2>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <FormField label="Đợt học phần" required><Select value={offeringId} onChange={(e) => setOfferingId(e.target.value)}><option value="">Chọn đợt học phần</option>{data?.offerings.filter(o => !['CLOSED', 'ARCHIVED'].includes(o.status)).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></FormField>
+            <div className="grid grid-cols-2 gap-3">
+              <FormField label="Trọng số Thực tập (0–1)">
+                <Input type="number" step="0.05" value={weightTt} onChange={(e) => setWeightTt(e.target.value)} />
+              </FormField>
+              <FormField label="Trọng số ĐATN (0–1)">
+                <Input type="number" step="0.05" value={weightDatn} onChange={(e) => setWeightDatn(e.target.value)} />
+              </FormField>
+              <FormField label="Trọng số GVHD (0–1)">
+                <Input
+                  type="number"
+                  step="0.05"
+                  value={advisorWeight}
+                  onChange={(e) => setAdvisorWeight(e.target.value)}
+                />
+              </FormField>
+              <FormField label="Trọng số Hội đồng (0–1)">
+                <Input
+                  type="number"
+                  step="0.05"
+                  value={councilWeight}
+                  onChange={(e) => setCouncilWeight(e.target.value)}
+                />
+              </FormField>
+            </div>
+            <FormField label="Ngưỡng điểm đạt tối thiểu (thang 10)">
+              <Input
+                type="number"
+                step="0.5"
+                value={minPassFinal}
+                onChange={(e) => setMinPassFinal(e.target.value)}
+                className="w-36"
+              />
+            </FormField>
+            <Button
+              disabled={!offeringId}
+              loading={createMutation.isPending}
+              onClick={() => createMutation.mutate()}
+            >
+              <Plus className="h-4 w-4" />
+              Ban hành phiên bản mới
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
