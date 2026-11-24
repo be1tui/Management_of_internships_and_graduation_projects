@@ -1,5 +1,9 @@
 # Tiến độ triển khai DATN
 
+## Phân hệ kiểm tra tương đồng Word/PDF — 25/11/2026
+
+Phase 1 đã lập thiết kế nghiệp vụ, phân quyền, schema/API, quyền riêng tư và benchmark cho QA bằng tài liệu tự tạo. Toàn bộ nghiệp vụ AI trên dữ liệu thật giữ OFF chờ trường duyệt. [Bằng chứng và trạng thái gate](ai/test-evidence/phase-01.md).
+
 ## Trạng thái ngày 15/11/2026
 
 Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở baseline.

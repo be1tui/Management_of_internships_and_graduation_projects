@@ -56,6 +56,8 @@ E2E cần Edge: `npm.cmd ci --prefix tests/e2e`, sau đó `backend/.venv/Scripts
 
 ## Phạm vi và tài liệu
 
+- [Thiết kế kiểm tra tương đồng Word/PDF và tiến độ nghiệm thu từng phase](docs/ai/plagiarism-implementation-plan.md).
+
 - [Vận hành, SMTP, bootstrap, backup/restore](docs/operations.md).
 - [Màn hình](docs/architecture/frontend-screen-map.md), [contract](docs/architecture/api-contract-matrix.md), [schema mapping](docs/architecture/schema-mapping.md), [quyết định/gap](docs/architecture/gap-decisions.md).
 - [Nghiệm thu](docs/testing/acceptance-matrix.md), [kết quả test thực tế](docs/testing/test-results.md).

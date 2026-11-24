@@ -1,5 +1,7 @@
 # Ma trận contract frontend → backend
 
+Contract mục tiêu của phân hệ kiểm tra tương đồng được quản lý riêng trong Phase 1. [Thiết kế API cho QA](../ai/database-and-api.md).
+
 Sinh từ source hiện có; các cột SQL là domain cần đối chiếu, không phải khẳng định API đã triển khai. Toàn bộ API nghiệp vụ: TODO tại baseline.
 
 | Module/function | Method/path | Chữ ký payload | Response TS | Vai trò | SQL domain | Phụ lục G | Cần sửa FE |

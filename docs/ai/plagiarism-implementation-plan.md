@@ -67,4 +67,14 @@ Các câu hỏi học vụ còn mở gồm quota/refund bản nháp, ngưỡng h
 | 8 | docs/ai/runbook.md, regression, E2E, benchmark, backup/restore QA | Gate MVP đầy đủ, lexical 100 trang ≤15 giây và RAM ≤512 MB theo protocol được duyệt, UAT có xác nhận. |
 | 9, 10a–c | Migration semantic riêng; OCR/DOC, LLM, web tùy phê duyệt | Sau nghiệm thu MVP; đánh giá riêng chất lượng, chi phí, hiệu năng, bảo mật và quyền nguồn của từng mở rộng. |
 
-Điểm dừng hiện tại là Phase 0. Phase 1 cần xác nhận của người dùng.
+## Phase 1 — Thiết kế cho QA
+
+Người dùng đã cho phép Phase 1 và chọn QA chỉ bằng tài liệu tự tạo. Nghiệp vụ AI trên dữ liệu thật giữ OFF tới khi trường phê duyệt. Bốn tài liệu thiết kế và bằng chứng nằm tại:
+
+- [Vòng đời, quota, verify và phân quyền tám vai trò](domain-and-rbac.md)
+- [ERD, transaction và API mục tiêu](database-and-api.md)
+- [Quyền xử lý, retention và threat model](privacy-and-threat-model.md)
+- [Thuật toán và protocol benchmark](algorithm-and-benchmark.md)
+- [Kết quả đối chiếu, kiểm thử và gate Phase 1](test-evidence/phase-01.md)
+
+Phase 2 dành cho parser, chuẩn hóa, offset, coverage và isolation trên fixture tự tạo, sau xác nhận riêng. Chính sách xử lý dữ liệu thật, thời hạn lưu, tài liệu mật, quyền excerpt, đối soát cuối đợt, ngưỡng học vụ, override và egress thuộc thẩm quyền của trường.
