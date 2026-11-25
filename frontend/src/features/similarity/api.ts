@@ -158,7 +158,7 @@ export const similarityApi = {
       faculty_id: faculty, offering_id: offering, status: status || undefined,
       scope: offering ? 'ACTIVE_WITHIN_OFFERING' : 'CORPUS_HISTORICAL',
     }),
-  seed: (payload: { file_id: string; offering_id?: string; faculty_id: string; evidence_ref: string; expires_at: string }, key: string) =>
+  seed: (payload: { file_id: string; offering_id?: string; faculty_id: string; evidence_ref: string; expires_at?: string }, key: string) =>
     create(`${root}/corpus/seed`, payload, key),
   revoke: (id: string, reason: string, key: string) =>
     apiClient.delete(`${root}/corpus/${id}`, { data: { reason }, headers: keyHeader(key) }),

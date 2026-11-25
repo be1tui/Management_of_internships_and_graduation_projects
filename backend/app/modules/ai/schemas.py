@@ -54,8 +54,10 @@ class Seed(Input):
     policy_revision: Literal["synthetic-qa-v1"] = "synthetic-qa-v1"
     processing_basis: Literal["QA_FIXTURE"] = "QA_FIXTURE"
     confidentiality: Literal["INTERNAL"] = "INTERNAL"
-    evidence_ref: Annotated[str, Field(min_length=3, max_length=120, pattern=r"^[A-Z0-9_.-]+$")]
-    expires_at: AwareDatetime
+    evidence_ref: Annotated[str, Field(min_length=3, max_length=120, pattern=r"^[A-Z0-9_.-]+$")] = (
+        "SEED_KHOA_2026"
+    )
+    expires_at: AwareDatetime | None = None
 
 
 class Envelope[T](BaseModel):

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from fastapi.encoders import jsonable_encoder
@@ -352,18 +353,23 @@ def create_review(db, principal, report_id, payload):
 
 
 def seed(db, principal, payload, key):
-    enabled(db)
+    policy = enabled(db)
     require_role(principal, "FACULTY")
     if payload.offering_id is not None:
         faculty = offering_scope(db, principal, payload.offering_id)
         if faculty != payload.faculty_id:
             missing()
+    expires_at = payload.expires_at
+    if expires_at is None:
+        if policy.effective_expires_at is None:
+            raise DomainError(403, "POLICY_BLOCKED", "Phạm vi xử lý chưa được phê duyệt")
+        expires_at = min(datetime.now(UTC) + timedelta(days=3650), policy.effective_expires_at)
     corpus = Corpus(db, principal, uuid4())
     source = corpus.add_seed(
         payload.faculty_id,
         payload.offering_id,
         payload.file_id,
-        Grant(payload.evidence_ref, payload.expires_at, payload.policy_revision),
+        Grant(payload.evidence_ref, expires_at, payload.policy_revision),
     )
     job = Jobs(db).enqueue_index(principal, source, key)
     return {"document_id": source, "index_job_id": job, "state": "QUEUED"}

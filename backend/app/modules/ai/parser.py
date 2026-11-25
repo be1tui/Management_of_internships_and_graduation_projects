@@ -39,7 +39,7 @@ class QAParserSettings(BaseSettings):
         if self.ai_parser_qa_expires_at is not None:
             return self.ai_parser_qa_expires_at
         if self.ai_allow_all_dev_files:
-            return datetime.now(UTC) + timedelta(days=365)
+            return datetime.now(UTC) + timedelta(days=36500)
         return None
 
     @model_validator(mode="after")

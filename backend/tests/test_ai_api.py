@@ -446,3 +446,24 @@ def test_role_boundaries_and_recheck_reconcile(client, db, similarity_fixture, c
 @pytest.mark.parametrize("value", ["=cmd", "  +calc", "-12", " @x", "\tfoo", "\rfoo", "\ufeff=cmd"])
 def test_csv_blocks_formula_prefixes(value):
     assert safe_cell(value).startswith("'")
+
+
+def test_seed_defaults_evidence_ref_and_optional_expiry(client, db, similarity_fixture):
+    setup, _, offering, faculty, _, _, content = similarity_fixture
+    login(client, setup["faculty"])
+    up = upload(client, content=content, name="seed_opt.docx", mime=DOCX, category="REPORT")
+    assert up.status_code == 201, up.text
+    fid = up.json()["data"]["id"]
+    res = client.post(
+        AI + "/corpus/seed",
+        json={"file_id": fid, "offering_id": offering, "faculty_id": faculty},
+        headers={"Idempotency-Key": "seed-optional-expiry"},
+    )
+    assert res.status_code == 202, res.text
+    doc_id = res.json()["data"]["document_id"]
+    row = db.execute(
+        text("SELECT evidence_ref, expires_at FROM ai.documents WHERE id=:id"),
+        {"id": doc_id},
+    ).mappings().one()
+    assert row["evidence_ref"] == "SEED_KHOA_2026"
+    assert row["expires_at"] is not None

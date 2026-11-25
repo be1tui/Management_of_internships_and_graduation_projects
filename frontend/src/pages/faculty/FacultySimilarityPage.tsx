@@ -183,12 +183,14 @@ function Corpus({ offering }: { offering: Offering }) {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
   const [file, setFile] = useState<UploadedFileItem[]>([]);
-  const [proof, setProof] = useState('');
+  const [proof, setProof] = useState('SEED_KHOA_2026');
   const [expires, setExpires] = useState('');
+  const [batchErrors, setBatchErrors] = useState<string[]>([]);
   const [removed, setRemoved] = useState<string | null>(null);
   const [history, setHistory] = useState(false);
   const sourceOffering = history && offering.can_manage_history ? undefined : offering.id;
   const request = useRequestKey();
+  const PROOF_SUGGESTIONS = ['SEED_KHOA_2026', 'OPEN_ACCESS_CNTT', 'KHOA_LUU_TRU', 'TAI_LIEU_MAU'];
   const sources = useQuery({
     queryKey: [...scope, 'corpus', offering.faculty_id, sourceOffering, status, page],
     queryFn: ({ signal }) => similarityApi.corpus(offering.faculty_id, sourceOffering, status, page, signal),
@@ -202,12 +204,43 @@ function Corpus({ offering }: { offering: Offering }) {
     void queryClient.invalidateQueries({ queryKey: scope });
   }
   const add = useMutation({
-    mutationFn: () => {
-      const payload = { file_id: file[0].file_id, offering_id: sourceOffering, faculty_id: offering.faculty_id,
-        evidence_ref: proof.trim(), expires_at: new Date(expires).toISOString() };
-      return similarityApi.seed(payload, request.key(payload));
+    mutationFn: async () => {
+      const failed: UploadedFileItem[] = [];
+      const errors: string[] = [];
+      let succeeded = 0;
+      for (const item of file) {
+        const payload = {
+          file_id: item.file_id,
+          offering_id: sourceOffering,
+          faculty_id: offering.faculty_id,
+          evidence_ref: proof.trim(),
+          ...(expires ? { expires_at: new Date(expires).toISOString() } : {}),
+        };
+        try {
+          await similarityApi.seed(payload, request.key(payload));
+          succeeded += 1;
+        } catch (err) {
+          failed.push(item);
+          errors.push(`${item.name}: ${similarityError(err)}`);
+        }
+      }
+      return { total: file.length, succeeded, failed, errors };
     },
-    onSuccess: () => { setFile([]); setProof(''); setExpires(''); refresh(); },
+    onSuccess: (summary) => {
+      setFile(summary.failed);
+      setBatchErrors(summary.errors);
+      if (summary.succeeded > 0) {
+        toast({
+          title: `Đã đưa ${summary.succeeded}/${summary.total} tài liệu vào hàng đợi lập chỉ mục`,
+          variant: summary.failed.length > 0 ? 'warning' : 'success',
+        });
+        refresh();
+      }
+      if (summary.failed.length > 0 && summary.succeeded === 0) {
+        toast({ title: summary.errors[0] || 'Không thể nạp tài liệu vào kho', variant: 'error' });
+      }
+    },
+    onError: (error) => toast({ title: similarityError(error), variant: 'error' }),
   });
   const revoke = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => similarityApi.revoke(id, reason, request.key({ id, reason })),
@@ -222,7 +255,7 @@ function Corpus({ offering }: { offering: Offering }) {
           setHistory(event.target.checked);
           setPage(1);
           setFile([]);
-          setProof('');
+          setBatchErrors([]);
           setExpires('');
           add.reset();
         }} disabled={add.isPending || revoke.isPending} />
@@ -230,14 +263,41 @@ function Corpus({ offering }: { offering: Offering }) {
       </label>}
       <QueryNotice pending={sources.isPending} error={sources.error} retry={() => void sources.refetch()} />
       {!sources.isError && sources.data && <>
-        <form className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-700" onSubmit={(event) => { event.preventDefault(); add.mutate(); }}>
-          <FileUploadDropzone category="REPORT" label="Tệp nguồn đối chiếu (PDF/DOCX)" files={file} onChange={setFile} />
+        <form className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-700" onSubmit={(event) => { event.preventDefault(); setBatchErrors([]); add.mutate(); }}>
+          <FileUploadDropzone category="REPORT" multiple label="Tệp nguồn đối chiếu (PDF/DOCX — chọn 1 hoặc nhiều file)" files={file} onChange={setFile} helperText="Có thể chọn 1 file hoặc giữ Ctrl/Shift để chọn nhiều file báo cáo cùng lúc." />
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Mã căn cứ xử lý QA"><Input aria-label="Mã căn cứ xử lý QA" value={proof} onChange={(e) => setProof(e.target.value)} maxLength={120} /></FormField>
-            <FormField label="Thời điểm hết hạn"><Input aria-label="Thời điểm hết hạn" type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} /></FormField>
+            <FormField label="Mã căn cứ xử lý QA" hint="Chữ IN HOA, số, dấu _ . - (tự điền sẵn hoặc chọn nhanh bên dưới)">
+              <Input aria-label="Mã căn cứ xử lý QA" value={proof} onChange={(e) => setProof(e.target.value)} maxLength={120} />
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {PROOF_SUGGESTIONS.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setProof(tag)}
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium border transition-colors ${
+                      proof === tag
+                        ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            </FormField>
+            <FormField label="Thời điểm hết hạn (tùy chọn)" hint="Để trống để lưu trữ lâu dài (mặc định 10 năm).">
+              <Input aria-label="Thời điểm hết hạn" type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} />
+            </FormField>
           </div>
           {add.isError && <p role="alert" className="text-sm text-rose-700">{similarityError(add.error)}</p>}
-          <Button type="submit" size="sm" disabled={!file[0] || !/^[A-Z0-9_.-]{3,120}$/.test(proof.trim()) || !expires} loading={add.isPending}>Đưa nguồn vào hàng đợi</Button>
+          {batchErrors.length > 0 && (
+            <div role="alert" className="space-y-1 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+              {batchErrors.map((msg) => <p key={msg}>{msg}</p>)}
+            </div>
+          )}
+          <Button type="submit" size="sm" disabled={file.length === 0 || !/^[A-Z0-9_.-]{3,120}$/.test(proof.trim())} loading={add.isPending}>
+            {file.length > 1 ? `Đưa ${file.length} nguồn vào hàng đợi` : 'Đưa nguồn vào hàng đợi'}
+          </Button>
         </form>
         <Filter label="Trạng thái nguồn" value={status} options={indexStates} onChange={(value) => { setStatus(value); setPage(1); }} />
         {sources.data.data.length === 0 && <p className="text-sm text-slate-500">Chưa có nguồn trong bộ lọc.</p>}
