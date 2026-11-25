@@ -5,8 +5,10 @@ operations for a faculty take the same advisory lock before reading revisions.
 """
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime
+from os import environ
 from uuid import UUID
 
 from sqlalchemy import text
@@ -24,7 +26,18 @@ QA_DATABASE = ("127.0.0.1", 55433, "datn_test", "datn_tests")
 
 def require_qa(db: Session):
     url = db.get_bind().engine.url
-    if (url.host, url.port, url.username, url.database) != QA_DATABASE:
+    identity = (url.host, url.port, url.username, url.database)
+    in_qa_container = environ.get("DATN_AI_WORKER_QA") == "1" and identity == (
+        "db",
+        5432,
+        "datn_test",
+        "datn_tests",
+    )
+    scratch = environ.get("DATN_AI_WORKER_SCRATCH_DB", "")
+    in_qa_scratch = bool(
+        re.fullmatch(r"datn_ai_worker_test_[a-f0-9]{10}", scratch)
+    ) and identity == ("127.0.0.1", 55433, "datn_test", scratch)
+    if identity != QA_DATABASE and not (in_qa_container or in_qa_scratch):
         raise ParserError("POLICY_BLOCKED")
 
 
@@ -243,7 +256,7 @@ class Corpus:
         return (
             self.db.execute(
                 text("""
-            SELECT d.*,s.scope,t.submission_version_id,t.expires_at AS target_expiry,
+            SELECT d.*,s.scope,s.faculty_id,t.submission_version_id,t.expires_at AS target_expiry,
                    f.status AS file_status,f.scanned_at,f.sha256 AS file_checksum,
                    sub.current_version_id,sub.status AS submission_status
             FROM ai.documents d JOIN ai.corpus_revisions s ON s.id=d.scope_id
@@ -258,14 +271,21 @@ class Corpus:
             .one()
         )
 
-    def stage(self, document_id: UUID, checksum: str, parsed: ParsedDocument) -> int:
+    def stage(
+        self,
+        document_id: UUID,
+        checksum: str,
+        parsed: ParsedDocument,
+        *,
+        reserved_revision: int | None = None,
+    ) -> int:
         row = self._source(document_id)
         self._require_source(row, checksum)
         if row["staged_revision"] is not None:
             raise ParserError("INDEX_ALREADY_STAGED")
         if parsed.status != "COMPLETE" or not parsed.chunks or not parsed.eligible_tokens:
             raise ParserError("INCOMPLETE_INDEX")
-        revision = self.db.scalar(
+        revision = reserved_revision or self.db.scalar(
             text("""
             INSERT INTO ai.document_index_revisions(document_id,index_revision)
             SELECT :id,coalesce(max(index_revision),0)+1
@@ -273,6 +293,13 @@ class Corpus:
         """),
             {"id": document_id},
         )
+        if reserved_revision is not None and not self.db.scalar(
+            text("""
+            SELECT :rev=max(index_revision) FROM ai.document_index_revisions WHERE document_id=:id
+        """),
+            {"id": document_id, "rev": reserved_revision},
+        ):
+            raise ParserError("INDEX_OBSOLETE")
         blocks = {block.id: block for block in parsed.blocks}
         records = []
         for index, chunk in enumerate(parsed.chunks):
@@ -386,7 +413,11 @@ class Corpus:
 
     def fail_index(self, document_id: UUID, *, partial=False):
         row = self._source(document_id)
-        if row["staged_revision"] is None and row["index_status"] != "PENDING":
+        if (
+            row["staged_revision"] is None
+            and row["index_status"] != "PENDING"
+            and not row["active"]
+        ):
             raise ParserError("INVALID_SOURCE_STATE")
         state = "PARTIAL" if partial else "FAILED"
         self.db.execute(
@@ -435,7 +466,32 @@ class Corpus:
         )
         if target is None:
             raise ParserError("TARGET_NOT_FOUND")
-        self._actor(target["faculty_id"], target["offering_id"])
+        if target["target_type"] == "DRAFT":
+            lock_actor(self.db, self.principal)
+            allowed = (
+                self.principal.user_id == target["owner_id"]
+                and self.principal.permits("STUDENT", target["faculty_id"], target["offering_id"])
+                and self.db.scalar(
+                    text("""
+                SELECT EXISTS (
+                    SELECT 1 FROM public.thesis_assignments a
+                    JOIN public.course_enrollments e ON (e.id,e.offering_id)=(a.enrollment_id,a.offering_id)
+                    JOIN public.course_offerings o ON o.id=a.offering_id
+                    WHERE a.id=:id AND a.status='ACTIVE' AND e.student_id=:owner
+                       AND o.id=:offering AND o.faculty_id=:faculty)
+            """),
+                    {
+                        "id": target["assignment_id"],
+                        "owner": target["owner_id"],
+                        "offering": target["offering_id"],
+                        "faculty": target["faculty_id"],
+                    },
+                )
+            )
+            if not allowed:
+                raise ParserError("FORBIDDEN")
+        else:
+            self._actor(target["faculty_id"], target["offering_id"])
         self._lock(target["faculty_id"])
         policy = QAParserSettings()
         policy.require_checksum(target["checksum"])

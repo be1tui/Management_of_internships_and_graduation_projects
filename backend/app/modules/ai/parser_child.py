@@ -30,6 +30,9 @@ def main():
     logging.disable(logging.CRITICAL)
     try:
         verify_isolation()
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_CPU, (30, 30))
         signal.alarm(30)
         ext, quotes = sys.argv[1:]
         if ext not in {".pdf", ".docx"} or quotes not in {"keep", "exclude"}:

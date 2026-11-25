@@ -217,7 +217,7 @@ def test_catalog_concurrent_upgrade_and_indexes(engine):
         baseline = verify_schema(conn)
         assert len(baseline["tables"]) == 57 and len(baseline["indexes"]) == 248
         assert (
-            conn.scalar(text("SELECT version_num FROM public.alembic_version")) == "0002_ai_corpus"
+            conn.scalar(text("SELECT version_num FROM public.alembic_version")) == "0003_ai_worker"
         )
         assert conn.scalar(text("SELECT to_regclass('ai.chunk_fingerprint_lookup')")) is not None
         assert not conn.scalar(
@@ -250,7 +250,7 @@ def test_upgrade_from_empty_schema_and_reject_destructive_downgrade(engine):
             command.upgrade(migration_config(conn), "head")
             assert len(verify_schema(conn)["tables"]) == 57
             assert conn.scalar(text("SELECT to_regclass('ai.targets')")) is not None
-            with pytest.raises(RuntimeError, match="Migration AI không tự xóa dữ liệu"):
+            with pytest.raises(RuntimeError, match="Tắt worker và giữ dữ liệu"):
                 command.downgrade(migration_config(conn), "0001_baseline")
             transaction.rollback()
     finally:

@@ -1,5 +1,8 @@
 # Isolated QA deployment of the real production services; never app/production volumes.
 services:
+  ai-worker:
+    environment:
+      DATN_AI_WORKER_QA: "1"
   clamav:
     ports:
       - "127.0.0.1:13310:3310"

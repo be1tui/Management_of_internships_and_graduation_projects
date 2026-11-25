@@ -110,6 +110,68 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  ai-parser:
+    profiles: [ai-qa]
+    build: *api-build
+    command: [python, -m, app.modules.ai.parser_socket]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512000000
+    memswap_limit: 512000000
+    cpus: 2
+    pids_limit: 16
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=128m"]
+    volumes: [ai_qa_socket:/run/datn-ai]
+    healthcheck:
+      test: [CMD, python, -c, "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(2); s.connect('/run/datn-ai/parser.sock')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  ai-worker:
+    profiles: [ai-qa]
+    build: *api-build
+    command: [python, -m, app.modules.ai.worker]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-datn}:${POSTGRES_PASSWORD:?Cần POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-datn}
+      JWT_SECRET: unused-by-ai-worker-not-an-api-secret
+      STORAGE_ENDPOINT: minio:9000
+      STORAGE_ACCESS_KEY: ${MINIO_ROOT_USER:?Cần MINIO_ROOT_USER}
+      STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?Cần MINIO_ROOT_PASSWORD}
+      STORAGE_BUCKET: datn-private
+      SCANNER_HOST: clamav
+      SCANNER_PORT: 3310
+      AI_PLAGIARISM_ENABLED: ${AI_PLAGIARISM_ENABLED:-false}
+      AI_PARSER_QA_CHECKSUMS: ${AI_PARSER_QA_CHECKSUMS:-[]}
+      AI_PARSER_QA_EXPIRES_AT: ${AI_PARSER_QA_EXPIRES_AT:-null}
+      AI_EXCLUDE_QUOTED_CITATIONS: ${AI_EXCLUDE_QUOTED_CITATIONS:-false}
+    depends_on:
+      ai-parser:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
+      clamav:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512000000
+    memswap_limit: 512000000
+    cpus: 2
+    pids_limit: 32
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=128m"]
+    volumes: [ai_qa_socket:/run/datn-ai:ro]
+    stop_grace_period: 120s
+    healthcheck:
+      test: [CMD, python, -m, app.modules.ai.worker, --health]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+
   web:
     build:
       context: ./frontend
@@ -134,6 +196,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  ai_qa_socket:
   clamav_data:
   postgres_data:
   minio_data:

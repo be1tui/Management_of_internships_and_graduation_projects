@@ -92,3 +92,7 @@ Migration 0002_ai_corpus, staging/publish, revision/snapshot, revoke và CLI dry
 ## Phase 4 — Đối chiếu lexical
 
 Đã kiểm engine lexical và truy hồi qua PostgreSQL. Held-out tổng hợp và benchmark tham chiếu 1.000 tài liệu đạt. Phép thử mở rộng 10.000 tài liệu trong RAM ghi OOM. [Bằng chứng Phase 4](test-evidence/phase-04.md).
+
+## Phase 5 — Hàng đợi và worker QA
+
+Queue PostgreSQL, lease/fencing, xử lý dependency, quota và parser ngoại tuyến đã chạy trên stack QA. [Bằng chứng Phase 5](test-evidence/phase-05.md) · [Runbook worker QA](runbook.md).

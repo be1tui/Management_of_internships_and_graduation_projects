@@ -20,7 +20,7 @@ from app.modules.files.validation import MIMES, RULES
 
 
 class QAParserSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=None, frozen=True)
+    model_config = SettingsConfigDict(env_file=None, frozen=True, env_parse_none_str="null")
 
     ai_plagiarism_enabled: bool = False
     ai_parser_qa_checksums: frozenset[str] = Field(default_factory=frozenset)

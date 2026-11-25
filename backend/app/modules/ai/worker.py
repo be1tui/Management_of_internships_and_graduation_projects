@@ -1,0 +1,442 @@
+"""Phase 5 QA worker. Parsing/scanning/alignment are outside SQL transactions."""
+
+import argparse
+import json
+import logging
+import signal
+from contextlib import contextmanager
+from threading import Event, Thread
+from time import monotonic
+from uuid import uuid4
+
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import sessionmaker
+
+from app.core.exceptions import DomainError
+from app.core.permissions import Principal
+from app.db.revision import migration_heads
+from app.db.session import get_engine
+from app.modules.ai.corpus import Corpus
+from app.modules.ai.document import ParserError
+from app.modules.ai.jobs import Jobs, LeaseLost, profile_hash
+from app.modules.ai.lexical import REVISION, Indexed
+from app.modules.ai.parser import QAParserSettings
+from app.modules.ai.parser_socket import SOCKET, SocketParser
+from app.modules.ai.postgres_lexical import check_batch, load_candidates
+from app.modules.files import scanner, service
+from app.modules.files.validation import MIMES, RULES
+
+log = logging.getLogger("datn.ai.worker")
+REFRESH_SECONDS = 10
+ALLOWED_MIMES = {MIMES[".pdf"], MIMES[".docx"]}
+
+
+class Worker:
+    def __init__(self, sessions, parser, worker_id=None):
+        self.sessions = sessions
+        self.parser = parser
+        self.id = worker_id or uuid4()
+        self.progress = "CLAIMED"
+
+    def _event(self, event, job=None, **fields):
+        entry = {"event": event, "worker_id": str(self.id), **fields}
+        if job is not None:
+            entry["job_id"] = str(job["id"])
+        log.info("%s", json.dumps(entry))
+
+    def _principal(self, job):
+        return Principal(
+            job["requested_by"], job["request_session_id"], job["request_authz_version"], []
+        )
+
+    def _file(self, db, job):
+        policy = QAParserSettings()
+        policy.require_checksum(job["checksum"])
+        if job["config_hash"] != profile_hash():
+            raise ParserError("CONFIG_CHANGED")
+        corpus = Corpus(db, self._principal(job), job["id"])
+        if job["job_type"] == "INDEX_DOCUMENT":
+            document = corpus._source(job["document_id"])
+            corpus._require_source(document, job["checksum"])
+            file_id = document["seed_file_id"] or db.scalar(
+                text("""
+                SELECT file_id FROM ai.targets WHERE id=:target
+            """),
+                {"target": document["target_id"]},
+            )
+        else:
+            target, _, _ = corpus._target(job["target_id"])
+            if target["checksum"] != job["checksum"]:
+                raise ParserError("FILE_INTEGRITY")
+            file_id = target["file_id"]
+        row = (
+            db.execute(
+                text("""
+            SELECT id,owner_id,object_key,sha256,size_bytes,status,scanned_at,mime_type
+            FROM public.files WHERE id=:id FOR SHARE
+        """),
+                {"id": file_id},
+            )
+            .mappings()
+            .one()
+        )
+        if row["sha256"] != job["checksum"]:
+            raise ParserError("FILE_INTEGRITY")
+        if row["status"] != "READY" or not row["scanned_at"]:
+            raise ParserError("FILE_NOT_READY")
+        if row["mime_type"] not in ALLOWED_MIMES:
+            raise ParserError("UNSUPPORTED_MIME")
+        if not 0 < row["size_bytes"] <= RULES["REPORT"][1]:
+            raise ParserError("FILE_SIZE")
+        return corpus, row
+
+    def _worker_state(self, db, state):
+        db.execute(
+            text("""
+            INSERT INTO ai.worker_heartbeat(worker_id,state,heartbeat_at)
+            VALUES (:id,:state,clock_timestamp()) ON CONFLICT (worker_id)
+            DO UPDATE SET state=excluded.state,heartbeat_at=excluded.heartbeat_at
+        """),
+            {"id": self.id, "state": state},
+        )
+
+    def log_queue_metrics(self):
+        with self.sessions.begin() as db:
+            db.execute(
+                text("""
+                DELETE FROM ai.worker_heartbeat WHERE heartbeat_at<clock_timestamp()-interval '1 day'
+            """)
+            )
+            metrics = (
+                db.execute(
+                    text("""
+                SELECT
+                   (SELECT count(*) FROM ai.jobs WHERE status='QUEUED') AS queue_depth,
+                   (SELECT coalesce(extract(epoch FROM clock_timestamp()-min(created_at))::bigint,0)
+                       FROM ai.jobs WHERE status='QUEUED') AS oldest_queued_seconds,
+                   (SELECT count(*) FROM ai.documents WHERE index_status IN ('PENDING','INDEXING')) AS corpus_pending,
+                   (SELECT count(*) FROM ai.documents WHERE index_status IN ('PARTIAL','FAILED')) AS corpus_unusable,
+                   (SELECT count(*) FROM ai.similarity_reports r JOIN ai.corpus_snapshots snap
+                       ON snap.id=r.snapshot_id JOIN ai.corpus_revisions a ON a.id=snap.active_scope_id
+                       JOIN ai.corpus_revisions h ON h.id=snap.historical_scope_id
+                       WHERE snap.expires_at<=clock_timestamp() OR a.revision<>snap.active_revision
+                           OR h.revision<>snap.historical_revision) AS stale_reports
+            """)
+                )
+                .mappings()
+                .one()
+            )
+        try:
+            from resource import RUSAGE_SELF, getrusage
+
+            peak_rss_bytes = getrusage(RUSAGE_SELF).ru_maxrss * 1024
+        except ImportError:
+            peak_rss_bytes = None
+        self._event("queue_health", peak_rss_bytes=peak_rss_bytes, **metrics)
+
+    @contextmanager
+    def _heartbeat(self, job):
+        stop = Event()
+
+        def refresh():
+            while not stop.wait(REFRESH_SECONDS):
+                try:
+                    with self.sessions.begin() as db:
+                        if not Jobs(db).heartbeat(job, self.progress):
+                            return
+                        self._worker_state(db, "BUSY")
+                except OperationalError:
+                    self._event("heartbeat_retry", job)
+
+        thread = Thread(target=refresh, name="ai-heartbeat", daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            thread.join()
+
+    def _timed(self, job, stage, work):
+        self.progress = stage
+        started = monotonic()
+        try:
+            return work()
+        finally:
+            self._event(
+                "stage", job, stage=stage, milliseconds=round((monotonic() - started) * 1000)
+            )
+
+    def _read(self, row):
+        try:
+            return service.checked_content(row)
+        except DomainError as exc:
+            raise ParserError(exc.code) from None
+        except (OSError, RuntimeError) as exc:
+            raise ParserError("STORAGE_UNAVAILABLE") from exc
+        except Exception as exc:
+            # The existing MinIO client also exposes transport/service exceptions.
+            raise ParserError("STORAGE_UNAVAILABLE") from exc
+
+    def _parse(self, job, row, content):
+        try:
+            verdict, _ = scanner.scan(content)
+        except DomainError as exc:
+            raise ParserError(exc.code) from None
+        if verdict != "READY":
+            raise ParserError("UNSAFE_FILE")
+        with self.sessions.begin() as db:
+            Jobs(db).fence(job)
+            self._file(db, job)
+        return self.parser.parse(content, row["mime_type"])
+
+    def run_once(self):
+        with self.sessions.begin() as db:
+            jobs = Jobs(db)
+            reaped = jobs.reap()
+            job = jobs.claim(self.id)
+            self._worker_state(db, "BUSY" if job else "IDLE")
+        if reaped:
+            self._event("reaped", count=reaped)
+        if not job:
+            return False
+        self.progress = "CLAIMED"
+        self._event("claimed", job, attempt=job["attempts"])
+        with self._heartbeat(job):
+            try:
+                self._process(job)
+            except LeaseLost:
+                self._event("lease_lost", job)
+            except ParserError as exc:
+                self._failure(job, str(exc))
+            except DomainError:
+                self._failure(job, "AUTHORITY_REVOKED")
+            except OperationalError:
+                self._failure(job, "DATABASE_UNAVAILABLE")
+            except Exception:
+                self._failure(job, "UNEXPECTED_WORKER_ERROR")
+        return True
+
+    def _failure(self, job, code):
+        from re import fullmatch
+
+        if not fullmatch("[A-Z0-9_]{1,64}", code):
+            code = "UNEXPECTED_WORKER_ERROR"
+        try:
+            with self.sessions.begin() as db:
+                Jobs(db).fail(job, code)
+            self._event("job_error", job, code=code)
+        except LeaseLost:
+            self._event("lease_lost", job)
+        except OperationalError:
+            # Another process will recover after the DB is reachable and the lease expires.
+            self._event("finalize_unavailable", job)
+
+    def _process(self, job):
+        with self.sessions.begin() as db:
+            Jobs(db).fence(job)
+            _, row = self._file(db, job)
+        content = self._timed(job, "READING", lambda: self._read(row))
+        parsed = self._timed(job, "PARSING", lambda: self._parse(job, row, content))
+        if job["job_type"] == "INDEX_DOCUMENT":
+            self._timed(job, "FINALIZING", lambda: self._publish(job, parsed))
+            self._event(
+                "finished", job, state="SUCCEEDED" if parsed.status == "COMPLETE" else "PARTIAL"
+            )
+            return
+        indexed = Indexed(parsed)
+        batch = self._timed(job, "RETRIEVING", lambda: self._retrieve(job, indexed))
+        result = self._timed(job, "ALIGNING", lambda: check_batch(batch))
+        self._timed(job, "FINALIZING", lambda: self._report(job, parsed, batch.snapshot_id, result))
+        self._event("finished", job, state=result.status, coverage=parsed.coverage)
+
+    def _publish(self, job, parsed):
+        with self.sessions.begin() as db:
+            jobs = Jobs(db)
+            jobs.fence(job)
+            corpus, _ = self._file(db, job)
+            if parsed.status != "COMPLETE" or not parsed.eligible_tokens:
+                corpus.fail_index(job["document_id"], partial=True)
+                jobs.finish(job, "PARTIAL")
+                return
+            revision = corpus.stage(
+                job["document_id"], job["checksum"], parsed, reserved_revision=job["index_revision"]
+            )
+            corpus.publish(job["document_id"], revision, job["checksum"])
+            jobs.finish(job, "SUCCEEDED")
+
+    def _retrieve(self, job, indexed):
+        with self.sessions.begin() as db:
+            Jobs(db).fence(job)
+            corpus, _ = self._file(db, job)
+            expiry = QAParserSettings().ai_parser_qa_expires_at
+            snapshot = corpus.snapshot(job["target_id"], job["config_hash"], expiry)
+            return load_candidates(corpus, job["target_id"], snapshot, indexed)
+
+    def _report(self, job, parsed, snapshot, result):
+        with self.sessions.begin() as db:
+            jobs = Jobs(db)
+            jobs.fence(job)
+            corpus, _ = self._file(db, job)
+            corpus.member_ids(job["target_id"], snapshot)
+            summary = result.score
+            report_id = db.scalar(
+                text("""
+                INSERT INTO ai.similarity_reports(job_id,target_id,generation,snapshot_id,
+                    eligible_tokens,excluded_tokens,matched_tokens,lexical_percent,
+                    coverage,warnings,revisions,stage_statuses)
+                VALUES (:job,:target,:generation,:snapshot,:eligible,:excluded,:matched,:percent,
+                    CAST(:coverage AS jsonb),CAST(:warnings AS jsonb),CAST(:revisions AS jsonb),
+                    CAST(:stages AS jsonb)) RETURNING id
+            """),
+                {
+                    "job": job["id"],
+                    "target": job["target_id"],
+                    "generation": job["generation"],
+                    "snapshot": snapshot,
+                    "eligible": summary.eligible,
+                    "excluded": parsed.coverage.get("excluded_tokens", 0),
+                    "matched": summary.lexical_matched,
+                    "percent": summary.lexical_percent,
+                    "coverage": json.dumps(parsed.coverage),
+                    "warnings": json.dumps(
+                        list(dict.fromkeys([*parsed.warnings, *result.warnings]))
+                    ),
+                    "revisions": json.dumps(
+                        {
+                            "parser": parsed.parser_revision,
+                            "tokenizer": parsed.tokenizer_revision,
+                            "normalizer": parsed.normalization_revision,
+                            "chunker": parsed.chunk_revision,
+                            "exclusion": parsed.policy_revision,
+                            "algorithm": REVISION,
+                            "config_hash": job["config_hash"],
+                            "target_checksum": job["checksum"],
+                        }
+                    ),
+                    "stages": json.dumps(
+                        {
+                            "extraction": parsed.status,
+                            "lexical": result.status,
+                            "semantic": "NOT_ENABLED",
+                            "explanation": "NOT_ENABLED",
+                        }
+                    ),
+                },
+            )
+            matches = [
+                {
+                    "report": report_id,
+                    "snapshot": snapshot,
+                    "document": m.document_id,
+                    "revision": m.index_revision,
+                    "type": m.kind,
+                    "score": 1
+                    - m.edits
+                    / max(m.target_span[1] - m.target_span[0], m.source_span[1] - m.source_span[0]),
+                    "ta": m.target_span[0],
+                    "tz": m.target_span[1],
+                    "sa": m.source_span[0],
+                    "sz": m.source_span[1],
+                    "positions": json.dumps(
+                        {
+                            "target_intervals": m.target_intervals,
+                            "source_intervals": m.source_intervals,
+                            "target_locations": [
+                                span
+                                for a, b in m.target_intervals
+                                for span in parsed.original_spans(a, b)
+                            ],
+                        }
+                    ),
+                    "count": len(m.positions),
+                }
+                for m in result.matches
+            ]
+            if matches:
+                db.execute(
+                    text("""
+                    INSERT INTO ai.similarity_matches(report_id,snapshot_id,document_id,index_revision,
+                       match_type,alignment_score,target_span,source_span,positions,matched_tokens)
+                    VALUES (:report,:snapshot,:document,:revision,:type,:score,
+                       int4range(:ta,:tz),int4range(:sa,:sz),CAST(:positions AS jsonb),:count)
+                    ON CONFLICT DO NOTHING
+                """),
+                    matches,
+                )
+            jobs.finish(job, result.status, useful=summary.lexical_percent is not None)
+            return report_id
+
+
+def check_health(engine):
+    import socket
+
+    with engine.connect() as connection:
+        revisions = frozenset(
+            connection.scalars(text("SELECT version_num FROM public.alembic_version"))
+        )
+        if revisions != migration_heads():
+            return False
+        if not QAParserSettings().ai_plagiarism_enabled:
+            return True
+        fresh = connection.scalar(
+            text("""
+            SELECT EXISTS(SELECT 1 FROM ai.worker_heartbeat WHERE state<>'STOPPING'
+                AND heartbeat_at>clock_timestamp()-interval '30 seconds')
+        """)
+        )
+    if not fresh:
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX) as probe:
+            probe.settimeout(2)
+            probe.connect(SOCKET)
+    except OSError:
+        return False
+    return True
+
+
+def main():
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument("--once", action="store_true")
+    args.add_argument("--health", action="store_true")
+    options = args.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    engine = get_engine()
+    if options.health:
+        return 0 if check_health(engine) else 1
+    sessions = sessionmaker(engine)
+    worker = Worker(sessions, SocketParser())
+    stop = Event()
+
+    def request_stop(*_):
+        stop.set()
+
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+    next_metrics = monotonic()
+    while not stop.is_set():
+        try:
+            worked = worker.run_once()
+            if monotonic() >= next_metrics:
+                worker.log_queue_metrics()
+                next_metrics = monotonic() + 30
+        except OperationalError:
+            worker._event("database_unavailable")
+            if options.once:
+                return 1
+            worked = False
+        if options.once:
+            break
+        if not worked:
+            stop.wait(2)
+    try:
+        with sessions.begin() as db:
+            worker._worker_state(db, "STOPPING")
+    except OperationalError:
+        worker._event("database_unavailable")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
