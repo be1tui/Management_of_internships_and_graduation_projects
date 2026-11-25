@@ -86,3 +86,9 @@ Phase 2 dành cho parser, chuẩn hóa, offset, coverage và isolation trên fix
 ## Phase 3 — PostgreSQL và kho đối chiếu
 
 Migration 0002_ai_corpus, staging/publish, revision/snapshot, revoke và CLI dry-run đã chạy trên QA. Gate PARTIAL vì verify_schema nghiêm ngặt từ chối catalog của bản phục hồi pg_dump dù phép đối chiếu chuẩn hóa đạt. [Kết quả và cách tái hiện](test-evidence/phase-03.md).
+
+Đã vượt gate bằng quy trình tạo schema đúng với Alembic và phục hồi data-only. Diễn tập replay thu hồi sau backup đạt trên fixture SQL, giữ verify_schema nghiêm ngặt. [Bằng chứng bổ sung](test-evidence/phase-03.md#kiểm-tra-bổ-sung-trước-phase-4).
+
+## Phase 4 — Đối chiếu lexical
+
+Đã kiểm engine lexical và truy hồi qua PostgreSQL. Held-out tổng hợp và benchmark tham chiếu 1.000 tài liệu đạt. Phép thử mở rộng 10.000 tài liệu trong RAM ghi OOM. [Bằng chứng Phase 4](test-evidence/phase-04.md).

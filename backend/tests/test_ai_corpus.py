@@ -19,6 +19,8 @@ from app.db.schema_verification import verify_schema
 from app.modules.ai.corpus import Corpus, Grant, require_qa
 from app.modules.ai.document import ParserError
 from app.modules.ai.extraction import extract
+from app.modules.ai.lexical import Indexed
+from app.modules.ai.postgres_lexical import check_batch, load_candidates
 from scripts.backfill_ai_corpus import main, plan
 from tests.conftest import migration_config
 from tests.test_ai_parser import DOCX, allow, saved
@@ -105,6 +107,14 @@ def test_stage_publish_snapshot_and_revoke(db, submitted):
         repo.member_ids(target, before)
     after = repo.snapshot(target, "4" * 64, grant.expires_at)
     assert repo.member_ids(target, after) == (seed,)
+    indexed = Indexed(parsed)
+    batch = load_candidates(repo, target, after, indexed)
+    result = check_batch(batch)
+    assert result.score.lexical_percent == 100
+    assert result.retrieved_sources == {seed}
+    assert [(match.kind, match.target_span) for match in result.matches] == [
+        ("EXACT", (0, parsed.eligible_tokens))
+    ]
     stage_2 = repo.stage(seed, checksum, parsed)
     during = repo.snapshot(target, "4" * 64, grant.expires_at)
     assert repo.member_ids(target, during) == (seed,)
@@ -123,6 +133,8 @@ def test_stage_publish_snapshot_and_revoke(db, submitted):
     repo.revoke(seed)
     with pytest.raises(ParserError, match="SNAPSHOT_STALE"):
         repo.member_ids(target, last)
+    with pytest.raises(ParserError, match="SNAPSHOT_STALE"):
+        load_candidates(repo, target, last, indexed)
     fresh = repo.snapshot(target, "4" * 64, grant.expires_at)
     assert repo.member_ids(target, fresh) == ()
     assert (

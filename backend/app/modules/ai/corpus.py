@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.permissions import Principal, lock_actor
 from app.modules.ai.document import ParsedDocument, ParserError
+from app.modules.ai.lexical import signed_fingerprint, winnow
 from app.modules.ai.parser import QAParserSettings
 
 ACTIVE = "ACTIVE_WITHIN_OFFERING"
@@ -285,6 +286,15 @@ class Corpus:
                 for t in tokens
             ):
                 raise ParserError("INVALID_CHUNK")
+            normalized = tuple(t.normalized for t in tokens)
+            unaccented = tuple(t.unaccented for t in tokens)
+            fingerprints = sorted(
+                {
+                    signed_fingerprint(value)
+                    for channel in (normalized, unaccented)
+                    for value, _ in winnow(channel, 0, len(channel))
+                }
+            )
             records.append(
                 {
                     "id": document_id,
@@ -297,17 +307,19 @@ class Corpus:
                     "start": start,
                     "end": end,
                     "original": block.text[start:end],
-                    "normalized": " ".join(t.normalized for t in tokens),
-                    "unaccented": " ".join(t.unaccented for t in tokens),
+                    "normalized": " ".join(normalized),
+                    "unaccented": " ".join(unaccented),
+                    "fingerprints": fingerprints,
                     "mapping": json.dumps([[t.start, t.end] for t in tokens]),
                 }
             )
         self.db.execute(
             text("""
             INSERT INTO ai.document_chunks(document_id,index_revision,chunk_index,block_id,page,
-                     token_start,token_end,char_start,char_end,original_text,normalized_text,unaccented_text,token_mapping)
+                     token_start,token_end,char_start,char_end,original_text,normalized_text,unaccented_text,
+                     token_mapping,fingerprints)
             VALUES (:id,:rev,:idx,:block,:page,:first,:last,:start,:end,:original,:normalized,
-                    :unaccented,CAST(:mapping AS jsonb))
+                    :unaccented,CAST(:mapping AS jsonb),CAST(:fingerprints AS bigint[]))
         """),
             records,
         )

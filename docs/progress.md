@@ -2,6 +2,8 @@
 
 ## Phân hệ kiểm tra tương đồng Word/PDF — 25/11/2026
 
+Phase 4 đã triển khai engine lexical và truy hồi ứng viên theo snapshot PostgreSQL. Tập held-out tổng hợp và phép đo engine tham chiếu 1.000 tài liệu đạt. Phép thử 10.000 tài liệu trong RAM ghi OOM. [Bằng chứng Phase 4](ai/test-evidence/phase-04.md).
+
 Phase 3 áp dụng migration ai trên QA, hoàn tất vòng đời kho và CLI dry-run. 62 test backend và 8 test frontend đạt. Gate PARTIAL do verify_schema nghiêm ngặt sau pg_restore còn lỗi biểu diễn catalog. [Bằng chứng Phase 3](ai/test-evidence/phase-03.md).
 
 Phase 2 đã triển khai parser PDF/DOCX, chuẩn hóa tiếng Việt, ánh xạ vị trí và chạy cô lập trong Docker QA. Lượt cuối đạt 56 test backend và 8 test frontend. [Bằng chứng Phase 2](ai/test-evidence/phase-02.md).
