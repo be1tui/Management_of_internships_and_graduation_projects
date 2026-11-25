@@ -1,5 +1,11 @@
 # Phase 3 — PostgreSQL và vòng đời kho đối chiếu
 
+## Kiểm tra bổ sung trước Phase 4
+
+**PASS với quy trình phục hồi QA từ schema do Alembic dựng và archive data-only.** Chạy `$env:PYTHONPATH='backend'; backend/.venv/Scripts/python.exe -X utf8 -m scripts.verify_ai_restore` từ root, exit 0. PostgreSQL 17.12 trên datn-qa, database nguồn và đích mới đều có hậu tố `d85ac38b53`. Sau khi restore, Alembic upgrade head chạy lại và verify_schema nghiêm ngặt khớp chính xác cả catalog public. Bản sao chứa nguồn READY. Sổ thu hồi phát sinh sau thời điểm backup được áp lại hai lần trong transaction kiểm thử. Cuối lượt nguồn REVOKED, revision tăng đúng một lần, audit có một sự kiện và file học vụ vẫn READY.
+
+Phép thử chỉ dùng dữ liệu SQL tự tạo và chạy trên DB scratch, không phục hồi MinIO hoặc dữ liệu thật. pg_restore data-only dùng disable-triggers trong transaction riêng của DB mới. Hai database scratch được giữ để kiểm tra lại. Quy trình phục hồi đầy đủ và sổ thu hồi vận hành vẫn thuộc gate Phase 8. Kết quả phục hồi cả DDL trực tiếp dưới đây được giữ làm bằng chứng về sai lệch biểu diễn.
+
 **25/11/2026 · PARTIAL.** Migration, repository, hồi quy và CLI dry-run đạt trên Docker QA. Catalog của bản phục hồi qua pg_dump/pg_restore chỉ khớp sau chuẩn hóa cách PostgreSQL biểu diễn ép kiểu. Cổng verify_schema nghiêm ngặt vẫn từ chối bản phục hồi. Base 189c5105b677e8339923447faf266d27bc56bf36, branch feat/ai-plagiarism-detection.
 
 ## 1. Thay đổi
