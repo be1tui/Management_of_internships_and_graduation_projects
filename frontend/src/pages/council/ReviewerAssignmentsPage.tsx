@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2 } from 'lucide-react';
 import { thesesApi } from '../../features/theses/api';
+import { SimilarityButton } from '../../features/similarity/ReportPanel';
 import { useToast } from '../../hooks/use-toast';
 import type { ReviewerAssignment, ReviewerConclusion, RubricCriterionItem } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -65,6 +66,10 @@ export function ReviewerAssignmentsPage() {
                   <p className="text-sm text-slate-700 dark:text-slate-200">{r.topic_title}</p>
                   <p className="text-xs text-slate-500">GVHD: {r.advisor_name}</p>
                 </div>
+                <div className="flex flex-wrap gap-2">
+                {['ASSIGNED', 'IN_REVIEW'].includes(r.status) && (
+                  <SimilarityButton versionId={r.submission_version_id} title={r.student_name} action="REVIEWER_COMMENT" />
+                )}
                 <Button
                   size="sm"
                   onClick={() => {
@@ -76,6 +81,7 @@ export function ReviewerAssignmentsPage() {
                 >
                   {r.evaluation ? 'Xem / Sửa nhận xét' : 'Chấm phản biện'}
                 </Button>
+                </div>
               </CardContent>
             </Card>
           ))}

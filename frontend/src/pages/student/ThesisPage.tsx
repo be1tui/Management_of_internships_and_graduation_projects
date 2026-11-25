@@ -4,6 +4,9 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, CheckCircle2, Info, Mail, Phone } from 'lucide-react';
 import { thesesApi } from '../../features/theses/api';
+import { DraftPanel } from '../../features/similarity/DraftPanel';
+import { SimilarityButton } from '../../features/similarity/ReportPanel';
+import { useSimilarityScope } from '../../features/similarity/state';
 import { topicProposalSchema, type TopicProposalValues } from '../../lib/validators';
 import { formatDateTimeVN } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
@@ -19,6 +22,7 @@ import { FormField, Input, Select, Textarea } from '../../components/ui/input';
 export function ThesisPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const similarityScope = useSimilarityScope();
 
   const [docxFiles, setDocxFiles] = useState<UploadedFileItem[]>([]);
   const [finalReportFiles, setFinalReportFiles] = useState<UploadedFileItem[]>([]);
@@ -130,6 +134,7 @@ export function ThesisPage() {
       setFinalReportFiles([]);
       setSlideFiles([]);
       void queryClient.invalidateQueries({ queryKey: ['thesis-submission'] });
+      void queryClient.invalidateQueries({ queryKey: similarityScope });
     },
     onError: (err: Error) => {
       toast({ title: 'Không thể nộp hồ sơ cuối kỳ', description: err.message, variant: 'error' });
@@ -252,7 +257,7 @@ export function ThesisPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <Stepper steps={proposalSteps} />
-            {activeProposal.versions.length > 0 && (
+            {Boolean(activeProposal.versions?.length) && (
               <div className="space-y-2 pt-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Lịch sử phiên bản đề xuất ({activeProposal.versions.length})
@@ -304,6 +309,7 @@ export function ThesisPage() {
                       </span>
                     </div>
                     <FilePreview fileId={v.report_file_id} fileName={v.report_file_name} />
+                    <SimilarityButton versionId={v.id} title={`Phiên bản v${v.revision_no}`} action="STUDENT_EXPLANATION" />
                     {v.slide_file_name && <FilePreview fileId={v.slide_file_id ?? undefined} fileName={v.slide_file_name} />}
                     {v.github_url && (
                       <p className="text-slate-600 dark:text-slate-300">
@@ -315,6 +321,8 @@ export function ThesisPage() {
                 ))}
               </div>
             )}
+
+            <DraftPanel key={activeAssignment.id} assignmentId={activeAssignment.id} />
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
               <FileUploadDropzone

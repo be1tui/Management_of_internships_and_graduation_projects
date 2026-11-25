@@ -38,6 +38,9 @@ import { FacultyPlacementsPage } from '../pages/faculty/FacultyPlacementsPage';
 import { FacultyAdvisorsPage } from '../pages/faculty/FacultyAdvisorsPage';
 import { FacultyProposalsPage } from '../pages/faculty/FacultyProposalsPage';
 import { FacultyDefensesPage } from '../pages/faculty/FacultyDefensesPage';
+import { FacultySimilarityPage } from '../pages/faculty/FacultySimilarityPage';
+import { TrainingSimilarityPage } from '../features/similarity/RoleSimilarity';
+import { AdminSimilarityPage } from '../pages/admin/AdminSimilarityPage';
 import { FacultyInternshipGradesPage } from '../pages/faculty/FacultyInternshipGradesPage';
 import { TrainingOfferingsPage } from '../pages/training/TrainingOfferingsPage';
 import { TrainingImportPage } from '../pages/training/TrainingImportPage';
@@ -128,6 +131,7 @@ export const router = createBrowserRouter([
               { path: '/faculty/advisors', element: <FacultyAdvisorsPage /> },
               { path: '/faculty/proposals', element: <FacultyProposalsPage /> },
               { path: '/faculty/defenses', element: <FacultyDefensesPage /> },
+              { path: '/faculty/similarity', element: <FacultySimilarityPage /> },
               { path: '/faculty/internship-grades', element: <FacultyInternshipGradesPage /> },
             ],
           },
@@ -140,6 +144,7 @@ export const router = createBrowserRouter([
               { path: '/training/policies', element: <TrainingPoliciesPage /> },
               { path: '/training/grades', element: <TrainingGradesPage /> },
               { path: '/training/appeals', element: <TrainingAppealsPage /> },
+              { path: '/training/similarity', element: <TrainingSimilarityPage /> },
             ],
           },
           {
@@ -154,6 +159,7 @@ export const router = createBrowserRouter([
             element: <RoleGuard allowedRoles={['ADMIN']} />,
             children: [
               { path: '/admin/users', element: <AdminUsersPage /> },
+              { path: '/admin/similarity', element: <AdminSimilarityPage /> },
               { path: '/admin/settings', element: <AdminSettingsPage /> },
               { path: '/admin/audit-logs', element: <AdminAuditLogsPage /> },
               { path: '/admin/system', element: <AdminSystemPage /> },

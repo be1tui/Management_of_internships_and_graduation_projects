@@ -134,6 +134,7 @@ def test_auto_draft_reports_verify_review_exports_and_revoke(
     assert client.get(f"{VERSION}/{version}/similarity-reports").json()["meta"]["total"] == 1
     report_id = report["report_id"]
     url = f"{AI}/similarity-reports/{report_id}"
+    assert client.get(AI + "/faculty/offerings").status_code == 403
     match = client.get(url + "/matches").json()["data"][0]
     assert match["source_label"].startswith("Nguon-")
     assert match["target_excerpt"].startswith("Tài liệu")
@@ -155,6 +156,34 @@ def test_auto_draft_reports_verify_review_exports_and_revoke(
     )
 
     login(client, setup["faculty"])
+    listing = client.get(AI + "/faculty/offerings")
+    assert listing.status_code == 200 and listing.headers["Cache-Control"] == "no-store"
+    assert [item["id"] for item in listing.json()["data"]] == [offering]
+    query = {"offering_id": offering, "state": "SUCCEEDED"}
+    submissions = client.get(AI + "/faculty/submissions", params=query)
+    assert submissions.status_code == 200, submissions.text
+    assert [item["version_id"] for item in submissions.json()["data"]] == [version]
+    history = client.get(AI + "/faculty/submissions", params={**query, "assignment_id": assignment})
+    assert history.json()["data"][0]["is_current"]
+    assert (
+        client.get(AI + "/faculty/submissions", params={**query, "state": "FAILED"}).json()["data"]
+        == []
+    )
+    assert (
+        client.get(AI + "/faculty/submissions", params={**query, "state": "invalid"}).status_code
+        == 422
+    )
+    assert (
+        client.get(AI + "/faculty/submissions", params={"offering_id": str(uuid4())}).status_code
+        == 404
+    )
+    for scope, expected in (
+        ("ACTIVE_WITHIN_OFFERING", [seed["document_id"]]),
+        ("CORPUS_HISTORICAL", []),
+    ):
+        sources = client.get(AI + "/corpus", params={"faculty_id": faculty, "scope": scope})
+        assert sources.status_code == 200, sources.text
+        assert [item["id"] for item in sources.json()["data"]] == expected
     assert client.get(f"{AI}/similarity-reports/{draft_report}").status_code == 404
     monkeypatch.setenv("AI_REQUIRE_REVIEW_BEFORE_VERIFY", "true")
     verify = f"{BASE}/submissions/{data['id']}/verify"
@@ -227,8 +256,16 @@ def test_auto_draft_reports_verify_review_exports_and_revoke(
     assert summary.status_code == 200, summary.text
     assert summary.json()["data"]["lexical_percent"] == 100
     assert "coverage" not in summary.json()["data"]
+    summary_url = f"{AI}/panel-bindings/{schedule}/summary"
+    for_schedule = client.get(summary_url)
+    assert for_schedule.status_code == 200, for_schedule.text
+    assert for_schedule.json()["data"] == summary.json()["data"]
+    assert client.get(f"{AI}/panel-bindings/{uuid4()}/summary").json()["data"] == {
+        "state": "NOT_RUN"
+    }
     assert client.get(url + "/matches").status_code == 403
     login(client, setup["faculty"])
+    assert client.get(summary_url).status_code == 403
     exported = client.get(url + "/export?format=csv")
     assert exported.status_code == 200 and exported.content.startswith(b"\xef\xbb\xbf")
     assert match["source_label"] in exported.content.decode("utf-8-sig")
@@ -249,6 +286,8 @@ def test_auto_draft_reports_verify_review_exports_and_revoke(
     assert (
         redacted.json()["data"]["redacted"] and redacted.json()["data"]["lexical_percent"] is None
     )
+    stale = client.get(AI + "/faculty/submissions", params={**query, "state": "STALE"})
+    assert stale.status_code == 200 and stale.json()["data"][0]["version_id"] == version
     assert match["source_label"] not in client.get(url + "/export").content.decode("utf-8-sig")
 
 

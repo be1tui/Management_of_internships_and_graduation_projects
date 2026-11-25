@@ -147,9 +147,10 @@ export const thesesApi = {
     return res.data.data;
   },
 
-  async getThesisSubmission(assignmentId: string) {
+  async getThesisSubmission(assignmentId: string, signal?: AbortSignal) {
     const res = await apiClient.get<ApiResponse<ThesisSubmission | null>>(
       `/thesis/assignments/${assignmentId}/submissions`,
+      { signal },
     );
     return res.data.data;
   },

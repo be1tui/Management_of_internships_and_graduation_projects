@@ -12,6 +12,7 @@ import { authApi } from './api';
 interface AuthContextValue {
   me: MePayload | null;
   activeRole: UserRole | null;
+  sessionRevision: number;
   isAuthenticated: boolean;
   isLoading: boolean;
   theme: 'LIGHT' | 'DARK' | 'SYSTEM';
@@ -36,6 +37,7 @@ function syncDocumentDarkClass(theme: 'LIGHT' | 'DARK' | 'SYSTEM') {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<MePayload | null>(null);
   const [activeRole, setActiveRole] = useState<UserRole | null>(null);
+  const [sessionRevision, setSessionRevision] = useState(0);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [theme, setTheme] = useState<'LIGHT' | 'DARK' | 'SYSTEM'>('LIGHT');
 
@@ -120,6 +122,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const tokens = await authApi.login({ identifier, password });
       setAccessToken(tokens.access_token);
       const payload = await authApi.getMe();
+      queryClient.removeQueries({ queryKey: ['similarity'] });
+      setSessionRevision((revision) => revision + 1);
       setMe(payload);
       if (payload.settings?.theme) {
         applyTheme(payload.settings.theme);
@@ -174,13 +178,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!me) return;
       const allowed = me.roles.some((r) => r.role_code === role);
       if (allowed) {
+        if (role !== activeRole) {
+          void queryClient.cancelQueries({ queryKey: ['similarity'] });
+          queryClient.removeQueries({ queryKey: ['similarity'] });
+        }
         setActiveRole(role);
         if (typeof sessionStorage !== 'undefined') {
           sessionStorage.setItem('active_role_code', role);
         }
       }
     },
-    [me],
+    [me, activeRole],
   );
 
   return (
@@ -188,6 +196,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         me,
         activeRole,
+        sessionRevision,
         isAuthenticated: Boolean(me && getAccessToken()),
         isLoading,
         theme,

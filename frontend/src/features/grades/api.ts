@@ -76,10 +76,10 @@ export const gradesApi = {
     return res.data.data;
   },
 
-  async getAcademicOfferings() {
+  async getAcademicOfferings({ signal }: { signal?: AbortSignal } = {}) {
     const res = await apiClient.get<
       ApiResponse<{ terms: AcademicTerm[]; offerings: CourseOffering[]; policies: GradingPolicy[] }>
-    >('/academic/offerings');
+    >('/academic/offerings', { signal });
     return res.data.data;
   },
 

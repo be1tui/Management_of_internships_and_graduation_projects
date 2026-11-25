@@ -100,3 +100,9 @@ Queue PostgreSQL, lease/fencing, xử lý dependency, quota và parser ngoại t
 ## Phase 6 — API nghiệp vụ
 
 API nộp, precheck, recheck, quyền theo version, review, export và vòng đời nguồn đã tích hợp vào backend QA. Feature trên dữ liệu thật vẫn OFF. [Bằng chứng Phase 6](test-evidence/phase-06.md).
+
+## Phase 7 — Giao diện theo vai trò
+
+Giao diện sinh viên, GVHD và GVPB mở báo cáo trong ngữ cảnh phiên bản bài nộp. Khoa có màn hình theo đợt, quản lý kho và tác vụ, gửi kết luận, xuất báo cáo và gắn phiên bản cho Hội đồng. Phòng Đào tạo xem thống kê theo ngưỡng công bố. Quản trị hệ thống xem metadata vận hành. [Bằng chứng Phase 7](test-evidence/phase-07.md).
+
+Gate Phase 7 PASS trên QA. Typecheck và build đạt, 8 test frontend và 90 test trong bộ QA đạt, gồm E2E Edge với API và worker thật. Dữ liệu thật tiếp tục OFF.

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, MapPin, Users } from 'lucide-react';
 import { defensesApi } from '../../features/defenses/api';
+import { PanelSimilarity } from '../../features/similarity/RoleSimilarity';
 import { formatDateTimeVN } from '../../lib/format';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -57,7 +58,8 @@ export function CouncilSchedulesPage() {
                     </span>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <PanelSimilarity scheduleId={s.id} />
                   <Link to="/council/scoring">
                     <Button size="sm">Chấm điểm Rubric</Button>
                   </Link>

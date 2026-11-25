@@ -222,7 +222,7 @@ def get_job(db, principal, job_id, *, requested_role=None, lock=False):
 
 
 def scoped_listing(
-    db, principal, page, *, corpus=False, faculty=None, offering=None, index_status=None
+    db, principal, page, *, corpus=False, faculty=None, offering=None, index_status=None, scope=None
 ):
     enabled(db)
     require_role(principal, *(("FACULTY",) if corpus else ("FACULTY", "ADMIN")))
@@ -234,6 +234,7 @@ def scoped_listing(
         "faculty": faculty,
         "offering": offering,
         "index_status": index_status,
+        "scope": scope,
     }
     if corpus:
         query = """
@@ -241,7 +242,8 @@ def scoped_listing(
                    d.published_revision,d.created_at,d.expires_at,d.revoked_at
             FROM ai.documents d JOIN ai.corpus_revisions s ON s.id=d.scope_id
         """
-        condition = "(CAST(:index_status AS text) IS NULL OR index_status=:index_status)"
+        condition = """(CAST(:index_status AS text) IS NULL OR index_status=:index_status)
+          AND (CAST(:scope AS ai.scope) IS NULL OR items.scope=CAST(:scope AS ai.scope))"""
     else:
         query = "SELECT * FROM (" + JOB_SCOPE + ") AS failed"
         condition = "status='FAILED'"

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { thesesApi } from '../../features/theses/api';
+import { AssignmentReportButton } from '../../features/similarity/AssignmentReportButton';
 import { useToast } from '../../hooks/use-toast';
 import type { ThesisAssignment } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -68,7 +69,8 @@ export function AdvisorStudentsPage() {
       header: 'Xác nhận điều kiện',
       align: 'right',
       render: (r) => (
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
+          <AssignmentReportButton assignmentId={r.id} title={r.student_name} />
           <Button
             size="sm"
             variant="outline"

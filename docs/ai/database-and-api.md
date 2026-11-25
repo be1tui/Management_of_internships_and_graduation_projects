@@ -75,3 +75,14 @@ Prefix /api/v1. Dùng Principal và DomainError hiện có. Thành công JSON b�
 Report detail có profile, generation, thời điểm chụp kho, số nguồn đủ điều kiện/READY/pending/lỗi/đã kiểm, coverage, eligible/excluded/matched, lexical_percent, semantic_only_percent nullable, stage statuses, warnings, phiên bản cấu hình được phép công khai. DTO nguồn được chiếu riêng; mã nội bộ để truy hồi không đưa vào response chung. Danh sách dùng thứ tự ổn định theo generation hoặc (created_at,id).
 
 UI tích hợp theo source Phase 0. SV dùng ThesisPage; GVHD dùng AdvisorStudentsPage; GVPB dùng ReviewerAssignmentsPage với version được giao; Khoa bổ sung màn hình report/verify thay vì dùng màn hình điểm thực tập. Query key gồm session/role, version/target/report và filter; polling có backoff, dừng ở terminal/unmount. Invalidate khi submit/terminal/review, xóa cache và hủy request đang chạy khi đổi người dùng/role. Phân biệt null, 0, PARTIAL, STALE và lần kiểm mới lỗi; highlight dùng JSX text và offset theo block. Không hiển thị nút recheck cho giảng viên.
+
+## API hỗ trợ giao diện Phase 7
+
+| API | Phạm vi và dữ liệu |
+| --- | --- |
+| `GET /api/v1/ai/faculty/offerings` | Danh sách đợt phân trang theo quyền Khoa đang có hiệu lực. |
+| `GET /api/v1/ai/faculty/submissions?offering_id=…` | Phiên bản hiện hành của bài nộp có tệp trong allowlist QA, phân trang và lọc `state`. Tham số `assignment_id` trả danh sách phiên bản QA của phân công thuộc đợt. |
+| `GET /api/v1/ai/panel-bindings/{schedule_id}/summary` | Chỉ vai trò Hội đồng có phân công đang hiệu lực. DTO tóm tắt cho đúng phiên bản đã gắn. Trả `NOT_RUN` nếu phiên chưa gắn hoặc nằm ngoài phân công. |
+| `GET /api/v1/ai/corpus?scope=…` | Lọc nguồn đang thuộc đợt hoặc kho lịch sử của Khoa, trong quyền hiện tại của người gọi. |
+
+API tóm tắt phiên bản cho Khoa có thêm `verify_requires_review` để giao diện hiển thị đúng điều kiện xác minh. Backend vẫn kiểm quyền và điều kiện nghiệp vụ khi ghi. Toàn bộ API trên dùng gate QA và `Cache-Control: no-store`.

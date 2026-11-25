@@ -115,3 +115,41 @@ class MatchView(BaseModel):
     target_locations: list[tuple[str, int, int]]
     target_excerpt: str | None
     matched_tokens: int
+
+
+ReportState = Literal[
+    "NOT_RUN", "QUEUED", "RUNNING", "SUCCEEDED", "PARTIAL", "FAILED", "CANCELLED", "STALE"
+]
+
+
+class FacultyOfferingView(BaseModel):
+    id: UUID
+    name: str
+    faculty_id: UUID
+    thesis_submission_deadline: AwareDatetime | None
+    can_manage_history: bool
+
+
+class FacultySubmissionView(BaseModel):
+    assignment_id: UUID
+    submission_id: UUID
+    submission_status: str
+    version_id: UUID
+    revision_no: int
+    submitted_at: AwareDatetime
+    is_current: bool
+    student_name: str
+    student_code: str
+    topic_title: str
+    state: ReportState
+
+
+class PanelSummaryView(BaseModel):
+    version_id: UUID | None = None
+    state: Literal["NOT_RUN", "PENDING"] | None = None
+    lexical_percent: float | None = None
+    lexical_status: str | None = None
+    semantic_only_percent: float | None = None
+    freshness: Literal["FRESH", "STALE"] | None = None
+    redacted: bool | None = None
+    review_state: Literal["REVIEWED", "PENDING_REVIEW", "NEEDS_REVIEW"] | None = None

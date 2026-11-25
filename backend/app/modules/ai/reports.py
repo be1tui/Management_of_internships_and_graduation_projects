@@ -33,6 +33,19 @@ JOIN ai.corpus_revisions ac ON ac.id=snap.active_scope_id
 JOIN ai.corpus_revisions hi ON hi.id=snap.historical_scope_id
 """
 
+SNAPSHOT_SOURCES_ALLOWED = """
+    NOT EXISTS(
+        SELECT 1 FROM ai.snapshot_members m JOIN ai.documents d ON d.id=m.document_id
+        LEFT JOIN ai.targets st ON st.id=d.target_id
+        JOIN public.files sf ON sf.id=coalesce(st.file_id,d.seed_file_id)
+        WHERE m.snapshot_id=snap.id AND (d.revoked_at IS NOT NULL OR NOT d.active
+           OR d.expires_at<=clock_timestamp() OR st.expires_at<=clock_timestamp()
+           OR d.published_revision<>m.index_revision OR sf.sha256<>m.checksum
+           OR sf.status<>'READY' OR sf.scanned_at IS NULL
+           OR m.checksum<>ALL(CAST(:allow AS text[])))
+    )
+"""
+
 
 def summary_job(row):
     return {
@@ -73,26 +86,17 @@ def freshness(db, row):
     policy = enabled(db)
     # Re-read lifecycle in the statement that verifies the snapshot's membership.
     state = db.execute(
-        text("""
-        SELECT s.expires_at>clock_timestamp() AS unexpired,
+        text(f"""
+        SELECT snap.expires_at>clock_timestamp() AS unexpired,
             t.expires_at>clock_timestamp() AND f.status='READY' AND f.scanned_at IS NOT NULL
                 AND f.sha256=t.checksum AS target_ok,
-            ac.revision=s.active_revision AND hi.revision=s.historical_revision AS same_revision,
-            NOT EXISTS(
-                SELECT 1 FROM ai.snapshot_members m JOIN ai.documents d ON d.id=m.document_id
-                LEFT JOIN ai.targets st ON st.id=d.target_id
-                JOIN public.files sf ON sf.id=coalesce(st.file_id,d.seed_file_id)
-                WHERE m.snapshot_id=s.id AND (d.revoked_at IS NOT NULL OR NOT d.active
-                   OR d.expires_at<=clock_timestamp() OR st.expires_at<=clock_timestamp()
-                   OR d.published_revision<>m.index_revision OR sf.sha256<>m.checksum
-                   OR sf.status<>'READY' OR sf.scanned_at IS NULL
-                   OR m.checksum<>ALL(CAST(:allow AS text[])))
-            ) AS sources_ok
-        FROM ai.corpus_snapshots s JOIN ai.targets t ON t.id=s.target_id
+            ac.revision=snap.active_revision AND hi.revision=snap.historical_revision AS same_revision,
+            {SNAPSHOT_SOURCES_ALLOWED} AS sources_ok
+        FROM ai.corpus_snapshots snap JOIN ai.targets t ON t.id=snap.target_id
         JOIN public.files f ON f.id=t.file_id
-        JOIN ai.corpus_revisions ac ON ac.id=s.active_scope_id
-        JOIN ai.corpus_revisions hi ON hi.id=s.historical_scope_id
-        WHERE s.id=:snapshot
+        JOIN ai.corpus_revisions ac ON ac.id=snap.active_scope_id
+        JOIN ai.corpus_revisions hi ON hi.id=snap.historical_scope_id
+        WHERE snap.id=:snapshot
     """),
         {"snapshot": row["snapshot_id"], "allow": sorted(policy.ai_parser_qa_checksums)},
     ).one()
@@ -185,6 +189,8 @@ def version_view(db, principal, version_id, page=None):
         .one_or_none()
     )
     if target is None:
+        if role == "PANEL":
+            return {"version_id": version_id, "state": "NOT_RUN"}
         return (
             ([], 0)
             if page
@@ -194,6 +200,9 @@ def version_view(db, principal, version_id, page=None):
                 "latest_usable_report": None,
                 "concluded_report": None,
                 "state": "POLICY_BLOCKED",
+                "verify_requires_review": (
+                    policy.ai_require_review_before_verify if role == "FACULTY" else False
+                ),
             }
         )
     target_allowed(policy, target)
@@ -260,6 +269,9 @@ def version_view(db, principal, version_id, page=None):
         "latest_attempt": summary_job(latest) if latest else None,
         "latest_usable_report": project(db, usable, role) if usable else None,
         "concluded_report": project(db, concluded, role) if concluded else None,
+        "verify_requires_review": policy.ai_require_review_before_verify
+        if role == "FACULTY"
+        else False,
     }
 
 

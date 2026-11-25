@@ -176,6 +176,7 @@ def corpus_metadata(
     faculty_id: UUID | None = None,
     offering_id: UUID | None = None,
     status: Literal["PENDING", "INDEXING", "READY", "PARTIAL", "FAILED", "REVOKED"] | None = None,
+    scope: Literal["ACTIVE_WITHIN_OFFERING", "CORPUS_HISTORICAL"] | None = None,
 ):
     return page_result(
         page,
@@ -187,6 +188,7 @@ def corpus_metadata(
             faculty=faculty_id,
             offering=offering_id,
             index_status=status,
+            scope=scope,
         ),
     )
 
@@ -291,6 +293,139 @@ def export(report_id: UUID, principal: Actor, db: Db, format: Literal["pdf", "cs
 @router.get("/ai/statistics")
 def statistics(offering_id: UUID, principal: Actor, db: Db):
     return {"data": operations.statistics(db, principal, offering_id)}
+
+
+@router.get(
+    "/ai/faculty/offerings", response_model=schemas.Paged[list[schemas.FacultyOfferingView]]
+)
+def faculty_offerings(page: Paging, principal: Actor, db: Db):
+    enabled(db)
+    require_role(principal, "FACULTY")
+    scope = """
+        FROM public.course_offerings o WHERE EXISTS (
+            SELECT 1 FROM public.user_roles ur JOIN public.roles r ON r.id=ur.role_id
+            WHERE ur.user_id=:actor AND r.code='FACULTY'
+              AND (ur.faculty_id IS NULL OR ur.faculty_id=o.faculty_id)
+              AND (ur.offering_id IS NULL OR ur.offering_id=o.id)
+              AND (ur.valid_from IS NULL OR ur.valid_from<=now())
+              AND (ur.valid_to IS NULL OR ur.valid_to>now()))
+    """
+    args = {"actor": principal.user_id, "size": page.page_size, "offset": page.offset}
+    total = db.scalar(text("SELECT count(*) " + scope), args)
+    rows = db.execute(
+        text(
+            "SELECT o.id,o.name,o.faculty_id,o.thesis_submission_deadline "
+            + scope
+            + " ORDER BY o.start_at DESC,o.id LIMIT :size OFFSET :offset"
+        ),
+        args,
+    ).mappings()
+    return page_result(
+        page,
+        (
+            [
+                {**row, "can_manage_history": principal.permits("FACULTY", row["faculty_id"])}
+                for row in rows
+            ],
+            total,
+        ),
+    )
+
+
+@router.get(
+    "/ai/faculty/submissions", response_model=schemas.Paged[list[schemas.FacultySubmissionView]]
+)
+def faculty_submissions(
+    offering_id: UUID,
+    page: Paging,
+    principal: Actor,
+    db: Db,
+    state: schemas.ReportState | None = None,
+    assignment_id: UUID | None = None,
+):
+    policy = enabled(db)
+    operations.offering_scope(db, principal, offering_id)
+    args = {
+        "offering": offering_id,
+        "state": state,
+        "assignment": assignment_id,
+        "size": page.page_size,
+        "offset": page.offset,
+        "allow": sorted(policy.ai_parser_qa_checksums),
+        "expiry": policy.ai_parser_qa_expires_at,
+    }
+    sql = f"""
+        SELECT a.id AS assignment_id,s.id AS submission_id,s.status AS submission_status,
+          v.id AS version_id,v.revision_no,v.submitted_at,
+          coalesce(v.id=s.current_version_id,false) AS is_current,
+          sp.full_name AS student_name,
+          sp.student_code,topics.title AS topic_title,
+          CASE WHEN job.status IN ('QUEUED','RUNNING','FAILED','CANCELLED') THEN job.status
+               WHEN snap.id IS NOT NULL AND (
+                 snap.expires_at<=clock_timestamp() OR snap.active_revision<>ac.revision
+                 OR snap.historical_revision<>hi.revision OR t.expires_at<=clock_timestamp()
+                 OR f.status<>'READY' OR f.scanned_at IS NULL OR f.sha256<>t.checksum
+                 OR NOT ({reports.SNAPSHOT_SOURCES_ALLOWED})
+               ) THEN 'STALE'
+               ELSE coalesce(job.status,'NOT_RUN') END AS state
+        FROM public.thesis_submissions s
+        JOIN public.thesis_submission_versions v ON v.submission_id=s.id
+        JOIN public.thesis_assignments a ON a.id=s.assignment_id
+        JOIN public.course_enrollments e ON e.id=a.enrollment_id
+        JOIN public.student_profiles sp ON sp.user_id=e.student_id
+        JOIN public.thesis_topics topics ON topics.id=a.topic_id
+        JOIN public.files f ON f.id=v.report_file_id
+        LEFT JOIN ai.targets t ON t.submission_version_id=v.id
+        LEFT JOIN LATERAL (SELECT j.id,j.status FROM ai.jobs j WHERE j.target_id=t.id
+            ORDER BY j.generation DESC LIMIT 1) AS job ON true
+        LEFT JOIN ai.similarity_reports r ON r.job_id=job.id
+        LEFT JOIN ai.corpus_snapshots snap ON snap.id=r.snapshot_id
+        LEFT JOIN ai.corpus_revisions ac ON ac.id=snap.active_scope_id
+        LEFT JOIN ai.corpus_revisions hi ON hi.id=snap.historical_scope_id
+        WHERE a.offering_id=:offering AND v.submitted_at IS NOT NULL
+          AND f.sha256=ANY(CAST(:allow AS text[]))
+          AND ((CAST(:assignment AS uuid) IS NULL AND v.id=s.current_version_id) OR a.id=:assignment)
+          AND CAST(:expiry AS timestamptz)>clock_timestamp()
+    """
+    scope = " FROM (" + sql + ") AS available WHERE CAST(:state AS text) IS NULL OR state=:state"
+    total = db.scalar(text("SELECT count(*)" + scope), args)
+    rows = db.execute(
+        text(
+            "SELECT *" + scope + " ORDER BY submitted_at DESC,version_id LIMIT :size OFFSET :offset"
+        ),
+        args,
+    ).mappings()
+    return page_result(page, ([dict(row) for row in rows], total))
+
+
+@router.get(
+    "/ai/panel-bindings/{schedule_id}/summary",
+    response_model=schemas.Envelope[schemas.PanelSummaryView],
+    response_model_exclude_unset=True,
+)
+def panel_report(schedule_id: UUID, principal: Actor, db: Db):
+    enabled(db)
+    require_role(principal, "PANEL")
+    version = db.scalar(
+        text("""
+        SELECT b.version_id FROM ai.panel_version_bindings b
+        JOIN public.defense_schedules ds ON ds.id=b.schedule_id
+        JOIN public.panel_members pm ON pm.panel_id=ds.panel_id
+        WHERE b.schedule_id=:id AND pm.staff_id=:actor AND pm.active
+          AND ds.status IN ('SCHEDULED','IN_PROGRESS')
+    """),
+        {"id": schedule_id, "actor": principal.user_id},
+    )
+    if version is None:
+        return {"data": {"state": "NOT_RUN"}}
+    # Force the panel projection even for a member with a second role.
+    panel_actor = Principal(
+        principal.user_id,
+        principal.session_id,
+        principal.authz_version,
+        [role for role in principal.roles if role["role_code"] == "PANEL"],
+    )
+    return {"data": reports.version_view(db, panel_actor, version)}
 
 
 @router.put("/ai/panel-bindings/{schedule_id}")
