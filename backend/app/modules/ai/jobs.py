@@ -253,7 +253,7 @@ class Jobs:
                 :checksum,'QA_FIXTURE','synthetic-qa-v1',:expiry)
             RETURNING id
         """),
-            {**row, "expiry": policy.ai_parser_qa_expires_at},
+            {**row, "expiry": policy.effective_expires_at},
         )
         job_id = self._insert(
             principal, identity, payload, row["checksum"], "DRAFT", target=target_id, generation=1

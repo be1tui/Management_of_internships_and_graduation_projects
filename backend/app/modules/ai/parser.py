@@ -4,7 +4,7 @@ import hashlib
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -27,10 +27,20 @@ class QAParserSettings(BaseSettings):
     ai_auto_check_on_submit: bool = True
     ai_student_precheck_enabled: bool = True
     ai_require_review_before_verify: bool = False
+    ai_allow_all_dev_files: bool = False
+    ai_allow_app_database: bool = False
     ai_parser_qa_checksums: frozenset[str] = Field(default_factory=frozenset)
     ai_parser_qa_checksums_file: Path | None = None
     ai_parser_qa_expires_at: AwareDatetime | None = None
     ai_exclude_quoted_citations: bool = False
+
+    @property
+    def effective_expires_at(self) -> AwareDatetime | None:
+        if self.ai_parser_qa_expires_at is not None:
+            return self.ai_parser_qa_expires_at
+        if self.ai_allow_all_dev_files:
+            return datetime.now(UTC) + timedelta(days=365)
+        return None
 
     @model_validator(mode="after")
     def load_checksum_file(self):
@@ -63,6 +73,10 @@ class QAParserSettings(BaseSettings):
     def require_checksum(self, checksum):
         if not self.ai_plagiarism_enabled:
             raise ParserError("NOT_ENABLED")
+        if self.ai_allow_all_dev_files:
+            if not re.fullmatch(r"[a-f0-9]{64}", checksum or ""):
+                raise ParserError("POLICY_BLOCKED")
+            return
         if (
             checksum not in self.ai_parser_qa_checksums
             or self.ai_parser_qa_expires_at is None

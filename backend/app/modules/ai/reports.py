@@ -42,7 +42,7 @@ SNAPSHOT_SOURCES_ALLOWED = """
            OR d.expires_at<=clock_timestamp() OR st.expires_at<=clock_timestamp()
            OR d.published_revision<>m.index_revision OR sf.sha256<>m.checksum
            OR sf.status<>'READY' OR sf.scanned_at IS NULL
-           OR m.checksum<>ALL(CAST(:allow AS text[])))
+           OR (NOT CAST(:allow_all AS boolean) AND m.checksum<>ALL(CAST(:allow AS text[]))))
     )
 """
 
@@ -98,7 +98,11 @@ def freshness(db, row):
         JOIN ai.corpus_revisions hi ON hi.id=snap.historical_scope_id
         WHERE snap.id=:snapshot
     """),
-        {"snapshot": row["snapshot_id"], "allow": sorted(policy.ai_parser_qa_checksums)},
+        {
+            "snapshot": row["snapshot_id"],
+            "allow": sorted(policy.ai_parser_qa_checksums),
+            "allow_all": policy.ai_allow_all_dev_files,
+        },
     ).one()
     redacted = not (state.unexpired and state.sources_ok and state.target_ok)
     return ("FRESH" if not redacted and state.same_revision else "STALE"), redacted

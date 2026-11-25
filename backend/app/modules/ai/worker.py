@@ -271,7 +271,7 @@ class Worker:
         with self.sessions.begin() as db:
             Jobs(db).fence(job)
             corpus, _ = self._file(db, job)
-            expiry = QAParserSettings().ai_parser_qa_expires_at
+            expiry = QAParserSettings().effective_expires_at
             snapshot = corpus.snapshot(job["target_id"], job["config_hash"], expiry)
             if job["trigger_kind"] == "RECONCILE" and not db.scalar(
                 text("""

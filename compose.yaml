@@ -18,6 +18,13 @@ x-api-environment: &api-environment
   SMTP_SECURITY: ${SMTP_SECURITY:-NONE}
   SMTP_USERNAME: ${SMTP_USERNAME:-}
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  AI_PLAGIARISM_ENABLED: ${AI_PLAGIARISM_ENABLED:-false}
+  AI_ALLOW_ALL_DEV_FILES: ${AI_ALLOW_ALL_DEV_FILES:-false}
+  AI_ALLOW_APP_DATABASE: ${AI_ALLOW_APP_DATABASE:-false}
+  AI_AUTO_CHECK_ON_SUBMIT: ${AI_AUTO_CHECK_ON_SUBMIT:-true}
+  AI_STUDENT_PRECHECK_ENABLED: ${AI_STUDENT_PRECHECK_ENABLED:-true}
+  AI_REQUIRE_REVIEW_BEFORE_VERIFY: ${AI_REQUIRE_REVIEW_BEFORE_VERIFY:-false}
+  AI_EXCLUDE_QUOTED_CITATIONS: ${AI_EXCLUDE_QUOTED_CITATIONS:-false}
 
 x-api-build: &api-build
   context: ./backend
@@ -111,7 +118,7 @@ services:
     restart: unless-stopped
 
   ai-parser:
-    profiles: [ai-qa]
+    profiles: [dev, ai-qa]
     build: *api-build
     command: [python, -m, app.modules.ai.parser_socket]
     network_mode: none
@@ -131,7 +138,7 @@ services:
       retries: 5
 
   ai-worker:
-    profiles: [ai-qa]
+    profiles: [dev, ai-qa]
     build: *api-build
     command: [python, -m, app.modules.ai.worker]
     environment:
@@ -144,6 +151,8 @@ services:
       SCANNER_HOST: clamav
       SCANNER_PORT: 3310
       AI_PLAGIARISM_ENABLED: ${AI_PLAGIARISM_ENABLED:-false}
+      AI_ALLOW_ALL_DEV_FILES: ${AI_ALLOW_ALL_DEV_FILES:-false}
+      AI_ALLOW_APP_DATABASE: ${AI_ALLOW_APP_DATABASE:-false}
       AI_PARSER_QA_CHECKSUMS: ${AI_PARSER_QA_CHECKSUMS:-[]}
       AI_PARSER_QA_EXPIRES_AT: ${AI_PARSER_QA_EXPIRES_AT:-null}
       AI_EXCLUDE_QUOTED_CITATIONS: ${AI_EXCLUDE_QUOTED_CITATIONS:-false}

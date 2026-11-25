@@ -131,7 +131,7 @@ def maybe_enqueue_submission(db, principal, version_id, file_id):
         return {"state": "POLICY_BLOCKED"}
     try:
         job_id = Jobs(db).enqueue_submission(
-            principal, version_id, Grant("QA_ALLOWLIST", config.ai_parser_qa_expires_at)
+            principal, version_id, Grant("QA_ALLOWLIST", config.effective_expires_at)
         )
     except ParserError as exc:
         raise domain_error(exc) from None
@@ -164,11 +164,13 @@ def prechecks(db, principal, assignment_id, page):
         "assignment": assignment_id,
         "actor": principal.user_id,
         "allow": list(policy.ai_parser_qa_checksums),
+        "allow_all": policy.ai_allow_all_dev_files,
     }
     clauses = """
         FROM ai.jobs j JOIN ai.targets t ON t.id=j.target_id
         WHERE t.assignment_id=:assignment AND t.owner_id=:actor AND t.target_type='DRAFT'
-          AND t.expires_at>clock_timestamp() AND t.checksum=ANY(CAST(:allow AS text[]))
+          AND t.expires_at>clock_timestamp()
+          AND (CAST(:allow_all AS boolean) OR t.checksum=ANY(CAST(:allow AS text[])))
     """
     total = db.scalar(text("SELECT count(*) " + clauses), args)
     rows = db.execute(
@@ -466,6 +468,7 @@ def reconcile(db, principal, offering_id, reason):
         "active": revisions[active],
         "historical": revisions[historical],
         "allow": sorted(policy.ai_parser_qa_checksums),
+        "allow_all": policy.ai_allow_all_dev_files,
     }
     versions = db.scalars(
         text("""
@@ -474,7 +477,8 @@ def reconcile(db, principal, offering_id, reason):
         JOIN public.thesis_assignments a ON a.id=s.assignment_id
         JOIN public.files f ON f.id=v.report_file_id
         WHERE a.offering_id=:offering AND s.status IN ('SUBMITTED','VERIFIED')
-          AND f.sha256=ANY(CAST(:allow AS text[])) AND f.status='READY' AND f.scanned_at IS NOT NULL
+          AND (CAST(:allow_all AS boolean) OR f.sha256=ANY(CAST(:allow AS text[])))
+          AND f.status='READY' AND f.scanned_at IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM ai.reconcile_items i WHERE i.offering_id=:offering
              AND i.active_revision=:active AND i.historical_revision=:historical AND i.version_id=v.id)
         ORDER BY v.id LIMIT 51
@@ -484,7 +488,7 @@ def reconcile(db, principal, offering_id, reason):
     jobs = []
     for version_id in versions[:50]:
         target = corpus.submission_target(
-            version_id, Grant("QA_ALLOWLIST", policy.ai_parser_qa_expires_at)
+            version_id, Grant("QA_ALLOWLIST", policy.effective_expires_at)
         )
         key = f"{offering_id}:{args['active']}:{args['historical']}:{version_id}"
         job = Jobs(db).enqueue_check(principal, target, key, trigger="RECONCILE")
@@ -522,22 +526,25 @@ def statistics(db, principal, offering_id):
               AND r.lexical_percent IS NOT NULL AND t.expires_at>clock_timestamp()
               AND snap.expires_at>clock_timestamp()
               AND snap.active_revision=ac.revision AND snap.historical_revision=hi.revision
-              AND :policy_expiry>clock_timestamp() AND t.checksum=ANY(CAST(:allow AS text[]))
+              AND :policy_expiry>clock_timestamp()
+              AND (CAST(:allow_all AS boolean) OR t.checksum=ANY(CAST(:allow AS text[])))
               AND f.status='READY' AND f.scanned_at IS NOT NULL AND f.sha256=t.checksum
               AND NOT EXISTS (SELECT 1 FROM ai.snapshot_members m JOIN ai.documents d ON d.id=m.document_id
                 LEFT JOIN ai.targets st ON st.id=d.target_id
                 JOIN public.files sf ON sf.id=coalesce(st.file_id,d.seed_file_id)
                 WHERE m.snapshot_id=snap.id AND (NOT d.active OR d.revoked_at IS NOT NULL
                    OR d.expires_at<=clock_timestamp() OR sf.status<>'READY' OR sf.scanned_at IS NULL
-                   OR sf.sha256<>m.checksum OR NOT m.checksum=ANY(CAST(:allow AS text[]))))
+                   OR sf.sha256<>m.checksum
+                   OR (NOT CAST(:allow_all AS boolean) AND NOT m.checksum=ANY(CAST(:allow AS text[])))))
             ORDER BY t.owner_id,r.created_at DESC,r.id DESC
         )
         SELECT count(*) n,round(avg(lexical_percent),2) average FROM latest
     """),
         {
             "offering": offering_id,
-            "policy_expiry": policy.ai_parser_qa_expires_at,
+            "policy_expiry": policy.effective_expires_at,
             "allow": sorted(policy.ai_parser_qa_checksums),
+            "allow_all": policy.ai_allow_all_dev_files,
         },
     ).one()
     if row.n < 10:

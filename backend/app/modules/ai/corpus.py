@@ -33,11 +33,16 @@ def require_qa(db: Session):
         "datn_test",
         "datn_tests",
     )
+    in_dev_app = (
+        QAParserSettings().ai_allow_app_database
+        and environ.get("DATN_AI_DEV_MODE") == "1"
+        and identity in {("db", 5432, "datn", "datn"), ("127.0.0.1", 5433, "datn", "datn")}
+    )
     scratch = environ.get("DATN_AI_WORKER_SCRATCH_DB", "")
     in_qa_scratch = bool(
         re.fullmatch(r"datn_ai_worker_test_[a-f0-9]{10}", scratch)
     ) and identity == ("127.0.0.1", 55433, "datn_test", scratch)
-    if identity != QA_DATABASE and not (in_qa_container or in_qa_scratch):
+    if identity != QA_DATABASE and not (in_qa_container or in_qa_scratch or in_dev_app):
         raise ParserError("POLICY_BLOCKED")
 
 
@@ -88,7 +93,8 @@ class Corpus:
         if (
             not grant.evidence_ref.strip()
             or grant.policy_revision != "synthetic-qa-v1"
-            or grant.expires_at > policy.ai_parser_qa_expires_at
+            or policy.effective_expires_at is None
+            or grant.expires_at > policy.effective_expires_at
             or grant.expires_at <= self.db.scalar(text("SELECT clock_timestamp()"))
         ):
             raise ParserError("POLICY_BLOCKED")
@@ -512,7 +518,7 @@ class Corpus:
 
     def snapshot(self, target_id: UUID, config_hash: str, expires_at: datetime):
         target, policy, now = self._target(target_id)
-        expiry = min(expires_at, target["expires_at"], policy.ai_parser_qa_expires_at)
+        expiry = min(expires_at, target["expires_at"], policy.effective_expires_at)
         if expiry <= now:
             raise ParserError("SNAPSHOT_EXPIRED")
         active = self._scope(target["faculty_id"], target["offering_id"])
@@ -527,7 +533,7 @@ class Corpus:
                 LEFT JOIN public.thesis_submissions sub ON sub.assignment_id=d.assignment_id
                 JOIN public.files f ON f.id=coalesce(d.seed_file_id,t.file_id)
                 WHERE d.scope_id IN (:active,:historical) AND d.revoked_at IS NULL
-                  AND d.expires_at>:now AND d.checksum=ANY(CAST(:allow AS text[]))
+                  AND d.expires_at>:now AND (CAST(:allow_all AS boolean) OR d.checksum=ANY(CAST(:allow AS text[])))
                   AND f.status='READY' AND f.scanned_at IS NOT NULL AND f.sha256=d.checksum
                   AND (t.id IS NULL OR (t.assignment_id<>:assignment AND t.expires_at>:now
                     AND (t.owner_id<>:owner OR t.offering_id<>:offering)
@@ -566,6 +572,7 @@ class Corpus:
                 "config": config_hash,
                 "policy": target["policy_revision"],
                 "allow": sorted(policy.ai_parser_qa_checksums),
+                "allow_all": policy.ai_allow_all_dev_files,
             },
         )
 
@@ -586,7 +593,7 @@ class Corpus:
                     WHERE m.snapshot_id=s.id AND (
                         d.revoked_at IS NOT NULL OR NOT d.active OR d.expires_at<=:now
                         OR t.expires_at<=:now OR f.status<>'READY' OR f.scanned_at IS NULL
-                        OR f.sha256<>m.checksum OR NOT m.checksum=ANY(CAST(:allow AS text[]))
+                        OR f.sha256<>m.checksum OR (NOT CAST(:allow_all AS boolean) AND NOT m.checksum=ANY(CAST(:allow AS text[])))
                         OR d.published_revision<>m.index_revision)
                 ) AS invalid_member
             FROM ai.corpus_snapshots s
@@ -599,6 +606,7 @@ class Corpus:
                     "target": target_id,
                     "now": now,
                     "allow": sorted(policy.ai_parser_qa_checksums),
+                    "allow_all": policy.ai_allow_all_dev_files,
                 },
             )
             .mappings()

@@ -352,7 +352,8 @@ def faculty_submissions(
         "size": page.page_size,
         "offset": page.offset,
         "allow": sorted(policy.ai_parser_qa_checksums),
-        "expiry": policy.ai_parser_qa_expires_at,
+        "allow_all": policy.ai_allow_all_dev_files,
+        "expiry": policy.effective_expires_at,
     }
     sql = f"""
         SELECT a.id AS assignment_id,s.id AS submission_id,s.status AS submission_status,
@@ -383,7 +384,7 @@ def faculty_submissions(
         LEFT JOIN ai.corpus_revisions ac ON ac.id=snap.active_scope_id
         LEFT JOIN ai.corpus_revisions hi ON hi.id=snap.historical_scope_id
         WHERE a.offering_id=:offering AND v.submitted_at IS NOT NULL
-          AND f.sha256=ANY(CAST(:allow AS text[]))
+          AND (CAST(:allow_all AS boolean) OR f.sha256=ANY(CAST(:allow AS text[])))
           AND ((CAST(:assignment AS uuid) IS NULL AND v.id=s.current_version_id) OR a.id=:assignment)
           AND CAST(:expiry AS timestamptz)>clock_timestamp()
     """
