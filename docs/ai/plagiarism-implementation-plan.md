@@ -96,3 +96,7 @@ Migration 0002_ai_corpus, staging/publish, revision/snapshot, revoke và CLI dry
 ## Phase 5 — Hàng đợi và worker QA
 
 Queue PostgreSQL, lease/fencing, xử lý dependency, quota và parser ngoại tuyến đã chạy trên stack QA. [Bằng chứng Phase 5](test-evidence/phase-05.md) · [Runbook worker QA](runbook.md).
+
+## Phase 6 — API nghiệp vụ
+
+API nộp, precheck, recheck, quyền theo version, review, export và vòng đời nguồn đã tích hợp vào backend QA. Feature trên dữ liệu thật vẫn OFF. [Bằng chứng Phase 6](test-evidence/phase-06.md).

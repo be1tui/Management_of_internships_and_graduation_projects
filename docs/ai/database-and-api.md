@@ -43,6 +43,8 @@ Index B-tree scope+active+expiry, version/checksum, (target,generation DESC), (r
 
 ## HTTP và OpenAPI mục tiêu
 
+Phase 6 đã đăng ký đủ các route của bảng bên dưới trên API QA. OpenAPI được phục vụ tại /openapi.json. Bổ sung PUT /api/v1/ai/panel-bindings/{schedule_id} cho Khoa với body version_id. Endpoint kiểm đúng lịch và assignment trước khi cấp PANEL quyền xem phần tóm tắt. Auto-check trả similarity.state QUEUED và job_id nếu đủ điều kiện QA, POLICY_BLOCKED nếu thiếu căn cứ. Verify gate dùng expected_revisions dạng active/historical. Export đồng bộ báo EXPORT_LIMIT khi có hơn 100 match. [Bằng chứng API QA](test-evidence/phase-06.md).
+
 Các route nghiệp vụ AI dùng bearer access token qua require_principal như route nộp hiện tại. Cookie refresh thuộc /api/v1/auth và đi qua require_same_origin.
 
 Prefix /api/v1. Dùng Principal và DomainError hiện có. Thành công JSON bọc data, danh sách thêm meta.page/page_size/total (1, 25 mặc định; tối đa 100). Lỗi dùng error.{code,message,details,request_id}. Mutation có cookie dùng kiểm Origin/CSRF hiện hành; reject trường lạ. UUID từ client chỉ là tham chiếu, luôn lookup và kiểm scope. 401 thiếu phiên, 403 sai vai trò/tính năng bị policy chặn, 404 ngoài scope, 409 xung đột/quota/state, 422 input, 429 rate/cooldown có retry_after, 503 dependency tạm lỗi. Khai báo /ai/jobs/failed trước /ai/jobs/{job_id}. Tạo OpenAPI từ router thực ở Phase 6; kiểm schema DTO theo role bằng test.

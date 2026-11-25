@@ -43,6 +43,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture
 def submitted(client, db, assigned_setup, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("AI_AUTO_CHECK_ON_SUBMIT", "false")
     require_qa(db)
     docx = Document()
     docx.add_paragraph("Tài liệu tự tạo để kiểm phiên bản và kho.")
@@ -216,9 +217,7 @@ def test_catalog_concurrent_upgrade_and_indexes(engine):
     with engine.connect() as conn:
         baseline = verify_schema(conn)
         assert len(baseline["tables"]) == 57 and len(baseline["indexes"]) == 248
-        assert (
-            conn.scalar(text("SELECT version_num FROM public.alembic_version")) == "0003_ai_worker"
-        )
+        assert conn.scalar(text("SELECT version_num FROM public.alembic_version")) == "0004_ai_api"
         assert conn.scalar(text("SELECT to_regclass('ai.chunk_fingerprint_lookup')")) is not None
         assert not conn.scalar(
             text("SELECT EXISTS(SELECT 1 FROM pg_extension WHERE extname='vector')")
@@ -250,7 +249,7 @@ def test_upgrade_from_empty_schema_and_reject_destructive_downgrade(engine):
             command.upgrade(migration_config(conn), "head")
             assert len(verify_schema(conn)["tables"]) == 57
             assert conn.scalar(text("SELECT to_regclass('ai.targets')")) is not None
-            with pytest.raises(RuntimeError, match="Tắt worker và giữ dữ liệu"):
+            with pytest.raises(RuntimeError, match="Tắt API AI và giữ dữ liệu"):
                 command.downgrade(migration_config(conn), "0001_baseline")
             transaction.rollback()
     finally:

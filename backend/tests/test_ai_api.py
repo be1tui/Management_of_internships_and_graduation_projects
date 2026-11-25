@@ -1,0 +1,409 @@
+"""Phase 6 API regression against real QA DB and stack, using synthetic fixtures only."""
+
+import io
+import os
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import pytest
+from docx import Document
+from pypdf import PdfReader
+from sqlalchemy import text
+from sqlalchemy.orm import sessionmaker
+
+from app.modules.ai.document import ParserError
+from app.modules.ai.exporter import safe_cell
+from app.modules.ai.jobs import Jobs
+from app.modules.ai.parser import IsolatedParser
+from app.modules.ai.worker import Worker
+from tests.test_academic import post
+from tests.test_ai_parser import DOCX, allow, saved
+from tests.test_auth import login
+from tests.test_files import upload
+from tests.test_thesis_proposals import BASE
+from tests.test_thesis_submissions_review import (  # noqa: F401
+    assigned_setup,
+    assigned_setup_fixture,
+    file_services,
+    file_services_fixture,
+    school,
+    school_fixture,
+    thesis_setup,
+    thesis_setup_fixture,
+)
+
+AI = "/api/v1/ai"
+VERSION = BASE + "/submission-versions"
+KEY = {"Idempotency-Key": "fixture-request"}
+
+
+@pytest.fixture
+def similarity_fixture(client, db, assigned_setup, monkeypatch):  # noqa: F811
+    doc = Document()
+    doc.add_paragraph("Tài liệu tự tạo kiểm tra báo cáo tương đồng và quyền theo phiên bản.")
+    content = saved(doc)
+    allow(monkeypatch, content)
+    student = assigned_setup["student"]
+    login(client, student)
+    file = upload(client, content=content, name="baocao.docx", mime=DOCX, category="REPORT")
+    assert file.status_code == 201 and file.json()["data"]["status"] == "READY"
+    assignment = assigned_setup["assignment_id"]
+    sub_path = f"{BASE}/assignments/{assignment}/submissions"
+    ids = db.execute(
+        text("""
+        SELECT o.id,o.faculty_id FROM public.thesis_assignments a
+        JOIN public.course_offerings o ON o.id=a.offering_id WHERE a.id=:id
+    """),
+        {"id": assignment},
+    ).one()
+    db.execute(
+        text("""
+        UPDATE public.course_offerings SET thesis_submission_deadline=now()+interval '30 minutes'
+        WHERE id=:id
+    """),
+        {"id": ids[0]},
+    )
+    db.commit()
+    return (
+        assigned_setup,
+        assignment,
+        str(ids[0]),
+        str(ids[1]),
+        file.json()["data"]["id"],
+        sub_path,
+        content,
+    )
+
+
+def enqueue_seed(client, data):
+    setup, _, offering, faculty, _, _, content = data
+    login(client, setup["faculty"])
+    file = upload(client, content=content, name="source.docx", mime=DOCX, category="REPORT")
+    response = client.post(
+        AI + "/corpus/seed",
+        headers=KEY,
+        json={
+            "file_id": file.json()["data"]["id"],
+            "offering_id": offering,
+            "faculty_id": faculty,
+            "evidence_ref": "QA_PHASE6",
+            "expires_at": (datetime.now(UTC) + timedelta(minutes=10)).isoformat(),
+        },
+    )
+    assert response.status_code == 202, response.text
+    return response.json()["data"]
+
+
+def worker_for(db):
+    return Worker(
+        sessionmaker(bind=db.connection(), join_transaction_mode="create_savepoint"),
+        IsolatedParser(),
+    )
+
+
+@pytest.mark.skipif(os.environ.get("DATN_AI_PARSER_QA") != "1", reason="requires real parser image")
+def test_auto_draft_reports_verify_review_exports_and_revoke(
+    client, db, similarity_fixture, monkeypatch, create_user
+):
+    setup, assignment, offering, faculty, file_id, path, _ = similarity_fixture
+    seed = enqueue_seed(client, similarity_fixture)
+    worker = worker_for(db)
+    assert worker.run_once()
+    login(client, setup["student"])
+    precheck = f"{BASE}/assignments/{assignment}/similarity-precheck"
+    draft = client.post(precheck, json={"file_id": file_id}, headers=KEY)
+    assert draft.status_code == 202 and draft.json()["data"]["remaining"] == 1
+    assert client.post(precheck, json={"file_id": file_id}, headers=KEY).json() == draft.json()
+    assert client.get(precheck + "s").json()["meta"]["total"] == 1
+    assert worker.run_once()
+    assert client.get(precheck + "s").json()["data"]["quota"]["charged"] == 1
+    draft_report = client.get(precheck + "s").json()["data"]["items"][0]["report_id"]
+    assert client.get(f"{AI}/similarity-reports/{draft_report}").status_code == 200
+
+    response = client.post(path, json={"report_file_id": file_id})
+    assert response.status_code == 201, response.text
+    data = response.json()["data"]
+    assert data["similarity"]["state"] == "QUEUED"
+    job = data["similarity"]["job_id"]
+    version = data["current_version_id"]
+    assert worker.run_once()
+    assert client.get(f"{AI}/jobs/{job}").json()["data"]["status"] == "SUCCEEDED"
+    last = client.get(f"{VERSION}/{version}/similarity-report").json()["data"]
+    report = last["latest_usable_report"]
+    assert report["lexical_percent"] == 100
+    assert client.get(f"{VERSION}/{version}/similarity-reports").json()["meta"]["total"] == 1
+    report_id = report["report_id"]
+    url = f"{AI}/similarity-reports/{report_id}"
+    match = client.get(url + "/matches").json()["data"][0]
+    assert match["source_label"].startswith("Nguon-")
+    assert match["target_excerpt"].startswith("Tài liệu")
+    assert (
+        not {"document_id", "file_id", "source_excerpt", "source_locations", "checksum"}
+        & match.keys()
+    )
+    assert client.get(url + "/export").status_code == 403
+    assert (
+        client.post(
+            url + "/reviews",
+            headers=KEY,
+            json={
+                "action": "STUDENT_EXPLANATION",
+                "text": "Đây là tài liệu kiểm thử tổng hợp",
+            },
+        ).status_code
+        == 201
+    )
+
+    login(client, setup["faculty"])
+    assert client.get(f"{AI}/similarity-reports/{draft_report}").status_code == 404
+    monkeypatch.setenv("AI_REQUIRE_REVIEW_BEFORE_VERIFY", "true")
+    verify = f"{BASE}/submissions/{data['id']}/verify"
+    expected = {
+        "decision": "VERIFIED",
+        "reason": "Xác minh tài liệu kiểm thử",
+        "expected_version_id": version,
+        "expected_report_id": report_id,
+        "expected_generation": report["generation"],
+        "expected_revisions": report["revisions"],
+    }
+    assert client.patch(verify, json=expected).status_code == 409
+    review = {"action": "FACULTY_CONCLUSION", "text": "Đã xem bằng chứng kiểm thử"}
+    first = client.post(url + "/reviews", headers=KEY, json=review)
+    assert first.status_code == 201, first.text
+    assert client.post(url + "/reviews", headers=KEY, json=review).json() == first.json()
+    assert (
+        client.post(
+            url + "/reviews", headers=KEY, json={**review, "text": "Nội dung khác"}
+        ).status_code
+        == 409
+    )
+    assert client.patch(verify, json={**expected, "expected_generation": 2}).status_code == 409
+    assert client.patch(verify, json=expected).status_code == 200
+    login(client, setup["advisor1"])
+    eligibility = client.patch(
+        f"{BASE}/assignments/{assignment}/defense-eligibility",
+        json={"defense_eligibility": "READY", "reason": "Đủ điều kiện kiểm thử bảo vệ"},
+    )
+    assert eligibility.status_code == 200, eligibility.text
+    panel_user = create_user("PANEL", faculty=faculty)
+    login(client, setup["school"]["trainer"])
+    post(
+        client,
+        "staff",
+        {
+            "user_id": str(panel_user["id"]),
+            "staff_code": "P6SUM",
+            "full_name": "Cán bộ hội đồng",
+            "faculty_id": faculty,
+            "reason": "Cán bộ kiểm thử Phase 6",
+        },
+    )
+    panel = db.scalar(
+        text("""
+        INSERT INTO public.defense_panels(offering_id,name,session_at,status)
+        VALUES (:offering,'Fixture',now()+interval '1 day','CONFIRMED') RETURNING id
+    """),
+        {"offering": offering},
+    )
+    db.execute(
+        text("""
+        INSERT INTO public.panel_members(panel_id,staff_id,role) VALUES (:panel,:staff,'CHAIR')
+    """),
+        {"panel": panel, "staff": panel_user["id"]},
+    )
+    schedule = db.scalar(
+        text("""
+        INSERT INTO public.defense_schedules(panel_id,assignment_id,start_at,end_at,room)
+        VALUES (:panel,:assignment,now()+interval '1 day',now()+interval '25 hours','QA') RETURNING id
+    """),
+        {"panel": panel, "assignment": assignment},
+    )
+    db.commit()
+    login(client, setup["faculty"])
+    bound = client.put(f"{AI}/panel-bindings/{schedule}", json={"version_id": version})
+    assert bound.status_code == 200, bound.text
+    login(client, panel_user)
+    summary = client.get(f"{VERSION}/{version}/similarity-report")
+    assert summary.status_code == 200, summary.text
+    assert summary.json()["data"]["lexical_percent"] == 100
+    assert "coverage" not in summary.json()["data"]
+    assert client.get(url + "/matches").status_code == 403
+    login(client, setup["faculty"])
+    exported = client.get(url + "/export?format=csv")
+    assert exported.status_code == 200 and exported.content.startswith(b"\xef\xbb\xbf")
+    assert match["source_label"] in exported.content.decode("utf-8-sig")
+    pdf = client.get(url + "/export?format=pdf")
+    assert pdf.status_code == 200, pdf.text
+    assert (
+        "Báo cáo kiểm tra tương đồng" in PdfReader(io.BytesIO(pdf.content)).pages[0].extract_text()
+    )
+    revoke = client.request(
+        "DELETE",
+        AI + "/corpus/" + seed["document_id"],
+        headers=KEY,
+        json={"reason": "Thu hồi tài liệu QA"},
+    )
+    assert revoke.status_code == 200
+    assert client.get(url + "/matches").json()["data"] == []
+    redacted = client.get(url)
+    assert (
+        redacted.json()["data"]["redacted"] and redacted.json()["data"]["lexical_percent"] is None
+    )
+    assert match["source_label"] not in client.get(url + "/export").content.decode("utf-8-sig")
+
+
+def test_auto_enqueue_rollback_and_flag_off(client, db, similarity_fixture, monkeypatch):
+    _, _, _, _, file_id, path, _ = similarity_fixture
+
+    def fault(*_args, **_kwargs):
+        raise ParserError("QUEUE_LIMIT")
+
+    with monkeypatch.context() as fail:
+        fail.setattr(Jobs, "_insert", fault)
+        response = client.post(path, json={"report_file_id": file_id})
+        assert response.status_code == 429, response.text
+    assert client.get(path).json()["data"] is None
+    assert db.scalar(text("SELECT count(*) FROM ai.targets")) == 0
+    monkeypatch.setenv("AI_PLAGIARISM_ENABLED", "false")
+    posted = client.post(path, json={"report_file_id": file_id})
+    assert posted.status_code == 201 and "similarity" not in posted.json()["data"]
+    assert db.scalar(text("SELECT count(*) FROM ai.jobs")) == 0
+    assert client.get(AI + "/jobs/" + str(uuid4())).status_code == 403
+
+
+def test_role_boundaries_and_recheck_reconcile(client, db, similarity_fixture, create_user):
+    setup, assignment, offering, faculty, file_id, path, _ = similarity_fixture
+    v1 = client.post(path, json={"report_file_id": file_id}).json()["data"]["current_version_id"]
+    reviewer = create_user("REVIEWER", faculty=faculty)
+    panel = create_user("PANEL", faculty=faculty)
+    login(client, setup["school"]["trainer"])
+    for code, user in [("P6RP", reviewer), ("P6PA", panel)]:
+        post(
+            client,
+            "staff",
+            {
+                "user_id": str(user["id"]),
+                "staff_code": code,
+                "full_name": "Giảng viên kiểm thử",
+                "faculty_id": faculty,
+                "reason": "Cán bộ kiểm thử Phase 6",
+            },
+        )
+    login(client, setup["faculty"])
+    assignment_review = client.post(
+        "/api/v1/reviewer-assignments",
+        json={
+            "assignment_id": assignment,
+            "reviewer_id": str(reviewer["id"]),
+        },
+    )
+    assert assignment_review.status_code == 201, assignment_review.text
+    login(client, setup["student"])
+    second = client.post(path, json={"report_file_id": file_id})
+    assert second.status_code == 201, second.text
+    v2 = second.json()["data"]["current_version_id"]
+    login(client, reviewer)
+    assert client.get(f"{VERSION}/{v1}/similarity-report").status_code == 200
+    assert client.get(f"{VERSION}/{v2}/similarity-report").status_code == 404
+    db.execute(
+        text("""
+        UPDATE public.reviewer_assignments SET status='CANCELLED' WHERE id=:id
+    """),
+        {"id": assignment_review.json()["data"]["id"]},
+    )
+    db.commit()
+    assert client.get(f"{VERSION}/{v1}/similarity-report").status_code == 404
+
+    login(client, setup["advisor1"])
+    assert client.get(f"{VERSION}/{v2}/similarity-reports").status_code == 200
+    login(client, setup["advisor2"])
+    assert client.get(f"{VERSION}/{v2}/similarity-reports").status_code == 404
+    other_student = create_user("STUDENT", faculty=faculty)
+    login(client, other_student)
+    assert client.get(f"{VERSION}/{v2}/similarity-report").status_code == 404
+    assert client.get(f"{BASE}/assignments/{assignment}/similarity-prechecks").status_code == 404
+    login(client, setup["other_faculty"])
+    assert client.get(f"{VERSION}/{v2}/similarity-report").status_code == 404
+    login(client, panel)
+    assert client.get(f"{VERSION}/{v1}/similarity-report").status_code == 404
+    assert client.get(f"{VERSION}/{v1}/similarity-reports").status_code == 403
+
+    login(client, setup["school"]["trainer"])
+    assert client.get(AI + "/statistics", params={"offering_id": offering}).json()["data"][
+        "suppressed"
+    ]
+    assert client.get(f"{VERSION}/{v2}/similarity-report").status_code == 403
+    admin = create_user("ADMIN")
+    login(client, admin)
+    assert client.get(AI + "/operations/status").status_code == 200
+    assert client.get(AI + "/jobs/failed").status_code == 200
+    assert client.get(f"{VERSION}/{v2}/similarity-report").status_code == 403
+    enterprise = create_user("ENTERPRISE")
+    login(client, enterprise)
+    assert client.get(AI + "/operations/status").status_code == 403
+    assert client.get(f"{VERSION}/{v2}/similarity-report").status_code == 403
+    client.headers.pop("Authorization")
+    assert client.get(AI + "/operations/status").status_code == 401
+
+    login(client, setup["faculty"])
+    batch = {"version_ids": [v1, str(uuid4())], "reason": "Chạy lại để kiểm chứng"}
+    parent = AI + "/similarity-checks"
+    one = client.post(parent + "/recheck", json=batch, headers=KEY)
+    assert one.status_code == 202, one.text
+    assert "job_id" in one.json()["data"]["items"][0]
+    assert one.json()["data"]["items"][1]["code"] == "NOT_FOUND"
+    two = client.post(parent + "/recheck", json=batch, headers={"Idempotency-Key": "second-batch"})
+    assert two.json()["data"]["items"][0]["code"] == "RECHECK_COOLDOWN"
+    failed_id = one.json()["data"]["items"][0]["job_id"]
+    db.execute(
+        text("""
+        UPDATE ai.jobs SET status='FAILED',attempts=max_attempts,error_code='STORAGE_UNAVAILABLE',
+           finished_at=clock_timestamp() WHERE id=:id
+    """),
+        {"id": failed_id},
+    )
+    db.commit()
+    assert client.get(AI + "/jobs/failed").json()["meta"]["total"] == 1
+    retry = client.post(
+        f"{AI}/jobs/{failed_id}/retry", headers=KEY, json={"reason": "Thử lại lỗi kho file"}
+    )
+    assert retry.status_code == 202, retry.text
+    assert retry.json()["data"]["job_id"] == failed_id
+    assert (
+        client.post(
+            f"{AI}/jobs/{failed_id}/retry", headers=KEY, json={"reason": "Thử lại lỗi kho file"}
+        ).json()
+        == retry.json()
+    )
+    assert (
+        client.post(
+            parent + "/recheck",
+            headers=KEY,
+            json={
+                **batch,
+                "version_ids": [str(uuid4()) for _ in range(51)],
+            },
+        ).status_code
+        == 422
+    )
+    request = {"offering_id": offering, "reason": "Đối soát phiên bản hiện hành"}
+    assert client.post(parent + "/reconcile-offering", headers=KEY, json=request).status_code == 409
+    db.execute(
+        text("""
+        UPDATE public.course_offerings SET thesis_submission_deadline=now()-interval '1 minute' WHERE id=:id
+    """),
+        {"id": offering},
+    )
+    db.commit()
+    result = client.post(parent + "/reconcile-offering", headers=KEY, json=request)
+    assert result.status_code == 202, result.text
+    assert [row["version_id"] for row in result.json()["data"]["items"]] == [v2]
+    other = client.post(
+        parent + "/reconcile-offering", headers={"Idempotency-Key": "different"}, json=request
+    )
+    assert other.json()["data"]["items"] == []
+
+
+@pytest.mark.parametrize("value", ["=cmd", "  +calc", "-12", " @x", "\tfoo", "\rfoo", "\ufeff=cmd"])
+def test_csv_blocks_formula_prefixes(value):
+    assert safe_cell(value).startswith("'")

@@ -2,6 +2,8 @@
 
 ## Phân hệ kiểm tra tương đồng Word/PDF — 25/11/2026
 
+Phase 6 tích hợp API vào giao dịch học vụ và worker, gồm kiểm quyền theo version, verify có điều kiện, xuất báo cáo và redaction khi thu hồi nguồn. [Bằng chứng Phase 6](ai/test-evidence/phase-06.md).
+
 Phase 5 đã triển khai PostgreSQL queue và worker trên QA tự tạo, gồm lease/fencing, phục hồi, dependency và quota. [Bằng chứng Phase 5](ai/test-evidence/phase-05.md).
 
 Phase 4 đã triển khai engine lexical và truy hồi ứng viên theo snapshot PostgreSQL. Tập held-out tổng hợp và phép đo engine tham chiếu 1.000 tài liệu đạt. Phép thử 10.000 tài liệu trong RAM ghi OOM. [Bằng chứng Phase 4](ai/test-evidence/phase-04.md).

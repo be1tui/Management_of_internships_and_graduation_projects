@@ -55,7 +55,9 @@ class Worker:
         policy.require_checksum(job["checksum"])
         if job["config_hash"] != profile_hash():
             raise ParserError("CONFIG_CHANGED")
-        corpus = Corpus(db, self._principal(job), job["id"])
+        corpus = Corpus(
+            db, self._principal(job), job["id"], student_official=job["trigger_kind"] == "AUTO"
+        )
         if job["job_type"] == "INDEX_DOCUMENT":
             document = corpus._source(job["document_id"])
             corpus._require_source(document, job["checksum"])
@@ -271,9 +273,26 @@ class Worker:
             corpus, _ = self._file(db, job)
             expiry = QAParserSettings().ai_parser_qa_expires_at
             snapshot = corpus.snapshot(job["target_id"], job["config_hash"], expiry)
+            if job["trigger_kind"] == "RECONCILE" and not db.scalar(
+                text("""
+                SELECT EXISTS(SELECT 1 FROM ai.reconcile_items item
+                  JOIN ai.corpus_snapshots snap ON snap.id=:snapshot
+                  WHERE item.job_id=:job AND item.active_revision=snap.active_revision
+                    AND item.historical_revision=snap.historical_revision)
+            """),
+                {"job": job["id"], "snapshot": snapshot},
+            ):
+                raise ParserError("SNAPSHOT_STALE")
             return load_candidates(corpus, job["target_id"], snapshot, indexed)
 
     def _report(self, job, parsed, snapshot, result):
+        blocks = {block.id: block.text for block in parsed.blocks}
+
+        def target_excerpt(intervals):
+            start, end = intervals[0]
+            block, lo, hi = parsed.original_spans(start, end)[0]
+            return blocks[block][lo : min(hi, lo + 256)]
+
         with self.sessions.begin() as db:
             jobs = Jobs(db)
             jobs.fence(job)
@@ -341,6 +360,7 @@ class Worker:
                     "positions": json.dumps(
                         {
                             "target_intervals": m.target_intervals,
+                            "target_excerpt": target_excerpt(m.target_intervals),
                             "source_intervals": m.source_intervals,
                             "target_locations": [
                                 span

@@ -1,6 +1,6 @@
 """Schemas cho module Đồ án tốt nghiệp (Phase 5A)."""
 
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
@@ -141,6 +141,12 @@ class ThesisSubmissionVerify(Input):
 
     decision: Literal["VERIFIED", "CHANGES_REQUESTED"]
     reason: str = Field(min_length=5, max_length=2000)
+    expected_version_id: UUID | None = None
+    expected_report_id: UUID | None = None
+    expected_generation: Annotated[int, Field(ge=1)] | None = None
+    expected_revisions: (
+        dict[Literal["active", "historical"], Annotated[int, Field(ge=0)]] | None
+    ) = None
 
 
 class RubricItemInput(Input):

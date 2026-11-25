@@ -49,11 +49,14 @@ class Grant:
 
 
 class Corpus:
-    def __init__(self, db: Session, principal: Principal, request_id: UUID):
+    def __init__(
+        self, db: Session, principal: Principal, request_id: UUID, *, student_official=False
+    ):
         require_qa(db)
         self.db = db
         self.principal = principal
         self.request_id = request_id
+        self.student_official = student_official
 
     def _actor(self, faculty: UUID, offering: UUID | None):
         if not QAParserSettings().ai_plagiarism_enabled:
@@ -466,7 +469,9 @@ class Corpus:
         )
         if target is None:
             raise ParserError("TARGET_NOT_FOUND")
-        if target["target_type"] == "DRAFT":
+        if target["target_type"] == "DRAFT" or (
+            self.student_official and self.principal.user_id == target["owner_id"]
+        ):
             lock_actor(self.db, self.principal)
             allowed = (
                 self.principal.user_id == target["owner_id"]

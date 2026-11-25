@@ -31,4 +31,4 @@ Trong vận hành QA, thay đổi flag/allowlist có hiệu lực khi tiến tr�
 
 ## Phạm vi tiếp theo
 
-Gắn enqueue vào endpoint nộp, precheck/recheck API, retry vận hành có phân quyền và quyết định batch đối soát thuộc Phase 6. Backend hiện có queue primitives cho QA và kiểm tra quyền ở thời điểm chạy. Health và smoke test chưa thay thế nghiệm thu backup/restore cả storage, UAT hoặc benchmark end-to-end Phase 8.
+Phase 6 đã gắn enqueue vào giao dịch nộp theo flag và allowlist QA. API hỗ trợ precheck, recheck, retry có phân quyền và đối soát cuối đợt. Bật thêm AI_REQUIRE_REVIEW_BEFORE_VERIFY để thử gate xác minh trong QA với payload expected_version_id, expected_report_id, expected_generation và expected_revisions. Mặc định flag này tắt. Health và smoke test chưa thay thế nghiệm thu backup/restore cả storage, UAT hoặc benchmark end-to-end Phase 8.

@@ -170,6 +170,19 @@ class Jobs:
         target, _, _ = corpus._target(target_id)
         return self._enqueue_check_for_target(principal, target, key, trigger, dependency)
 
+    def enqueue_submission(self, principal: Principal, version_id: UUID, grant):
+        corpus = Corpus(self.db, principal, uuid4(), student_official=True)
+        row = corpus._submission(version_id)
+        if row["owner_id"] != principal.user_id or not principal.permits(
+            "STUDENT", row["faculty_id"], row["offering_id"]
+        ):
+            raise ParserError("FORBIDDEN")
+        corpus._grant(row["checksum"], grant)
+        corpus._lock(row["faculty_id"])
+        target_id = corpus._submission_target(version_id, row, grant)
+        target, _, _ = corpus._target(target_id)
+        return self._enqueue_check_for_target(principal, target, str(version_id), "AUTO", None)
+
     def enqueue_precheck(self, principal: Principal, assignment_id: UUID, file_id: UUID, key: str):
         """Reserve a draft attempt only after session, assignment, deadline and file checks."""
         lock_actor(self.db, principal)
@@ -192,6 +205,8 @@ class Jobs:
         if not row or not principal.permits("STUDENT", row["faculty_id"], row["offering_id"]):
             raise ParserError("FORBIDDEN")
         policy = QAParserSettings()
+        if not policy.ai_student_precheck_enabled:
+            raise ParserError("NOT_ENABLED")
         policy.require_checksum(row["checksum"])
         identity, payload = self._identity(
             principal, "DRAFT", key, (assignment_id, file_id, row["checksum"])
