@@ -7,6 +7,7 @@ from urllib3 import PoolManager
 from urllib3.util import Timeout
 
 from app.core.config import get_settings
+from app.db.revision import migration_heads
 from app.db.session import get_db
 
 router = APIRouter(tags=["health"])
@@ -34,9 +35,9 @@ def ready(request: Request, db: Session = Depends(get_db)):
     checks = {"database": False, "schema": False, "storage": False}
     try:
         checks["database"] = db.scalar(text("SELECT 1")) == 1
-        checks["schema"] = (
-            db.scalar(text("SELECT version_num FROM alembic_version")) == "0001_baseline"
-        )
+        checks["schema"] = frozenset(
+            db.scalars(text("SELECT version_num FROM public.alembic_version"))
+        ) == migration_heads()
     except Exception:
         db.rollback()
     try:

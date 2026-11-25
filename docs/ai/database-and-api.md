@@ -2,6 +2,8 @@
 
 Thiết kế cho các phase sau. Hai endpoint nộp và verify đã tồn tại trong backend/app/modules/theses/router.py. Các bảng ai và các endpoint similarity dưới đây là đề xuất kỹ thuật, chưa được deploy. Mục tiêu tương thích PostgreSQL 17 và FastAPI đồng bộ.
 
+Phase 3 đã áp dụng migration 0002_ai_corpus cho kho và các ràng buộc lõi trên PostgreSQL QA. Các bảng bổ sung phục vụ UI, request replay và binding hội đồng sẽ theo phase tích hợp tương ứng. [DDL và kiểm thử Phase 3](test-evidence/phase-03.md).
+
 ## ERD và ràng buộc
 
 ```mermaid

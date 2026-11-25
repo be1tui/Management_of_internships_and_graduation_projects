@@ -82,3 +82,7 @@ Phase 2 dành cho parser, chuẩn hóa, offset, coverage và isolation trên fix
 ## Phase 2 — Trích xuất, chuẩn hóa và cô lập parser
 
 Đã triển khai trên fixture tự tạo. Lượt QA cuối đạt 56 test gồm parser, tích hợp container và hồi quy DATN. [Hướng dẫn chạy và bằng chứng Phase 2](test-evidence/phase-02.md).
+
+## Phase 3 — PostgreSQL và kho đối chiếu
+
+Migration 0002_ai_corpus, staging/publish, revision/snapshot, revoke và CLI dry-run đã chạy trên QA. Gate PARTIAL vì verify_schema nghiêm ngặt từ chối catalog của bản phục hồi pg_dump dù phép đối chiếu chuẩn hóa đạt. [Kết quả và cách tái hiện](test-evidence/phase-03.md).
