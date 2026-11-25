@@ -448,3 +448,7 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
 - Đã rà soát toàn bộ `frontend/src`, `backend/app` và `tests/e2e`, xác nhận không còn bất kỳ import hay tham chiếu nào tới `frontend/src/mocks/` (`db.ts`, `install-mock.ts`, `router.ts`).
 - Đã xóa sạch thư mục untracked `frontend/src/mocks/` khỏi working tree (không ảnh hưởng tới Frontend, Backend, API hay Database).
 - **Kiểm thử sau khi xóa**: `tsc --noEmit` **PASS**, `vite build` **PASS** (2.395 module), `npm.cmd test --prefix frontend` **8/8 PASS**.
+
+## Phân hệ AI kiểm tra tương đồng — Phase 8 (25/11/2026)
+
+Nghiệm thu MVP đang ở trạng thái **PARTIAL**. Hồi quy kỹ thuật áp dụng cho QA tổng hợp. Dữ liệu thật vẫn OFF và UAT cần xác nhận của người có quyền. Kết quả thực tế và các gate còn mở nằm trong [bằng chứng Phase 8](ai/test-evidence/phase-08.md).

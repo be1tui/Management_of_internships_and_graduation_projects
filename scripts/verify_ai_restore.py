@@ -1,13 +1,19 @@
 """QA-only recovery drill. Each run creates two new, isolated synthetic databases."""
 
+import hashlib
+import io
 import subprocess
 from uuid import uuid4
 
 from alembic import command
 from alembic.config import Config
 from app.db.schema_verification import verify_schema
+from minio import Minio
+from minio.error import MinioException
+from reportlab.pdfgen.canvas import Canvas
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
+from urllib3.exceptions import HTTPError
 
 from scripts.verify_backup_restore import ROOT, VALUES
 
@@ -43,7 +49,8 @@ def migrate(connection):
     return verify_schema(connection)
 
 
-def fixture(connection):
+def fixture(connection, object_key, data):
+    checksum = hashlib.sha256(data).hexdigest()
     actor = connection.scalar(
         text("""
         INSERT INTO public.users(email,username)
@@ -66,18 +73,18 @@ def fixture(connection):
     file_id = connection.scalar(
         text("""
         INSERT INTO public.files(owner_id,object_key,sha256,mime_type,size_bytes,status,scanned_at)
-        VALUES (:actor,'restore-fixture',repeat('a',64),'application/pdf',1,'READY',now()) RETURNING id
+        VALUES (:actor,:key,:checksum,'application/pdf',:size,'READY',now()) RETURNING id
     """),
-        {"actor": actor},
+        {"actor": actor, "key": object_key, "checksum": checksum, "size": len(data)},
     )
     document = connection.scalar(
         text("""
         INSERT INTO ai.documents(source_type,scope_id,seed_file_id,checksum,processing_basis,
                 policy_revision,evidence_ref,confidentiality,expires_at)
-        VALUES ('CORPUS_SEED',:scope,:file,repeat('a',64),'QA_FIXTURE','synthetic-qa-v1',
+        VALUES ('CORPUS_SEED',:scope,:file,:checksum,'QA_FIXTURE','synthetic-qa-v1',
                 'RECOVERY_TEST','INTERNAL',now()+interval '1 hour') RETURNING id
     """),
-        {"scope": scope, "file": file_id},
+        {"scope": scope, "file": file_id, "checksum": checksum},
     )
     connection.execute(
         text("INSERT INTO ai.document_index_revisions VALUES (:id,1)"), {"id": document}
@@ -86,7 +93,7 @@ def fixture(connection):
         text("""
         INSERT INTO ai.document_chunks(document_id,index_revision,chunk_index,block_id,
            token_start,token_end,char_start,char_end,original_text,normalized_text,unaccented_text,token_mapping)
-        VALUES (:id,1,0,'b',0,1,0,3,'tạo','tạo','tao','[[0,3]]')
+        VALUES (:id,1,0,'p1/b0',0,1,0,3,'tai','tai','tai','[[0,3]]')
     """),
         {"id": document},
     )
@@ -138,17 +145,52 @@ def state(connection, marker):
     ).one()
 
 
+def read_object(storage, bucket, key):
+    response = storage.get_object(bucket, key)
+    try:
+        return response.read()
+    finally:
+        response.close()
+        response.release_conn()
+
+
+def pdf_fixture():
+    data = io.BytesIO()
+    pdf = Canvas(data, invariant=True)
+    pdf.drawString(30, 500, "tai")
+    pdf.save()
+    return data.getvalue()
+
+
 def main():
     suffix = uuid4().hex[:10]
     source_name = f"datn_ai_recovery_src_{suffix}"
     restore_name = f"datn_ai_recovery_dst_{suffix}"
-    for name in (source_name, restore_name):
-        docker_pg("createdb", "-U", "datn_test", "-T", "template0", name)
+    buckets = (f"datn-ai-recovery-src-{suffix}", f"datn-ai-recovery-dst-{suffix}")
+    key = "private/phase8-recovery-fixture.pdf"
+    data = pdf_fixture()
+    storage = Minio(
+        "127.0.0.1:19000",
+        access_key=VALUES["MINIO_ROOT_USER"],
+        secret_key=VALUES["MINIO_ROOT_PASSWORD"],
+        secure=False,
+    )
+    created_databases = []
+    created_buckets = []
     source, restored = engine(source_name), engine(restore_name)
     try:
+        for name in (source_name, restore_name):
+            docker_pg("createdb", "-U", "datn_test", "-T", "template0", name)
+            created_databases.append(name)
+        for bucket in buckets:
+            storage.make_bucket(bucket)
+            created_buckets.append(bucket)
+        storage.put_object(
+            buckets[0], key, io.BytesIO(data), len(data), "application/pdf"
+        )
         with source.begin() as connection:
             original_schema = migrate(connection)
-            marker = fixture(connection)
+            marker = fixture(connection, key, data)
         with restored.begin() as connection:
             assert migrate(connection) == original_schema
         archive = docker_pg(
@@ -160,6 +202,8 @@ def main():
             "--exclude-table=public.alembic_version",
             source_name,
         )
+        object_backup = read_object(storage, buckets[0], key)
+        assert hashlib.sha256(object_backup).digest() == hashlib.sha256(data).digest()
         with source.begin() as connection:
             revoked_at = connection.scalar(text("SELECT clock_timestamp()"))
             replay(connection, marker, revoked_at)
@@ -188,6 +232,13 @@ def main():
             restore_name,
             data=archive,
         )
+        storage.put_object(
+            buckets[1],
+            key,
+            io.BytesIO(object_backup),
+            len(object_backup),
+            "application/pdf",
+        )
         with restored.begin() as connection:
             assert migrate(connection) == original_schema
             assert state(connection, marker) == (True, "READY", 1, "READY")
@@ -195,6 +246,17 @@ def main():
             replay(connection, marker, revoked_at)
             replay(connection, marker, revoked_at)
             assert state(connection, marker) == (False, "REVOKED", 2, "READY")
+            restored_file = connection.execute(
+                text(
+                    "SELECT object_key,sha256,size_bytes FROM public.files WHERE id=:file"
+                ),
+                marker,
+            ).one()
+            restored_content = read_object(
+                storage, buckets[1], restored_file.object_key
+            )
+            assert len(restored_content) == restored_file.size_bytes
+            assert hashlib.sha256(restored_content).hexdigest() == restored_file.sha256
             assert (
                 connection.scalar(
                     text("""
@@ -205,11 +267,25 @@ def main():
                 == 1
             )
         print(
-            f"PASS catalog strict, upgrade head, restore fixture and revoke replay: {source_name}, {restore_name}"
+            "PASS catalog 57 bảng, PostgreSQL restore, MinIO SHA-256 và áp lại revoke hai lần"
         )
     finally:
         source.dispose()
         restored.dispose()
+        cleanup_errors = []
+        for bucket in created_buckets:
+            try:
+                storage.remove_object(bucket, key)
+                storage.remove_bucket(bucket)
+            except (MinioException, HTTPError, OSError):
+                cleanup_errors.append(bucket)
+        for name in created_databases:
+            try:
+                docker_pg("dropdb", "-U", "datn_test", name)
+            except subprocess.SubprocessError:
+                cleanup_errors.append(name)
+        if cleanup_errors:
+            raise RuntimeError(f"Không dọn được tài nguyên fixture: {cleanup_errors}")
 
 
 if __name__ == "__main__":

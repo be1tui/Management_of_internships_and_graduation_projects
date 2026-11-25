@@ -159,8 +159,8 @@ class Worker:
             stop.set()
             thread.join()
 
-    def _timed(self, job, stage, work):
-        self.progress = stage
+    def _timed(self, job, stage, work, *, progress=None):
+        self.progress = progress or stage
         started = monotonic()
         try:
             return work()
@@ -246,7 +246,7 @@ class Worker:
                 "finished", job, state="SUCCEEDED" if parsed.status == "COMPLETE" else "PARTIAL"
             )
             return
-        indexed = Indexed(parsed)
+        indexed = self._timed(job, "FINGERPRINTING", lambda: Indexed(parsed), progress="PARSING")
         batch = self._timed(job, "RETRIEVING", lambda: self._retrieve(job, indexed))
         result = self._timed(job, "ALIGNING", lambda: check_batch(batch))
         self._timed(job, "FINALIZING", lambda: self._report(job, parsed, batch.snapshot_id, result))

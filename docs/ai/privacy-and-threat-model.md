@@ -4,6 +4,8 @@
 
 Ngày 25/11/2026 người dùng chọn chỉ QA bằng tài liệu tự tạo và giữ toàn bộ nghiệp vụ AI trên dữ liệu thật ở OFF cho đến khi trường phê duyệt. Môi trường QA dùng project datn-qa và bucket test riêng, ghi provenance/giấy phép của fixture. API không nhận cờ “synthetic” từ client làm căn cứ xử lý. Khi triển khai, flag cha mặc định false, QA allowlist môi trường + manifest fixture + checksum; thiếu một điều kiện thì chặn enqueue/index/export. Hệ thống học vụ tiếp tục nộp và duyệt theo contract hiện tại.
 
+Phase 8 hỗ trợ tệp SHA-256 cục bộ do người vận hành cấu hình cho QA khi danh sách lớn vượt giới hạn biến môi trường. Ứng dụng kiểm định dạng và kích thước tệp, thời hạn, checksum và nhận dạng database QA. Chỉ dùng một nguồn cấu hình trong mỗi tiến trình. API không nhận đường dẫn allowlist từ client. [Runbook QA](runbook.md).
+
 Mỗi policy revision phải xác định người phê duyệt, căn cứ cho **xử lý target** và **publish nguồn** riêng biệt, phạm vi khoa/đợt, phân loại mật, quyền excerpt, thời điểm có hiệu lực/hết hạn, cơ chế thu hồi và lịch retention. Không suy ra consent từ việc nộp bài. Khi policy hết hiệu lực, chặn đọc/phát hành liên quan, kể cả job đang chạy. Quyền học vụ và quyền sử dụng làm nguồn được tra lại độc lập. Gemini, web search, telemetry chứa văn bản, embedding và OCR bên ngoài đều OFF.
 
 | Tài sản | Ai cần truy cập | Thu hồi, hết hạn, phục hồi |

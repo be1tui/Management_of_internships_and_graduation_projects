@@ -29,6 +29,25 @@ Smoke test tạo một tài liệu trong container worker, quét/lưu qua dịch
 
 Trong vận hành QA, thay đổi flag/allowlist có hiệu lực khi tiến trình worker được cấu hình lại. Giữ flag OFF để ngừng claim mới. Báo cáo và audit đã commit được giữ theo policy. Migration Phase 5 từ chối downgrade phá hủy. Quy trình phục hồi catalog QA dùng schema Alembic và data-only. [Bằng chứng phục hồi Phase 3](test-evidence/phase-03.md)
 
-## Phạm vi tiếp theo
+## Xác minh, đối soát và vòng đời nguồn
 
-Phase 6 đã gắn enqueue vào giao dịch nộp theo flag và allowlist QA. API hỗ trợ precheck, recheck, retry có phân quyền và đối soát cuối đợt. Bật thêm AI_REQUIRE_REVIEW_BEFORE_VERIFY để thử gate xác minh trong QA với payload expected_version_id, expected_report_id, expected_generation và expected_revisions. Mặc định flag này tắt. Health và smoke test chưa thay thế nghiệm thu backup/restore cả storage, UAT hoặc benchmark end-to-end Phase 8.
+Phase 6 đã gắn enqueue vào giao dịch nộp theo flag và allowlist QA. API hỗ trợ precheck, recheck, retry có phân quyền và đối soát cuối đợt. Bật thêm AI_REQUIRE_REVIEW_BEFORE_VERIFY để thử gate xác minh trong QA với payload expected_version_id, expected_report_id, expected_generation và expected_revisions. Mặc định flag này tắt.
+
+Khoa theo dõi tác vụ lỗi, lý do thiếu dữ liệu và phiên bản kho trước khi recheck. API giữ cooldown 5 phút và giới hạn 50 phiên bản trên mỗi yêu cầu. Đối soát chạy sau hạn nộp. Nếu kho còn nguồn đang lập chỉ mục, kiểm tra trạng thái nguồn trước khi gửi lại.
+
+Thu hồi nguồn trên màn hình Khoa để ẩn bằng chứng ở lần đọc tiếp theo và đưa dữ liệu phái sinh vào hàng đợi dọn dẹp. Kiểm tra report và bản xuất sau thu hồi trong cùng phạm vi. Dùng CLI dry-run với `--mode backfill` hoặc `--mode expire` để nhận số lượng dự kiến của đúng đợt QA. File học vụ vẫn thuộc kho file và vòng đời hồ sơ của DATN. [Lệnh và giới hạn QA Phase 3](test-evidence/phase-03.md).
+
+## Phục hồi PostgreSQL và MinIO trên QA
+
+Chạy từ root sau khi PostgreSQL và MinIO của project `datn-qa` sẵn sàng.
+
+    $env:PYTHONPATH='backend'
+    backend/.venv/Scripts/python.exe -X utf8 -m scripts.verify_ai_restore
+
+Diễn tập tạo DB và bucket nguồn/đích mới cho fixture, áp Alembic head và phục hồi dữ liệu PostgreSQL cùng object MinIO. Khi đích vẫn offline, áp lại revoke phát sinh sau thời điểm backup, kiểm tra audit idempotent, catalog 57 bảng public, trạng thái nguồn và SHA-256 file. Script dọn đúng DB, bucket và object đã tạo. Với phục hồi thực tế, giữ dịch vụ đích cách ly cho đến khi đối chiếu đủ journal thu hồi và hết hạn, quyền học vụ, bản xuất và object tham chiếu theo chính sách đã phê duyệt.
+
+## Benchmark QA và xử lý sự cố
+
+Benchmark ở [bằng chứng Phase 8](test-evidence/phase-08.md) tạo riêng DB scratch và dùng đối tượng MinIO của lượt kiểm thử. Khi danh sách SHA-256 lớn vượt giới hạn biến môi trường Windows, đặt `AI_PARSER_QA_CHECKSUMS_FILE` cho tiến trình QA và để danh sách JSON rỗng. File cục bộ chứa một SHA-256 chữ thường mỗi dòng, tối đa 10.001 dòng. Cấu hình vẫn cần `AI_PARSER_QA_EXPIRES_AT` và gate nhận dạng database QA. Để flag OFF khi chuẩn bị điều tra.
+
+Nếu report hoặc export còn hiển thị bằng chứng của nguồn đã thu hồi, dừng truy cập phân hệ, xác định phạm vi bằng ID tác vụ và audit, xác minh revision/snapshot và trạng thái nguồn, rồi kiểm thử lại quyền đọc và xuất trên QA trước khi mở lại. Khi cần hoàn tác mã Phase 8, giữ flag OFF và dùng Git revert commit checkpoint. Dùng các migration đã xác minh cho phục hồi schema.

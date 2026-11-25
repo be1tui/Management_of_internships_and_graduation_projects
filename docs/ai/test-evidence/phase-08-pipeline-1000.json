@@ -1,0 +1,163 @@
+{
+  "api_enqueue_seconds": {
+    "max": 0.1435,
+    "p50": 0.1006,
+    "p95": 0.119
+  },
+  "chunk_total_bytes": 4595712,
+  "cold_seconds": 6.194468600000619,
+  "cold_state": "SUCCEEDED",
+  "concurrency": 1,
+  "corpus_documents": 1000,
+  "corpus_prep_seconds": 93.494,
+  "coverage": {
+    "blank_pages": 0,
+    "eligible_tokens": 50000,
+    "excluded_tokens": 0,
+    "extracted_pages": 100,
+    "extracted_tokens": 50000,
+    "failed_pages": 0,
+    "mixed_pages": 0,
+    "ocr_pages": 0,
+    "total_pages": 100,
+    "unassessed_pages": 0
+  },
+  "dispatch_delay_seconds": {
+    "max": 0.0211,
+    "p50": 0.0147,
+    "p95": 0.0195
+  },
+  "eligible_sources": 1000,
+  "eligible_tokens": 50000,
+  "end_to_end_seconds": {
+    "max": 8.0209,
+    "p50": 6.8844,
+    "p95": 7.8765
+  },
+  "engine_revision": "lexical-v1",
+  "error_codes": {},
+  "expected_exact_tokens": 5000,
+  "export": {
+    "seconds": 0.1204,
+    "status": 409
+  },
+  "fixture_revision": "vi-pdf100-docx-corpus-v1",
+  "index_bytes": 2031616,
+  "matched_tokens": 5000,
+  "peak_host_process_bytes_including_fixture_setup": 358555648,
+  "processing": "host Worker + real isolated Docker parser",
+  "query_plan": {
+    "execution_ms": 25.83,
+    "nodes": [
+      {
+        "index": null,
+        "node": "Sort"
+      },
+      {
+        "index": null,
+        "node": "Nested Loop"
+      },
+      {
+        "index": "snapshot_members_snapshot_id_document_id_index_revision_key",
+        "node": "Index Only Scan"
+      },
+      {
+        "index": "document_chunks_pkey",
+        "node": "Index Scan"
+      },
+      {
+        "index": null,
+        "node": "Hash Join"
+      },
+      {
+        "index": null,
+        "node": "Seq Scan"
+      },
+      {
+        "index": null,
+        "node": "Hash"
+      },
+      {
+        "index": null,
+        "node": "WindowAgg"
+      },
+      {
+        "index": null,
+        "node": "Sort"
+      },
+      {
+        "index": null,
+        "node": "Subquery Scan"
+      },
+      {
+        "index": null,
+        "node": "Aggregate"
+      },
+      {
+        "index": null,
+        "node": "Nested Loop"
+      },
+      {
+        "index": null,
+        "node": "CTE Scan"
+      },
+      {
+        "index": null,
+        "node": "Hash Join"
+      },
+      {
+        "index": null,
+        "node": "Function Scan"
+      },
+      {
+        "index": null,
+        "node": "Hash"
+      },
+      {
+        "index": null,
+        "node": "Function Scan"
+      }
+    ],
+    "planning_ms": 0.647
+  },
+  "sha256": "6f7ef3c9eda992c695beeeee2a54d3bc29d60719d13a162fc917d08af4770444",
+  "source_chunks": 1000,
+  "stages_seconds": {
+    "ALIGNING": {
+      "max": 0.672,
+      "p50": 0.61,
+      "p95": 0.625
+    },
+    "FINALIZING": {
+      "max": 0.218,
+      "p50": 0.156,
+      "p95": 0.188
+    },
+    "FINGERPRINTING": {
+      "max": 0.516,
+      "p50": 0.4455,
+      "p95": 0.485
+    },
+    "PARSING": {
+      "max": 3.453,
+      "p50": 2.8355,
+      "p95": 3.156
+    },
+    "READING": {
+      "max": 0.046,
+      "p50": 0.031,
+      "p95": 0.032
+    },
+    "RETRIEVING": {
+      "max": 3.312,
+      "p50": 2.657,
+      "p95": 2.969
+    }
+  },
+  "target_chunks": 5000,
+  "warm_runs": 20,
+  "warm_statuses": {
+    "SUCCEEDED": 20
+  },
+  "warnings": {}
+}

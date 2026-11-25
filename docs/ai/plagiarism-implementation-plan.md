@@ -106,3 +106,7 @@ API nộp, precheck, recheck, quyền theo version, review, export và vòng đ�
 Giao diện sinh viên, GVHD và GVPB mở báo cáo trong ngữ cảnh phiên bản bài nộp. Khoa có màn hình theo đợt, quản lý kho và tác vụ, gửi kết luận, xuất báo cáo và gắn phiên bản cho Hội đồng. Phòng Đào tạo xem thống kê theo ngưỡng công bố. Quản trị hệ thống xem metadata vận hành. [Bằng chứng Phase 7](test-evidence/phase-07.md).
 
 Gate Phase 7 PASS trên QA. Typecheck và build đạt, 8 test frontend và 90 test trong bộ QA đạt, gồm E2E Edge với API và worker thật. Dữ liệu thật tiếp tục OFF.
+
+## Phase 8 — Nghiệm thu MVP
+
+Checkpoint **PARTIAL**. Hồi quy cuối đạt 272 test backend gồm Edge cho AI. Bộ Edge DATN hoàn thành 14 kịch bản và diễn tập phục hồi PostgreSQL/MinIO với revoke đạt trên QA. Benchmark thăm dò PDF 100 trang, kho 1.000 tài liệu có p95 7,8765 giây qua 20 lượt warm. Gate MVP yêu cầu benchmark đúng cấu hình tham chiếu, phê duyệt của trường và UAT do người có quyền xác nhận. Dữ liệu thật tiếp tục OFF. [Bằng chứng Phase 8](test-evidence/phase-08.md).

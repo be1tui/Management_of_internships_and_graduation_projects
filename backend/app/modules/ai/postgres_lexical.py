@@ -1,6 +1,8 @@
 """Bounded PostgreSQL candidate loading. Alignment executes outside the DB transaction."""
 
+import json
 from dataclasses import dataclass, replace
+from itertools import groupby
 from time import monotonic
 from uuid import UUID
 
@@ -22,16 +24,31 @@ from app.modules.ai.lexical import (
 )
 
 QUERY = text("""
-    SELECT m.document_id,m.index_revision,c.chunk_index,c.token_start,
-           c.normalized_text,c.unaccented_text,c.token_mapping,
-           (SELECT count(*) FROM unnest(c.fingerprints) AS fp(hash)
-                WHERE fp.hash=ANY(CAST(:keys AS bigint[]))) AS shared
-    FROM ai.snapshot_members m
-    JOIN ai.document_chunks c USING (document_id,index_revision)
-    WHERE m.snapshot_id=:id AND c.fingerprints && CAST(:keys AS bigint[])
-    ORDER BY shared DESC,m.document_id,c.chunk_index
-    LIMIT :limit
+    WITH lookup AS (
+        SELECT CAST(pair->>0 AS integer) AS target_chunk,CAST(pair->>1 AS bigint) AS fingerprint
+        FROM jsonb_array_elements(CAST(:lookup AS jsonb)) AS entry(pair)
+    ), eligible AS MATERIALIZED (
+        SELECT c.document_id,c.index_revision,c.chunk_index,c.fingerprints
+        FROM ai.snapshot_members m
+        JOIN ai.document_chunks c USING (document_id,index_revision)
+        WHERE m.snapshot_id=:id AND c.fingerprints && CAST(:keys AS bigint[])
+    ), overlap AS (
+        SELECT l.target_chunk,e.document_id,e.index_revision,e.chunk_index,count(*) AS shared
+        FROM eligible e CROSS JOIN LATERAL unnest(e.fingerprints) AS fp(hash)
+        JOIN lookup l ON l.fingerprint=fp.hash
+        GROUP BY l.target_chunk,e.document_id,e.index_revision,e.chunk_index
+    ), ranked AS (
+        SELECT overlap.*,row_number() OVER (
+            PARTITION BY target_chunk ORDER BY shared DESC,document_id,chunk_index
+        ) AS rank
+        FROM overlap
+    )
+    SELECT r.target_chunk,r.document_id,r.index_revision,r.chunk_index,r.shared,
+           c.token_start,c.normalized_text,c.unaccented_text,c.token_mapping
+    FROM ranked r JOIN ai.document_chunks c USING(document_id,index_revision,chunk_index)
+    WHERE r.rank<=:limit ORDER BY r.target_chunk,r.rank
 """)
+BATCH_CHUNKS = 64
 
 
 @dataclass(frozen=True)
@@ -67,8 +84,15 @@ def load_candidates(corpus: Corpus, target_id: UUID, snapshot_id: UUID, indexed:
     searched = False
     deadline = monotonic() + 5
     # Budget covers each DB candidate batch and the total output materialization.
-    for target_chunk, keys in enumerate(indexed.hashes):
-        if not ready or not keys:
+    for offset in range(0, len(indexed.hashes), BATCH_CHUNKS) if ready else ():
+        lookup = [
+            (chunk, key)
+            for chunk, fingerprints in enumerate(
+                indexed.hashes[offset : offset + BATCH_CHUNKS], offset
+            )
+            for key in sorted({signed_fingerprint(unsigned) for _, unsigned in fingerprints})
+        ]
+        if not lookup:
             continue
         remaining_ms = int(1000 * (deadline - monotonic()))
         if remaining_ms <= 0:
@@ -85,7 +109,8 @@ def load_candidates(corpus: Corpus, target_id: UUID, snapshot_id: UUID, indexed:
                         QUERY,
                         {
                             "id": snapshot_id,
-                            "keys": sorted({signed_fingerprint(unsigned) for _, unsigned in keys}),
+                            "lookup": json.dumps(lookup),
+                            "keys": sorted({key for _, key in lookup}),
                             "limit": CHUNK_LIMIT + 1,
                         },
                     )
@@ -98,20 +123,20 @@ def load_candidates(corpus: Corpus, target_id: UUID, snapshot_id: UUID, indexed:
             truncated = True
             break
         searched = True
-        if len(result) > CHUNK_LIMIT:
-            truncated = True
-        used = set()
-        for row in result[:CHUNK_LIMIT]:
-            source = row["document_id"]
-            if source not in used and len(used) == SOURCE_LIMIT:
-                truncated = True
-                continue
-            if len(candidates) == PAIR_LIMIT:
-                truncated = True
-                break
-            used.add(source)
-            candidates.append((target_chunk, dict(row)))
-        if len(candidates) == PAIR_LIMIT:
+        for target_chunk, group in groupby(result, key=lambda row: row["target_chunk"]):
+            rows = list(group)
+            truncated |= len(rows) > CHUNK_LIMIT
+            used = set()
+            for row in rows[:CHUNK_LIMIT]:
+                source = row["document_id"]
+                if source not in used and len(used) == SOURCE_LIMIT:
+                    truncated = True
+                    continue
+                if len(candidates) == PAIR_LIMIT:
+                    break
+                used.add(source)
+                candidates.append((target_chunk, dict(row)))
+        if len(candidates) >= PAIR_LIMIT:
             truncated = True
             break
     return Batch(

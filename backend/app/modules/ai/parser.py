@@ -5,9 +5,10 @@ import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, Field, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import text
 
@@ -27,8 +28,37 @@ class QAParserSettings(BaseSettings):
     ai_student_precheck_enabled: bool = True
     ai_require_review_before_verify: bool = False
     ai_parser_qa_checksums: frozenset[str] = Field(default_factory=frozenset)
+    ai_parser_qa_checksums_file: Path | None = None
     ai_parser_qa_expires_at: AwareDatetime | None = None
     ai_exclude_quoted_citations: bool = False
+
+    @model_validator(mode="after")
+    def load_checksum_file(self):
+        path = self.ai_parser_qa_checksums_file
+        if not self.ai_plagiarism_enabled or path is None:
+            return self
+        if self.ai_parser_qa_checksums:
+            raise ValueError("Chỉ cấu hình một nguồn allowlist QA")
+        max_lines = 10_001
+        max_bytes = max_lines * 66  # 64 hex digits and optional CRLF.
+        try:
+            if not path.is_file():
+                raise OSError
+            with path.open("rb") as stream:
+                data = stream.read(max_bytes + 1)
+        except OSError:
+            raise ValueError("Không đọc được allowlist QA") from None
+        lines = data.splitlines()
+        if (
+            not 0 < len(lines) <= max_lines
+            or len(data) > max_bytes
+            or any(not re.fullmatch(rb"[a-f0-9]{64}", checksum) for checksum in lines)
+        ):
+            raise ValueError("Allowlist QA phải gồm tối đa 10.001 dòng SHA-256")
+        object.__setattr__(
+            self, "ai_parser_qa_checksums", frozenset(line.decode("ascii") for line in lines)
+        )
+        return self
 
     def require_checksum(self, checksum):
         if not self.ai_plagiarism_enabled:

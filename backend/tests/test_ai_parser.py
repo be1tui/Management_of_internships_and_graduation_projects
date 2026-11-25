@@ -10,6 +10,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 import pytest
 from docx import Document
 from docx.oxml import OxmlElement
+from pydantic import ValidationError
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, NumberObject
 
@@ -112,6 +113,41 @@ def allow(monkeypatch, content):
     monkeypatch.setenv(
         "AI_PARSER_QA_EXPIRES_AT", (datetime.now(UTC) + timedelta(hours=1)).isoformat()
     )
+
+
+def test_checksum_file_preserves_allowlist_and_expiry(monkeypatch, tmp_path):
+    path = tmp_path / "fixtures.sha256"
+    first = hashlib.sha256(b"phase8-fixture").hexdigest()
+    second = hashlib.sha256(b"phase8-other-fixture").hexdigest()
+    path.write_bytes(f"{first}\r\n{second}\n".encode("ascii"))
+    monkeypatch.setenv("AI_PARSER_QA_CHECKSUMS_FILE", str(path))
+    monkeypatch.setenv("AI_PARSER_QA_CHECKSUMS", "[]")
+    monkeypatch.setenv("AI_PLAGIARISM_ENABLED", "true")
+    expiry = datetime.now(UTC) + timedelta(minutes=5)
+    monkeypatch.setenv("AI_PARSER_QA_EXPIRES_AT", expiry.isoformat())
+    settings = QAParserSettings()
+    settings.require_checksum(first)
+    with pytest.raises(ParserError, match="POLICY_BLOCKED"):
+        settings.require_checksum("f" * 64)
+    path.write_text(second + "\n", encoding="ascii")
+    with pytest.raises(ParserError, match="POLICY_BLOCKED"):
+        QAParserSettings().require_checksum(first)
+    monkeypatch.setenv("AI_PARSER_QA_CHECKSUMS", json.dumps([first]))
+    with pytest.raises(ValidationError, match="Chỉ cấu hình một nguồn"):
+        QAParserSettings()
+    monkeypatch.setenv("AI_PARSER_QA_CHECKSUMS", "[]")
+    monkeypatch.setenv("AI_PARSER_QA_EXPIRES_AT", (expiry - timedelta(minutes=10)).isoformat())
+    with pytest.raises(ParserError, match="POLICY_BLOCKED"):
+        QAParserSettings().require_checksum(second)
+    path.write_bytes(b"not-a-checksum\n")
+    with pytest.raises(ValidationError, match="Allowlist QA"):
+        QAParserSettings()
+    path.unlink()
+    with pytest.raises(ValidationError, match="Không đọc được allowlist"):
+        QAParserSettings()
+    monkeypatch.setenv("AI_PLAGIARISM_ENABLED", "false")
+    with pytest.raises(ParserError, match="NOT_ENABLED"):
+        QAParserSettings().require_checksum(first)
 
 
 def test_docx_order_final_view_table_paths_and_coverage():
