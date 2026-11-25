@@ -2,6 +2,8 @@
 
 ## Phân hệ kiểm tra tương đồng Word/PDF — 25/11/2026
 
+Phase 2 đã triển khai parser PDF/DOCX, chuẩn hóa tiếng Việt, ánh xạ vị trí và chạy cô lập trong Docker QA. Lượt cuối đạt 56 test backend và 8 test frontend. [Bằng chứng Phase 2](ai/test-evidence/phase-02.md).
+
 Phase 1 đã lập thiết kế nghiệp vụ, phân quyền, schema/API, quyền riêng tư và benchmark cho QA bằng tài liệu tự tạo. Toàn bộ nghiệp vụ AI trên dữ liệu thật giữ OFF chờ trường duyệt. [Bằng chứng và trạng thái gate](ai/test-evidence/phase-01.md).
 
 ## Trạng thái ngày 15/11/2026

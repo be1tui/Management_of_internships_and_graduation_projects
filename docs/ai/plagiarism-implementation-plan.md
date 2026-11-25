@@ -78,3 +78,7 @@ Người dùng đã cho phép Phase 1 và chọn QA chỉ bằng tài liệu t�
 - [Kết quả đối chiếu, kiểm thử và gate Phase 1](test-evidence/phase-01.md)
 
 Phase 2 dành cho parser, chuẩn hóa, offset, coverage và isolation trên fixture tự tạo, sau xác nhận riêng. Chính sách xử lý dữ liệu thật, thời hạn lưu, tài liệu mật, quyền excerpt, đối soát cuối đợt, ngưỡng học vụ, override và egress thuộc thẩm quyền của trường.
+
+## Phase 2 — Trích xuất, chuẩn hóa và cô lập parser
+
+Đã triển khai trên fixture tự tạo. Lượt QA cuối đạt 56 test gồm parser, tích hợp container và hồi quy DATN. [Hướng dẫn chạy và bằng chứng Phase 2](test-evidence/phase-02.md).
