@@ -225,10 +225,20 @@ def get_job(db, principal, job_id, *, requested_role=None, lock=False):
 
 
 def scoped_listing(
-    db, principal, page, *, corpus=False, faculty=None, offering=None, index_status=None, scope=None
+    db,
+    principal,
+    page,
+    *,
+    corpus=False,
+    faculty=None,
+    offering=None,
+    index_status=None,
+    scope=None,
+    q=None,
 ):
     enabled(db)
     require_role(principal, *(("FACULTY",) if corpus else ("FACULTY", "ADMIN")))
+    search = f"%{q.strip()}%" if q and q.strip() else None
     params = {
         "actor": principal.user_id,
         "size": page.page_size,
@@ -238,17 +248,31 @@ def scoped_listing(
         "offering": offering,
         "index_status": index_status,
         "scope": scope,
+        "q": search,
     }
     if corpus:
         query = """
             SELECT d.id,d.source_type,s.scope,s.faculty_id,s.offering_id,d.index_status,d.active,
-                   d.published_revision,d.created_at,d.expires_at,d.revoked_at
-            FROM ai.documents d JOIN ai.corpus_revisions s ON s.id=d.scope_id
+                   d.published_revision,d.created_at,d.expires_at,d.revoked_at,
+                   d.evidence_ref,f.original_name
+            FROM ai.documents d
+            JOIN ai.corpus_revisions s ON s.id=d.scope_id
+            LEFT JOIN ai.targets t ON t.id=d.target_id
+            LEFT JOIN public.files f ON f.id=coalesce(d.seed_file_id,t.file_id)
         """
         condition = """(CAST(:index_status AS text) IS NULL OR index_status=:index_status)
-          AND (CAST(:scope AS ai.scope) IS NULL OR items.scope=CAST(:scope AS ai.scope))"""
+          AND (CAST(:scope AS ai.scope) IS NULL OR items.scope=CAST(:scope AS ai.scope))
+          AND (CAST(:q AS text) IS NULL OR coalesce(items.original_name,'') ILIKE CAST(:q AS text)
+               OR coalesce(items.evidence_ref,'') ILIKE CAST(:q AS text))"""
     else:
-        query = "SELECT * FROM (" + JOB_SCOPE + ") AS failed"
+        query = (
+            "SELECT failed.*, f.original_name FROM ("
+            + JOB_SCOPE
+            + ") AS failed"
+            + " LEFT JOIN ai.documents d ON d.id=failed.document_id"
+            + " LEFT JOIN ai.targets t ON t.id=failed.target_id"
+            + " LEFT JOIN public.files f ON f.id=coalesce(d.seed_file_id,t.file_id)"
+        )
         condition = "status='FAILED'"
     where = """
         WHERE condition AND (CAST(:faculty AS uuid) IS NULL OR items.faculty_id=:faculty)

@@ -48,7 +48,7 @@ SNAPSHOT_SOURCES_ALLOWED = """
 
 
 def summary_job(row):
-    return {
+    data = {
         key: row[key]
         for key in (
             "id",
@@ -62,6 +62,9 @@ def summary_job(row):
             "finished_at",
         )
     }
+    if "original_name" in row:
+        data["original_name"] = row["original_name"]
+    return data
 
 
 def target_allowed(policy, row):
@@ -108,6 +111,33 @@ def freshness(db, row):
     return ("FRESH" if not redacted and state.same_revision else "STALE"), redacted
 
 
+def _local_explanation(row, fresh: str, redacted: bool) -> str:
+    if redacted:
+        return "Một số nguồn đối chiếu đã bị thu hồi hoặc hết hạn nên bằng chứng và tỷ lệ tạm thời bị ẩn."
+    eligible_sources = int(row["eligible_count"] or 0)
+    if eligible_sources == 0:
+        return "Kho đối chiếu chưa có nguồn hợp lệ tại thời điểm kiểm tra; vui lòng nạp thêm nguồn vào kho."
+    pct = float(row["lexical_percent"] or 0.0)
+    matched = int(row["matched_tokens"] or 0)
+    eligible = int(row["eligible_tokens"] or 0)
+    level = (
+        "Mức tương đồng từ vựng cao, cần kiểm tra kỹ các đoạn trùng khớp."
+        if pct >= 30.0
+        else "Mức tương đồng trung bình, nên rà soát trích dẫn và các đoạn trùng."
+        if pct >= 15.0
+        else "Mức tương đồng từ vựng thấp."
+    )
+    parts = [
+        f"Tỷ lệ tương đồng từ vựng {pct:.2f}% ({matched}/{eligible} token trên {eligible_sources} nguồn). {level}"
+    ]
+    warnings = row["warnings"] or []
+    if any(str(w).startswith("OCR_APPLIED:") for w in warnings):
+        parts.append("Đã áp dụng PaddleOCR để trích xuất trang PDF scan.")
+    if fresh == "STALE":
+        parts.append("Kho đối chiếu đã thay đổi từ sau lần kiểm tra này, nên kiểm tra lại.")
+    return " ".join(parts)
+
+
 def project(db, row, role):
     fresh, redacted = freshness(db, row)
     conclusion = (
@@ -151,6 +181,7 @@ def project(db, row, role):
         matched_tokens=None if redacted else row["matched_tokens"],
         excluded_tokens=None if redacted else row["excluded_tokens"],
         conclusion=dict(conclusion) if conclusion and not redacted else None,
+        explanation_summary=_local_explanation(row, fresh, redacted),
         disclaimer="Kết quả hỗ trợ đối chiếu, không thay kết luận học vụ.",
     )
     return data

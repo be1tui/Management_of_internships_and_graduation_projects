@@ -82,6 +82,7 @@ class JobView(BaseModel):
     progress: str | None
     error_code: str | None
     attempts: int
+    original_name: str | None = None
     created_at: AwareDatetime
     finished_at: AwareDatetime | None
 

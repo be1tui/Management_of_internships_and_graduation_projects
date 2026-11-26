@@ -14,6 +14,7 @@ export interface Job {
   progress: string | null;
   error_code: string | null;
   attempts: number;
+  original_name?: string | null;
   report_id?: string | null;
 }
 
@@ -37,6 +38,7 @@ export interface Report {
   eligible_tokens: number | null;
   matched_tokens: number | null;
   excluded_tokens: number | null;
+  explanation_summary?: string | null;
   disclaimer: string;
   reviews?: { id: string; actor_role: string; action_type: ReviewAction; content: string; supersedes_id: string | null }[];
 }
@@ -93,6 +95,8 @@ export interface Source {
   index_status: string;
   active: boolean;
   expires_at: string;
+  evidence_ref?: string | null;
+  original_name?: string | null;
 }
 
 interface PoolResult {
@@ -153,10 +157,11 @@ export const similarityApi = {
         expected_revisions: report.revisions,
       }),
     }),
-  corpus: (faculty: string, offering: string | undefined, status: string, page: number, signal?: AbortSignal) =>
+  corpus: (faculty: string, offering: string | undefined, status: string, page: number, signal?: AbortSignal, q?: string) =>
     pageOf<Source[]>(`${root}/corpus`, page, signal, {
       faculty_id: faculty, offering_id: offering, status: status || undefined,
       scope: offering ? 'ACTIVE_WITHIN_OFFERING' : 'CORPUS_HISTORICAL',
+      q: q?.trim() || undefined,
     }),
   seed: (payload: { file_id: string; offering_id?: string; faculty_id: string; evidence_ref: string; expires_at?: string }, key: string) =>
     create(`${root}/corpus/seed`, payload, key),

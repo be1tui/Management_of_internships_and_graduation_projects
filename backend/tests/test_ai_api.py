@@ -503,3 +503,37 @@ def test_retry_recovers_authority_revoked_seed_job(client, db, similarity_fixtur
         db.scalar(text("SELECT index_status FROM ai.documents WHERE id=:id"), {"id": doc_id})
         == "PENDING"
     )
+
+
+def test_corpus_listing_returns_original_name_evidence_and_search(client, similarity_fixture):
+    setup, _, offering, faculty, _, _, content = similarity_fixture
+    login(client, setup["faculty"])
+    up = upload(client, content=content, name="search_demo.docx", mime=DOCX, category="REPORT")
+    assert up.status_code == 201, up.text
+    res = client.post(
+        AI + "/corpus/seed",
+        json={
+            "file_id": up.json()["data"]["id"],
+            "offering_id": offering,
+            "faculty_id": faculty,
+            "evidence_ref": "OPEN_ACCESS_CNTT",
+        },
+        headers={"Idempotency-Key": "seed-search-demo"},
+    )
+    assert res.status_code == 202, res.text
+
+    listed = client.get(
+        f"{AI}/corpus",
+        params={"faculty_id": faculty, "offering_id": offering, "q": "search_demo"},
+    )
+    assert listed.status_code == 200, listed.text
+    items = listed.json()["data"]
+    assert len(items) == 1
+    assert items[0]["original_name"] == "search_demo.docx"
+    assert items[0]["evidence_ref"] == "OPEN_ACCESS_CNTT"
+
+    empty = client.get(
+        f"{AI}/corpus",
+        params={"faculty_id": faculty, "offering_id": offering, "q": "khong_ton_tai"},
+    )
+    assert empty.status_code == 200 and empty.json()["data"] == []

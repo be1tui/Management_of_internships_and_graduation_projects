@@ -74,34 +74,48 @@ export function FileUploadDropzone({
     if (!multiple) onChange([]);
     setProgress(0);
     try {
-      for (let i = 0; i < validFiles.length; i += 1) {
-        const f = validFiles[i];
-        setUploadingLabel(
-          multiple && validFiles.length > 1
-            ? `(${i + 1}/${validFiles.length}) ${f.name}`
-            : f.name,
-        );
-        setProgress(0);
-        try {
-          const record = await filesApi.upload(f, category, setProgress);
-          if (record.status !== 'READY' || !record.scanned_at) {
-            if (!multiple) setPending(record);
-            throw new Error(`Trạng thái ${record.status}. Chưa được phép sử dụng.`);
-          }
-          nextUploaded.push({
-            file_id: record.id,
-            name: record.original_name,
-            size_bytes: record.size_bytes,
-            mime_type: record.mime_type,
-          });
-          onChange(multiple ? [...files, ...nextUploaded] : [...nextUploaded]);
-        } catch (err) {
-          batchErrors.push(
-            `${f.name}: ${extractApiErrorMessage(err, 'Tải tệp lên thất bại. Vui lòng thử lại.')}`,
+      const concurrency = multiple && validFiles.length > 1 ? 3 : 1;
+      let cursor = 0;
+      let completed = 0;
+      const runWorker = async () => {
+        while (cursor < validFiles.length) {
+          const idx = cursor;
+          cursor += 1;
+          const f = validFiles[idx];
+          setUploadingLabel(
+            multiple && validFiles.length > 1
+              ? `(${completed + 1}/${validFiles.length}) ${f.name}`
+              : f.name,
           );
-          if (!multiple) break;
+          try {
+            const record = await filesApi.upload(f, category, (pct) => {
+              if (!multiple || validFiles.length === 1) setProgress(pct);
+            });
+            if (record.status !== 'READY' || !record.scanned_at) {
+              if (!multiple) setPending(record);
+              throw new Error(`Trạng thái ${record.status}. Chưa được phép sử dụng.`);
+            }
+            nextUploaded.push({
+              file_id: record.id,
+              name: record.original_name,
+              size_bytes: record.size_bytes,
+              mime_type: record.mime_type,
+            });
+            onChange(multiple ? [...files, ...nextUploaded] : [...nextUploaded]);
+          } catch (err) {
+            batchErrors.push(
+              `${f.name}: ${extractApiErrorMessage(err, 'Tải tệp lên thất bại. Vui lòng thử lại.')}`,
+            );
+            if (!multiple) break;
+          } finally {
+            completed += 1;
+            if (multiple && validFiles.length > 1) {
+              setProgress(Math.round((completed / validFiles.length) * 100));
+            }
+          }
         }
-      }
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, validFiles.length) }, runWorker));
       setProgress(100);
       if (nextUploaded.length > 0) {
         onChange(multiple ? [...files, ...nextUploaded] : nextUploaded);

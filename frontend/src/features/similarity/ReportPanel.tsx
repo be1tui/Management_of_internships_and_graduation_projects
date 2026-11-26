@@ -141,6 +141,11 @@ export function ReportPanel({ id, action, exportAllowed = false }: { id: string;
       </div>
     </div>
     {report.semantic_only_percent != null && <p className="text-sm">Tương đồng ngữ nghĩa bổ sung {percentage(report.semantic_only_percent)}</p>}
+    {report.explanation_summary && (
+      <p className="rounded-lg border border-indigo-200 bg-indigo-50/70 p-3 text-sm text-indigo-950 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-100">
+        {report.explanation_summary}
+      </p>
+    )}
     <p className="text-sm text-slate-600 dark:text-slate-300">{report.disclaimer}</p>
     <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
       <div><dt className="text-slate-500">Thời điểm đối chiếu</dt><dd>{formatDateTimeVN(report.snapshot_at)}</dd></div>

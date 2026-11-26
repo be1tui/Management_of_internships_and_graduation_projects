@@ -177,6 +177,7 @@ def corpus_metadata(
     offering_id: UUID | None = None,
     status: Literal["PENDING", "INDEXING", "READY", "PARTIAL", "FAILED", "REVOKED"] | None = None,
     scope: Literal["ACTIVE_WITHIN_OFFERING", "CORPUS_HISTORICAL"] | None = None,
+    q: Annotated[str | None, Query(max_length=120)] = None,
 ):
     return page_result(
         page,
@@ -189,6 +190,7 @@ def corpus_metadata(
             offering=offering_id,
             index_status=status,
             scope=scope,
+            q=q,
         ),
     )
 

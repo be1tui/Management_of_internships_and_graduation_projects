@@ -385,3 +385,27 @@ def test_merge_ocr_updates_unassessed_pages_and_chunks():
     assert merged.status == "COMPLETE"
     assert "OCR_APPLIED:1" in merged.warnings
     assert any("scan" in t.normalized for t in merged.tokens)
+
+
+def test_pdf_open_action_goto_allowed_but_js_blocked():
+    from pypdf.generic import ArrayObject, DictionaryObject, TextStringObject
+
+    from app.core.exceptions import DomainError
+    from app.modules.files.validation import validate_file
+
+    writer = PdfWriter(clone_from=io.BytesIO(pdf_document()))
+    writer._root_object[NameObject("/OpenAction")] = ArrayObject(
+        [writer.pages[0].indirect_reference, NameObject("/Fit")]
+    )
+    assert validate_file("goto.pdf", PDF, saved(writer), "REPORT") == PDF
+
+    bad = PdfWriter(clone_from=io.BytesIO(pdf_document()))
+    bad._root_object[NameObject("/OpenAction")] = DictionaryObject(
+        {
+            NameObject("/S"): NameObject("/JavaScript"),
+            NameObject("/JS"): TextStringObject("app.alert(1)"),
+        }
+    )
+    with pytest.raises(DomainError) as exc:
+        validate_file("bad.pdf", PDF, saved(bad), "REPORT")
+    assert exc.value.code == "FILE_CONTENT"

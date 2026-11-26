@@ -182,6 +182,7 @@ function Corpus({ offering }: { offering: Offering }) {
   const { toast } = useToast();
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
+  const [search, setSearch] = useState('');
   const [file, setFile] = useState<UploadedFileItem[]>([]);
   const [proof, setProof] = useState('SEED_KHOA_2026');
   const [expires, setExpires] = useState('');
@@ -192,8 +193,8 @@ function Corpus({ offering }: { offering: Offering }) {
   const request = useRequestKey();
   const PROOF_SUGGESTIONS = ['SEED_KHOA_2026', 'OPEN_ACCESS_CNTT', 'KHOA_LUU_TRU', 'TAI_LIEU_MAU'];
   const sources = useQuery({
-    queryKey: [...scope, 'corpus', offering.faculty_id, sourceOffering, status, page],
-    queryFn: ({ signal }) => similarityApi.corpus(offering.faculty_id, sourceOffering, status, page, signal),
+    queryKey: [...scope, 'corpus', offering.faculty_id, sourceOffering, status, search, page],
+    queryFn: ({ signal }) => similarityApi.corpus(offering.faculty_id, sourceOffering, status, page, signal, search),
     staleTime: 0, retry: false,
     refetchInterval: (query) => interval(query.state.dataUpdateCount,
       Boolean(query.state.data?.data.some((item) => item.index_status === 'PENDING' || item.index_status === 'INDEXING')),
@@ -299,11 +300,27 @@ function Corpus({ offering }: { offering: Offering }) {
             {file.length > 1 ? `Đưa ${file.length} nguồn vào hàng đợi` : 'Đưa nguồn vào hàng đợi'}
           </Button>
         </form>
-        <Filter label="Trạng thái nguồn" value={status} options={indexStates} onChange={(value) => { setStatus(value); setPage(1); }} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Filter label="Trạng thái nguồn" value={status} options={indexStates} onChange={(value) => { setStatus(value); setPage(1); }} />
+          <FormField label="Tìm nguồn đối chiếu">
+            <Input
+              aria-label="Tìm nguồn đối chiếu"
+              placeholder="Tên file hoặc mã căn cứ..."
+              value={search}
+              onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+            />
+          </FormField>
+        </div>
         {sources.data.data.length === 0 && <p className="text-sm text-slate-500">Chưa có nguồn trong bộ lọc.</p>}
         {sources.data.data.map((item) => <article key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800">
-          <div><p className="font-medium">{item.source_type === 'CORPUS_SEED' ? 'Nguồn do Khoa nạp' : 'Phiên bản bài nộp'} · {statusLabels[item.index_status]}</p>
-            <p className="break-all text-xs text-slate-500">{item.id} · Hết hạn {formatDateTimeVN(item.expires_at)}</p></div>
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-medium truncate">{item.original_name || (item.source_type === 'CORPUS_SEED' ? 'Nguồn do Khoa nạp' : 'Phiên bản bài nộp')}</p>
+              <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 dark:bg-slate-700 dark:text-slate-200">{statusLabels[item.index_status]}</span>
+              {item.evidence_ref && <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[11px] font-medium text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">{item.evidence_ref}</span>}
+            </div>
+            <p className="break-all text-xs text-slate-500">{item.source_type === 'CORPUS_SEED' ? 'Nguồn do Khoa nạp' : 'Phiên bản bài nộp'} · {item.id} · Hết hạn {formatDateTimeVN(item.expires_at)}</p>
+          </div>
           {item.index_status !== 'REVOKED' && <Button size="sm" variant="danger" onClick={() => setRemoved(item.id)}>Thu hồi nguồn</Button>}
         </article>)}
         <Pager page={page} total={sources.data.meta?.total} onChange={setPage} />
@@ -321,6 +338,7 @@ export function FailedJobs({ offering }: { offering?: string }) {
   const { toast } = useToast();
   const [page, setPage] = useState(1);
   const [chosen, setChosen] = useState<string | null>(null);
+  const [retryAllOpen, setRetryAllOpen] = useState(false);
   const request = useRequestKey();
   const jobs = useQuery({ queryKey: [...scope, 'failed', offering, page],
     queryFn: ({ signal }) => similarityApi.failed(page, signal, offering), staleTime: 0, retry: false });
@@ -329,18 +347,58 @@ export function FailedJobs({ offering }: { offering?: string }) {
     onSuccess: () => { setChosen(null); request.clear(); void queryClient.invalidateQueries({ queryKey: scope }); },
     onError: (error) => toast({ title: similarityError(error), variant: 'error' }),
   });
-  return <Card><CardHeader><h2 className="text-base font-semibold">Tác vụ xử lý lỗi</h2></CardHeader>
+  const retryAll = useMutation({
+    mutationFn: async (reason: string) => {
+      const list = jobs.data?.data ?? [];
+      let succeeded = 0;
+      let failed = 0;
+      for (const job of list) {
+        if (isBusy(job)) continue;
+        try {
+          await similarityApi.retry(job.id, reason, crypto.randomUUID());
+          succeeded += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      return { succeeded, failed };
+    },
+    onSuccess: (res) => {
+      setRetryAllOpen(false);
+      toast({
+        title: `Đã đưa ${res.succeeded} tác vụ vào hàng đợi${res.failed > 0 ? ` (${res.failed} tác vụ không đủ điều kiện thử lại)` : ''}`,
+        variant: res.succeeded > 0 ? 'success' : 'warning',
+      });
+      void queryClient.invalidateQueries({ queryKey: scope });
+    },
+    onError: (error) => toast({ title: similarityError(error), variant: 'error' }),
+  });
+  const failedList = jobs.data?.data ?? [];
+  return <Card><CardHeader className="flex flex-row items-center justify-between gap-2"><h2 className="text-base font-semibold">Tác vụ xử lý lỗi</h2>
+      {failedList.length > 1 && (
+        <Button size="sm" variant="outline" disabled={retry.isPending || retryAll.isPending} onClick={() => setRetryAllOpen(true)}>
+          Thử lại tất cả ({failedList.length})
+        </Button>
+      )}
+    </CardHeader>
     <CardContent className="space-y-3">
       <QueryNotice pending={jobs.isPending} error={jobs.error} retry={() => void jobs.refetch()} />
-      {!jobs.isError && jobs.data?.data.length === 0 && <p className="text-sm text-slate-500">Hiện không có tác vụ lỗi.</p>}
-      {!jobs.isError && jobs.data?.data.map((job) => <div key={job.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
-        <div><JobStatus job={job} /><p className="break-all text-xs text-slate-500">{job.id} · {job.attempts} lần nhận</p></div>
-        <Button size="sm" variant="outline" disabled={isBusy(job)} onClick={() => setChosen(job.id)}>Thử xử lý lại</Button>
+      {!jobs.isError && failedList.length === 0 && <p className="text-sm text-slate-500">Hiện không có tác vụ lỗi.</p>}
+      {!jobs.isError && failedList.map((job) => <div key={job.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+        <div className="min-w-0 flex-1">
+          {job.original_name && <p className="truncate text-sm font-medium">{job.original_name}</p>}
+          <JobStatus job={job} />
+          <p className="break-all text-xs text-slate-500">{job.id} · {job.attempts} lần nhận</p>
+        </div>
+        <Button size="sm" variant="outline" disabled={isBusy(job) || retryAll.isPending} onClick={() => setChosen(job.id)}>Thử xử lý lại</Button>
       </div>)}
       <Pager page={page} total={jobs.data?.meta?.total} onChange={setPage} />
       <ApprovalModal open={Boolean(chosen)} onOpenChange={(open) => !open && setChosen(null)}
         title="Thử xử lý lại tác vụ" confirmLabel="Đưa vào hàng đợi" variant="primary"
         loading={retry.isPending} onSubmit={(reason) => { if (chosen) retry.mutate({ id: chosen, reason }); }} />
+      <ApprovalModal open={retryAllOpen} onOpenChange={setRetryAllOpen}
+        title={`Thử xử lý lại ${failedList.length} tác vụ lỗi`} confirmLabel="Đưa tất cả vào hàng đợi" variant="primary"
+        loading={retryAll.isPending} onSubmit={(reason) => retryAll.mutate(reason)} />
     </CardContent>
   </Card>;
 }
