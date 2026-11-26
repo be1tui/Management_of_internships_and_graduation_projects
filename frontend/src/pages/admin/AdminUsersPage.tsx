@@ -15,6 +15,7 @@ import { useServerTable } from '../../hooks/use-server-table';
 import { extractApiErrorMessage } from '../../lib/api-client';
 import { AdminRolesPanel } from './AdminRolesPanel';
 import { AdminInvitePanel } from './AdminInvitePanel';
+import { AdminBulkImportPanel } from './AdminBulkImportPanel';
 
 export function AdminUsersPage() {
   const { toast } = useToast();
@@ -23,6 +24,7 @@ export function AdminUsersPage() {
   const [status, setStatus] = useState<UserStatus | ''>('');
   const [rolesTarget, setRolesTarget] = useState<AdminUserRow | null>(null);
   const [showInvite, setShowInvite] = useState(false);
+  const [showBulkImport, setShowBulkImport] = useState(false);
   const [statusTarget, setStatusTarget] = useState<{
     user: AdminUserRow;
     nextStatus: UserStatus;
@@ -139,9 +141,19 @@ export function AdminUsersPage() {
       <PageHeader
         title="Quản lý người dùng & Phân quyền RBAC"
         description="Hệ thống không có đăng ký tự do. Quản trị viên quản lý trạng thái, gửi lời mời kích hoạt và thu hồi phiên khi thay đổi quyền."
-        actions={<Button onClick={() => { setShowInvite(value => !value); setRolesTarget(null); }}>Mời tài khoản mới</Button>}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => { setShowBulkImport(v => !v); setShowInvite(false); setRolesTarget(null); }}>
+              Import Excel (nhiều vai trò)
+            </Button>
+            <Button onClick={() => { setShowInvite(value => !value); setShowBulkImport(false); setRolesTarget(null); }}>
+              Mời tài khoản mới
+            </Button>
+          </div>
+        }
       />
 
+      {showBulkImport && <AdminBulkImportPanel onClose={() => setShowBulkImport(false)} />}
       {showInvite && <AdminInvitePanel onClose={() => setShowInvite(false)} />}
       {rolesTarget && <AdminRolesPanel key={rolesTarget.id} user={rolesTarget} onClose={() => setRolesTarget(null)} />}
 

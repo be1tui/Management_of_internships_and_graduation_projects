@@ -26,6 +26,29 @@ export interface SystemHealthPayload {
   }>;
 }
 
+export interface AdminBulkImportRow {
+  line: number;
+  username: string;
+  email?: string;
+  full_name: string;
+  roles: string[];
+  faculty_code?: string | null;
+  offering_code?: string | null;
+  staff_code?: string | null;
+  title?: string | null;
+  valid: boolean;
+  errors: string[];
+}
+
+export interface AdminBulkImportResult {
+  mode: 'PREVIEW' | 'COMMIT';
+  total_rows?: number;
+  valid_count?: number;
+  invalid_count?: number;
+  imported_count?: number;
+  rows: AdminBulkImportRow[];
+}
+
 export const adminApi = {
   async roleCatalog() {
     return (await apiClient.get<ApiResponse<RoleCatalog>>('/admin/role-catalog')).data.data;
@@ -56,6 +79,21 @@ export const adminApi = {
     reason: string;
   }) {
     return (await apiClient.post<ApiResponse<AdminUserRow>>('/admin/users/invite', input)).data.data;
+  },
+  async downloadImportTemplate() {
+    const res = await apiClient.get('/admin/users/import-template', { responseType: 'blob' });
+    return res.data as Blob;
+  },
+  async importUsersFile(file: File, reason: string, mode: 'PREVIEW' | 'COMMIT') {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('reason', reason);
+    form.append('mode', mode);
+    const res = await apiClient.post<ApiResponse<AdminBulkImportResult>>(
+      '/admin/users/import-file',
+      form,
+    );
+    return res.data.data;
   },
   async listUsers(params?: ListQueryParams) {
     const res = await apiClient.get<ApiResponse<AdminUserRow[]>>('/admin/users', { params });

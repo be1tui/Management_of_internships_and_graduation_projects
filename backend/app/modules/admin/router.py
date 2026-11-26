@@ -1,14 +1,14 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.pagination import Page
 from app.core.permissions import Principal, require_role
 from app.db.session import get_db
-from app.modules.admin import role_service, schemas, service
+from app.modules.admin import bulk_import, role_service, schemas, service
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
@@ -72,6 +72,31 @@ def invite_user(
     db: Session = Depends(get_db),
 ):
     return {"data": service.invite_user(db, principal, payload)}
+
+
+@router.get("/users/import-template")
+def download_import_template(principal: Principal = Depends(require_role("ADMIN"))):
+    return Response(
+        bulk_import.build_template_xlsx(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="admin-users-import-template.xlsx"'},
+    )
+
+
+@router.post("/users/import-file")
+def import_users_file(
+    file: Annotated[UploadFile, File()],
+    reason: Annotated[str, Form(min_length=5, max_length=2000)],
+    mode: Annotated[Literal["PREVIEW", "COMMIT"], Form()] = "PREVIEW",
+    principal: Principal = Depends(require_role("ADMIN")),
+    db: Session = Depends(get_db),
+):
+    content = file.file.read(2 * 1024 * 1024 + 1)
+    return {
+        "data": bulk_import.import_users_file(
+            db, principal, file.filename or "", content, mode=mode, reason=reason.strip()
+        )
+    }
 
 
 @router.post("/users/{user_id}/resend-invite")
