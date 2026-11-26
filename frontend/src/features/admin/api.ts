@@ -42,7 +42,19 @@ export const adminApi = {
   async revokeRole(userId: string, assignmentId: string, input: RoleDecision) {
     return (await apiClient.delete<ApiResponse<UserRoles>>(`/admin/users/${userId}/roles/${assignmentId}`, { data: input })).data.data;
   },
-  async inviteUser(input: { username: string; email: string; roles: RoleInput[]; reason: string }) {
+  async inviteUser(input: {
+    username: string;
+    email: string;
+    full_name?: string;
+    phone?: string;
+    staff_code?: string;
+    faculty_id?: string | null;
+    title?: string;
+    max_supervisions?: number | null;
+    expertise?: string;
+    roles: RoleInput[];
+    reason: string;
+  }) {
     return (await apiClient.post<ApiResponse<AdminUserRow>>('/admin/users/invite', input)).data.data;
   },
   async listUsers(params?: ListQueryParams) {
