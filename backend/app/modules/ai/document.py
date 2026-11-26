@@ -44,7 +44,7 @@ class Chunk(BaseModel):
 
 class PageCoverage(BaseModel):
     page: int
-    state: Literal["extracted", "mixed", "failed", "blank", "unassessed"]
+    state: Literal["extracted", "mixed", "ocr", "failed", "blank", "unassessed"]
 
 
 class ParsedDocument(BaseModel):

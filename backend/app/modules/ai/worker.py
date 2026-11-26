@@ -21,6 +21,7 @@ from app.modules.ai.corpus import Corpus
 from app.modules.ai.document import ParserError
 from app.modules.ai.jobs import Jobs, LeaseLost, profile_hash
 from app.modules.ai.lexical import REVISION, Indexed
+from app.modules.ai.ocr import SocketOcrClient, merge_ocr_into_document
 from app.modules.ai.parser import QAParserSettings
 from app.modules.ai.parser_socket import SOCKET, SocketParser
 from app.modules.ai.postgres_lexical import check_batch, load_candidates
@@ -56,7 +57,11 @@ class Worker:
         if job["config_hash"] != profile_hash():
             raise ParserError("CONFIG_CHANGED")
         corpus = Corpus(
-            db, self._principal(job), job["id"], student_official=job["trigger_kind"] == "AUTO"
+            db,
+            self._principal(job),
+            job["id"],
+            student_official=job["trigger_kind"] == "AUTO",
+            check_session=False,
         )
         if job["job_type"] == "INDEX_DOCUMENT":
             document = corpus._source(job["document_id"])
@@ -190,7 +195,27 @@ class Worker:
         with self.sessions.begin() as db:
             Jobs(db).fence(job)
             self._file(db, job)
-        return self.parser.parse(content, row["mime_type"])
+        parsed = self.parser.parse(content, row["mime_type"])
+        settings = QAParserSettings()
+        if (
+            settings.ai_ocr_enabled
+            and row["mime_type"] == MIMES[".pdf"]
+            and parsed.pages
+            and any(p.state == "unassessed" for p in parsed.pages)
+        ):
+            unassessed = [p.page for p in parsed.pages if p.state == "unassessed"]
+            try:
+                ocr_pages = SocketOcrClient().ocr_pdf_pages(content, unassessed)
+                if ocr_pages:
+                    parsed = merge_ocr_into_document(
+                        parsed,
+                        ocr_pages,
+                        exclude_quotes=settings.ai_exclude_quoted_citations,
+                    )
+                    self._event("ocr_applied", job, pages=len(ocr_pages))
+            except Exception as exc:
+                self._event("ocr_skipped", job, reason=str(exc)[:120])
+        return parsed
 
     def run_once(self):
         with self.sessions.begin() as db:
@@ -257,7 +282,7 @@ class Worker:
             jobs = Jobs(db)
             jobs.fence(job)
             corpus, _ = self._file(db, job)
-            if parsed.status != "COMPLETE" or not parsed.eligible_tokens:
+            if not parsed.chunks or not parsed.eligible_tokens:
                 corpus.fail_index(job["document_id"], partial=True)
                 jobs.finish(job, "PARTIAL")
                 return
@@ -265,7 +290,7 @@ class Worker:
                 job["document_id"], job["checksum"], parsed, reserved_revision=job["index_revision"]
             )
             corpus.publish(job["document_id"], revision, job["checksum"])
-            jobs.finish(job, "SUCCEEDED")
+            jobs.finish(job, "SUCCEEDED" if parsed.status == "COMPLETE" else "PARTIAL")
 
     def _retrieve(self, job, indexed):
         with self.sessions.begin() as db:

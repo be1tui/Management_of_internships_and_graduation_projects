@@ -55,18 +55,25 @@ class Grant:
 
 class Corpus:
     def __init__(
-        self, db: Session, principal: Principal, request_id: UUID, *, student_official=False
+        self,
+        db: Session,
+        principal: Principal,
+        request_id: UUID,
+        *,
+        student_official=False,
+        check_session: bool = True,
     ):
         require_qa(db)
         self.db = db
         self.principal = principal
         self.request_id = request_id
         self.student_official = student_official
+        self.check_session = check_session
 
     def _actor(self, faculty: UUID, offering: UUID | None):
         if not QAParserSettings().ai_plagiarism_enabled:
             raise ParserError("NOT_ENABLED")
-        lock_actor(self.db, self.principal)
+        lock_actor(self.db, self.principal, check_session=self.check_session)
         if not self.principal.permits("FACULTY", faculty, offering):
             raise ParserError("FORBIDDEN")
 
@@ -292,7 +299,7 @@ class Corpus:
         self._require_source(row, checksum)
         if row["staged_revision"] is not None:
             raise ParserError("INDEX_ALREADY_STAGED")
-        if parsed.status != "COMPLETE" or not parsed.chunks or not parsed.eligible_tokens:
+        if not parsed.chunks or not parsed.eligible_tokens:
             raise ParserError("INCOMPLETE_INDEX")
         revision = reserved_revision or self.db.scalar(
             text("""

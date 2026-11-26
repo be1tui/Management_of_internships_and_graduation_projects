@@ -33,6 +33,7 @@ class QAParserSettings(BaseSettings):
     ai_parser_qa_checksums_file: Path | None = None
     ai_parser_qa_expires_at: AwareDatetime | None = None
     ai_exclude_quoted_citations: bool = False
+    ai_ocr_enabled: bool = False
 
     @property
     def effective_expires_at(self) -> AwareDatetime | None:

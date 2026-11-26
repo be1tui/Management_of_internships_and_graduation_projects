@@ -137,6 +137,28 @@ services:
       timeout: 3s
       retries: 5
 
+  ai-ocr:
+    profiles: [dev]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.ocr
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2147483648
+    memswap_limit: 2147483648
+    cpus: 2
+    pids_limit: 64
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=256m"]
+    volumes: [ai_qa_socket:/run/datn-ai]
+    healthcheck:
+      test: [CMD, python, -c, "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(2); s.connect('/run/datn-ai/ocr.sock')"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+
   ai-worker:
     profiles: [dev, ai-qa]
     build: *api-build
@@ -156,6 +178,7 @@ services:
       AI_PARSER_QA_CHECKSUMS: ${AI_PARSER_QA_CHECKSUMS:-[]}
       AI_PARSER_QA_EXPIRES_AT: ${AI_PARSER_QA_EXPIRES_AT:-null}
       AI_EXCLUDE_QUOTED_CITATIONS: ${AI_EXCLUDE_QUOTED_CITATIONS:-false}
+      AI_OCR_ENABLED: ${AI_OCR_ENABLED:-false}
     depends_on:
       ai-parser:
         condition: service_healthy

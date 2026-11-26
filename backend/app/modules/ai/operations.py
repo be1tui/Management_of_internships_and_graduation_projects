@@ -282,7 +282,7 @@ def retry(db, principal, job_id, reason):
     if (
         row["status"] != "FAILED"
         or row["trigger_kind"] == "DRAFT"
-        or row["error_code"] not in TRANSIENT | {"LEASE_EXPIRED"}
+        or row["error_code"] not in TRANSIENT | {"LEASE_EXPIRED", "AUTHORITY_REVOKED"}
         or row["operator_retries"]
         or row["config_hash"] != profile_hash()
         or row["request_session_id"] is None
@@ -297,10 +297,22 @@ def retry(db, principal, job_id, reason):
     db.execute(
         text("""
         UPDATE ai.jobs SET status='QUEUED',attempts=0,operator_retries=operator_retries+1,
-            error_code=NULL,finished_at=NULL,next_run_at=clock_timestamp() WHERE id=:id
+            error_code=NULL,finished_at=NULL,next_run_at=clock_timestamp(),
+            requested_by=:actor,request_session_id=:sid,request_authz_version=:ver
+        WHERE id=:id
     """),
-        {"id": job_id},
+        {
+            "id": job_id,
+            "actor": principal.user_id,
+            "sid": principal.session_id,
+            "ver": principal.authz_version,
+        },
     )
+    if row["document_id"]:
+        db.execute(
+            text("UPDATE ai.documents SET index_status='PENDING' WHERE id=:doc AND index_status='FAILED'"),
+            {"doc": row["document_id"]},
+        )
     audit(db, principal, "RETRY", job_id, reason)
     return {"job_id": job_id, "state": "QUEUED"}
 

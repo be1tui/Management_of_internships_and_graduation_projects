@@ -24,6 +24,10 @@ services:
       AI_PLAGIARISM_ENABLED: "true"
       AI_ALLOW_ALL_DEV_FILES: "true"
       AI_ALLOW_APP_DATABASE: "true"
+      AI_OCR_ENABLED: "true"
+    depends_on:
+      ai-ocr:
+        condition: service_healthy
   web:
     build:
       target: development

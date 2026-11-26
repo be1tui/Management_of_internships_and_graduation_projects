@@ -368,3 +368,20 @@ def test_flag_manifest_and_expiry_fail_closed(monkeypatch):
     monkeypatch.setenv("AI_PARSER_QA_EXPIRES_AT", datetime.now(UTC).isoformat())
     with pytest.raises(ParserError, match="POLICY_BLOCKED"):
         IsolatedParser().parse(data, PDF)
+
+
+def test_merge_ocr_updates_unassessed_pages_and_chunks():
+    from app.modules.ai.ocr import merge_ocr_into_document
+
+    doc = extract(pdf_document(), PDF)
+    assert [p.state for p in doc.pages] == ["extracted", "blank", "unassessed"]
+    merged = merge_ocr_into_document(
+        doc,
+        {3: [{"text": "Nội dung nhận dạng từ ảnh scan tiếng Việt.", "confidence": 0.96}]},
+    )
+    assert [p.state for p in merged.pages] == ["extracted", "blank", "ocr"]
+    assert merged.coverage["ocr_pages"] == 1
+    assert merged.coverage["unassessed_pages"] == 0
+    assert merged.status == "COMPLETE"
+    assert "OCR_APPLIED:1" in merged.warnings
+    assert any("scan" in t.normalized for t in merged.tokens)

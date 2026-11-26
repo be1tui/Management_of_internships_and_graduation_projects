@@ -467,3 +467,39 @@ def test_seed_defaults_evidence_ref_and_optional_expiry(client, db, similarity_f
     ).mappings().one()
     assert row["evidence_ref"] == "SEED_KHOA_2026"
     assert row["expires_at"] is not None
+
+
+def test_retry_recovers_authority_revoked_seed_job(client, db, similarity_fixture):
+    setup, _, offering, faculty, _, _, content = similarity_fixture
+    login(client, setup["faculty"])
+    up = upload(client, content=content, name="retry_auth.docx", mime=DOCX, category="REPORT")
+    assert up.status_code == 201, up.text
+    res = client.post(
+        AI + "/corpus/seed",
+        json={"file_id": up.json()["data"]["id"], "offering_id": offering, "faculty_id": faculty},
+        headers={"Idempotency-Key": "seed-retry-auth"},
+    )
+    assert res.status_code == 202, res.text
+    doc_id = res.json()["data"]["document_id"]
+    job_id = db.scalar(text("SELECT id FROM ai.jobs WHERE document_id=:id"), {"id": doc_id})
+    db.execute(
+        text(
+            "UPDATE ai.jobs SET status='FAILED', attempts=1, finished_at=clock_timestamp(),"
+            " error_code='AUTHORITY_REVOKED' WHERE id=:id"
+        ),
+        {"id": job_id},
+    )
+    db.execute(text("UPDATE ai.documents SET index_status='FAILED' WHERE id=:id"), {"id": doc_id})
+    db.commit()
+
+    retried = client.post(
+        f"{AI}/jobs/{job_id}/retry",
+        json={"reason": "Phiên đăng nhập trước đã hết hạn, thử lại bằng phiên hiện tại"},
+        headers={"Idempotency-Key": "retry-auth-1"},
+    )
+    assert retried.status_code == 202, retried.text
+    assert db.scalar(text("SELECT status FROM ai.jobs WHERE id=:id"), {"id": job_id}) == "QUEUED"
+    assert (
+        db.scalar(text("SELECT index_status FROM ai.documents WHERE id=:id"), {"id": doc_id})
+        == "PENDING"
+    )

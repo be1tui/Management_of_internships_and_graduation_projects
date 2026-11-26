@@ -84,7 +84,7 @@ def require_role(code: str):
     return dependency
 
 
-def lock_actor(db: Session, principal: Principal):
+def lock_actor(db: Session, principal: Principal, *, check_session: bool = True):
     """Revalidate after acquiring the user lock; used by all account mutations."""
     user = (
         db.execute(text("SELECT * FROM users WHERE id=:uid FOR UPDATE"), {"uid": principal.user_id})
@@ -102,8 +102,7 @@ def lock_actor(db: Session, principal: Principal):
     if (
         user["status"] != "ACTIVE"
         or user["authz_version"] != principal.authz_version
-        or session["revoked_at"] is not None
-        or session["expires_at"] <= now()
+        or (check_session and (session["revoked_at"] is not None or session["expires_at"] <= now()))
     ):
         raise DomainError(401, "SESSION_REVOKED", "Phiên đăng nhập đã bị thu hồi")
     principal.roles = active_roles(db, principal.user_id)
