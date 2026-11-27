@@ -92,6 +92,7 @@ export const adminApi = {
     const res = await apiClient.post<ApiResponse<AdminBulkImportResult>>(
       '/admin/users/import-file',
       form,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
     );
     return res.data.data;
   },

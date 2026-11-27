@@ -39,8 +39,11 @@ export const apiClient = axios.create({
 });
 
 apiClient.interceptors.request.use((config) => {
+  config.headers = config.headers ?? {};
+  if (config.data instanceof FormData) {
+    delete config.headers['Content-Type'];
+  }
   if (memoryAccessToken) {
-    config.headers = config.headers ?? {};
     config.headers.Authorization = `Bearer ${memoryAccessToken}`;
   }
   return config;
