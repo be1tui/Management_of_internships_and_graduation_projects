@@ -323,6 +323,31 @@ def test_faculty_bulk_assign_reviewer_rule_and_auto_reviewer(client, db, thesis_
     assert row["assigned_advisor_id"] == str(adv1["id"])
     assert row["assigned_reviewer_id"] == str(adv2["id"])
 
+    # Notifications sent to GVHD, GVPB, and Student
+    assert (
+        db.scalar(
+            text("SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='ADVISOR_ASSIGNED'"),
+            {"uid": adv1["id"]},
+        )
+        == 1
+    )
+    assert (
+        db.scalar(
+            text("SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='REVIEWER_ASSIGNED'"),
+            {"uid": adv2["id"]},
+        )
+        == 1
+    )
+    assert (
+        db.scalar(
+            text(
+                "SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type IN ('ENROLLMENT_ADVISOR_ASSIGNED','ENROLLMENT_REVIEWER_ASSIGNED')"
+            ),
+            {"uid": student["id"]},
+        )
+        == 2
+    )
+
     # Student can propose without specifying advisor_id (auto-uses Khoa's assigned advisor)
     login(client, student)
     body = proposal_body(adv1["id"], thesis_setup["docx_file"]["id"])

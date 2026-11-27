@@ -196,6 +196,25 @@ def reassign_advisor(db, principal, assignment_id, payload):
         text("UPDATE course_enrollments SET assigned_advisor_id=:aid, updated_at=now() WHERE id=:eid"),
         {"eid": before["enrollment_id"], "aid": payload.advisor_id},
     )
+    if payload.advisor_id != before["advisor_id"]:
+        adv_name = db.scalar(
+            text("SELECT full_name FROM staff_profiles WHERE user_id=:aid"),
+            {"aid": payload.advisor_id},
+        )
+        _notify(
+            db,
+            payload.advisor_id,
+            "ADVISOR_ASSIGNED",
+            f"Bạn được phân công hướng dẫn ĐATN cho sinh viên {before['student_name']} ({before['student_code']})",
+            {"assignment_id": str(assignment_id), "enrollment_id": str(before["enrollment_id"])},
+        )
+        _notify(
+            db,
+            before["student_id"],
+            "ENROLLMENT_ADVISOR_ASSIGNED",
+            f"Khoa đã điều chỉnh Giảng viên hướng dẫn: {adv_name}",
+            {"assignment_id": str(assignment_id), "advisor_id": str(payload.advisor_id)},
+        )
     _audit(
         db,
         principal,
@@ -542,6 +561,21 @@ def _validate_staff_role(db: Session, user_id: UUID, role_code: str):
     return row
 
 
+def _notify(db: Session, recipient_id: UUID, notif_type: str, subject: str, payload: dict):
+    db.execute(
+        text(
+            """INSERT INTO notifications(recipient_id, type, subject, payload_json)
+               VALUES (:uid, :ntype, :subject, CAST(:payload AS jsonb))"""
+        ),
+        {
+            "uid": recipient_id,
+            "ntype": notif_type,
+            "subject": subject,
+            "payload": json.dumps(payload),
+        },
+    )
+
+
 def _assign_single_enrollment_staff(
     db: Session,
     principal: Principal,
@@ -555,9 +589,11 @@ def _assign_single_enrollment_staff(
         db.execute(
             text(
                 f"""SELECT ce.id, ce.offering_id, ce.student_id, ce.status,
-                           ce.assigned_advisor_id, ce.assigned_reviewer_id
+                           ce.assigned_advisor_id, ce.assigned_reviewer_id,
+                           sp.full_name AS student_name, sp.student_code
                     FROM course_enrollments ce
                     JOIN course_offerings o ON o.id = ce.offering_id
+                    JOIN student_profiles sp ON sp.user_id = ce.student_id
                     WHERE ce.id = :eid AND {scope_cond}"""
             ),
             {"eid": enrollment_id, "actor": principal.user_id},
@@ -612,9 +648,23 @@ def _assign_single_enrollment_staff(
             ),
             {"aid": advisor_id, "eid": enrollment_id},
         )
+        _notify(
+            db,
+            advisor_id,
+            "ADVISOR_ASSIGNED",
+            f"Bạn được Khoa phân công hướng dẫn sinh viên {ce['student_name']} ({ce['student_code']})",
+            {"enrollment_id": str(enrollment_id), "student_id": str(ce["student_id"])},
+        )
+        _notify(
+            db,
+            ce["student_id"],
+            "ENROLLMENT_ADVISOR_ASSIGNED",
+            f"Khoa đã phân công Giảng viên hướng dẫn: {adv['full_name']}",
+            {"enrollment_id": str(enrollment_id), "advisor_id": str(advisor_id)},
+        )
 
     if reviewer_id is not None and str(reviewer_id) != str(ce["assigned_reviewer_id"] or ""):
-        _validate_staff_role(db, reviewer_id, "REVIEWER")
+        rev = _validate_staff_role(db, reviewer_id, "REVIEWER")
         db.execute(
             text("UPDATE course_enrollments SET assigned_reviewer_id = :rid WHERE id = :eid"),
             {"rid": reviewer_id, "eid": enrollment_id},
@@ -663,6 +713,20 @@ def _assign_single_enrollment_staff(
                         "svid": sub_row["current_version_id"],
                     },
                 )
+        _notify(
+            db,
+            reviewer_id,
+            "REVIEWER_ASSIGNED",
+            f"Bạn được Khoa phân công phản biện sinh viên {ce['student_name']} ({ce['student_code']})",
+            {"enrollment_id": str(enrollment_id), "student_id": str(ce["student_id"])},
+        )
+        _notify(
+            db,
+            ce["student_id"],
+            "ENROLLMENT_REVIEWER_ASSIGNED",
+            f"Khoa đã phân công Giảng viên phản biện: {rev['full_name']}",
+            {"enrollment_id": str(enrollment_id), "reviewer_id": str(reviewer_id)},
+        )
 
     db.execute(
         text(
