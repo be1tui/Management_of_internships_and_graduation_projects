@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, CheckCircle2, Info, Mail, Phone, UserCheck } from 'lucide-react';
+import { AlertTriangle, BookOpen, CheckCircle2, Info, Mail, Phone, UserCheck } from 'lucide-react';
 import { useAuth } from '../../features/auth/auth-context';
 import { thesesApi } from '../../features/theses/api';
 import { DraftPanel } from '../../features/similarity/DraftPanel';
@@ -32,6 +32,8 @@ export function ThesisPage() {
   const [githubUrl, setGithubUrl] = useState('');
   const [commitSha, setCommitSha] = useState('');
   const [productUrl, setProductUrl] = useState('');
+  const prefilledRevisionRef = useRef<string | null>(null);
+  const proposalFormRef = useRef<HTMLDivElement | null>(null);
 
   const { data: proposals = [] } = useQuery({
     queryKey: ['thesis-proposals', 'student'],
@@ -74,6 +76,7 @@ export function ThesisPage() {
     register,
     handleSubmit,
     setValue,
+    reset,
     formState: { errors },
   } = useForm<TopicProposalValues>({
     resolver: zodResolver(topicProposalSchema),
@@ -91,13 +94,50 @@ export function ThesisPage() {
     },
   });
 
+  const isEditingRevision = activeProposal?.status === 'CHANGES_REQUESTED';
+  const latestProposalVersion = activeProposal?.versions?.length
+    ? activeProposal.versions[activeProposal.versions.length - 1]
+    : null;
+
+  useEffect(() => {
+    if (!isEditingRevision || !activeProposal || !latestProposalVersion) {
+      prefilledRevisionRef.current = null;
+      return;
+    }
+    const key = `${activeProposal.id}:${latestProposalVersion.id}`;
+    if (prefilledRevisionRef.current === key) return;
+    prefilledRevisionRef.current = key;
+    reset({
+      advisor_id: activeProposal.advisor_id ?? '',
+      proposed_title: latestProposalVersion.proposed_title ?? '',
+      english_title: latestProposalVersion.english_title ?? '',
+      problem_statement: latestProposalVersion.problem_statement ?? '',
+      objectives: latestProposalVersion.objectives ?? '',
+      scope: latestProposalVersion.scope ?? '',
+      features: latestProposalVersion.features ?? '',
+      technology_stack: latestProposalVersion.technology_stack ?? '',
+      preliminary_plan: latestProposalVersion.preliminary_plan ?? '',
+      keywords: latestProposalVersion.keywords ?? '',
+    });
+    if (latestProposalVersion.docx_file_id) {
+      setDocxFiles([
+        {
+          file_id: latestProposalVersion.docx_file_id,
+          name: latestProposalVersion.docx_file_name || 'de-cuong-hien-tai.docx',
+          size_bytes: 0,
+          mime_type: 'application/octet-stream',
+        },
+      ]);
+    }
+  }, [isEditingRevision, activeProposal, latestProposalVersion, reset]);
+
   const proposeMutation = useMutation({
     mutationFn: (vals: TopicProposalValues) => {
       if (!myStaff?.assigned_advisor?.user_id) {
         throw new Error('Khoa chưa phân công Giảng viên hướng dẫn cho bạn.');
       }
       if (!docxFiles[0]?.file_id) {
-        throw new Error('Vui lòng tải lên tệp thuyết minh đề cương (DOCX) trước khi nộp.');
+        throw new Error('Vui lòng tải lên tệp thuyết minh đề cương (DOCX/PDF) trước khi nộp.');
       }
       return thesesApi.createProposal({
         advisor_id: myStaff.assigned_advisor.user_id,
@@ -112,15 +152,19 @@ export function ThesisPage() {
         preliminary_plan: vals.preliminary_plan,
         docx_file_id: docxFiles[0].file_id,
         submit_now: true,
+        proposal_id: isEditingRevision ? activeProposal?.id : undefined,
       });
     },
     onSuccess: () => {
       toast({
-        title: 'Đã nộp đề xuất đề tài (2 cấp xét duyệt)',
+        title: isEditingRevision
+          ? 'Đã nộp lại bản chỉnh sửa đề xuất đề tài'
+          : 'Đã nộp đề xuất đề tài (2 cấp xét duyệt)',
         description: 'Đề xuất đã được gửi tới GVHD thẩm định trước khi trình Khoa phê duyệt.',
         variant: 'success',
       });
       setDocxFiles([]);
+      reset();
       void queryClient.invalidateQueries({ queryKey: ['thesis-proposals'] });
     },
     onError: (err: Error) => {
@@ -365,6 +409,38 @@ export function ThesisPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <Stepper steps={proposalSteps} />
+            {(activeProposal.status === 'CHANGES_REQUESTED' || activeProposal.status === 'REJECTED') &&
+              activeProposal.advisor_feedback && (
+                <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/80 dark:bg-amber-950/30 p-3.5 text-xs space-y-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2 text-amber-800 dark:text-amber-300">
+                      <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+                      <div>
+                        <p className="font-semibold">
+                          {activeProposal.status === 'CHANGES_REQUESTED'
+                            ? 'GVHD yêu cầu chỉnh sửa đề xuất:'
+                            : 'Lý do từ chối từ GVHD:'}
+                        </p>
+                        <p className="mt-0.5 text-slate-700 dark:text-slate-200">
+                          {activeProposal.advisor_feedback}
+                        </p>
+                      </div>
+                    </div>
+                    {activeProposal.status === 'CHANGES_REQUESTED' && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          proposalFormRef.current?.scrollIntoView({ behavior: 'smooth' })
+                        }
+                      >
+                        Chỉnh sửa & nộp lại
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
             {Boolean(activeProposal.versions?.length) && (
               <div className="space-y-2 pt-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -486,13 +562,25 @@ export function ThesisPage() {
       )}
 
       {/* Proposal submission / topic suggestions */}
-      {(!activeAssignment || activeProposal?.status === 'CHANGES_REQUESTED') && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {!activeAssignment &&
+        (!activeProposal ||
+          activeProposal.status === 'CHANGES_REQUESTED' ||
+          activeProposal.status === 'REJECTED') && (
+        <div ref={proposalFormRef} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <Card className="lg:col-span-2">
             <CardHeader>
-              <h2 className="text-sm font-semibold">Đề xuất đề tài mới (Kèm file đặc tả .DOCX / .PDF)</h2>
+              <h2 className="text-sm font-semibold">
+                {isEditingRevision
+                  ? `Chỉnh sửa đề xuất & Nộp lại phiên bản v${(latestProposalVersion?.revision_no ?? 1) + 1}`
+                  : 'Đề xuất đề tài mới (Kèm file đặc tả .DOCX / .PDF)'}
+              </h2>
             </CardHeader>
             <CardContent>
+              {isEditingRevision && activeProposal?.advisor_feedback && (
+                <div className="mb-4 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-300">
+                  <strong>Góp ý cần sửa từ GVHD:</strong> {activeProposal.advisor_feedback}
+                </div>
+              )}
               <form
                 onSubmit={handleSubmit((vals) => {
                   if (docxFiles.length === 0) {
@@ -580,7 +668,9 @@ export function ThesisPage() {
 
                 <div className="flex justify-end">
                   <Button type="submit" loading={proposeMutation.isPending}>
-                    Nộp đề xuất cho GVHD
+                    {isEditingRevision
+                      ? `Nộp lại phiên bản v${(latestProposalVersion?.revision_no ?? 1) + 1} cho GVHD`
+                      : 'Nộp đề xuất cho GVHD'}
                   </Button>
                 </div>
               </form>
