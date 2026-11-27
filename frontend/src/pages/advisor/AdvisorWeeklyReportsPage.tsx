@@ -9,6 +9,7 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { LateFlagBadge, StatusBadge } from '../../components/common/StatusBadge';
 import { EntityDrawer } from '../../components/common/EntityDrawer';
 import { FilePreview } from '../../components/files/FilePreview';
+import { EmptyState } from '../../components/common/EmptyState';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent } from '../../components/ui/card';
 import { FormField, Select, Textarea } from '../../components/ui/input';
@@ -36,12 +37,17 @@ export function AdvisorWeeklyReportsPage() {
       setSelected(updated);
       setComment('');
       void queryClient.invalidateQueries({ queryKey: ['weekly-reports'] });
+      void queryClient.invalidateQueries({ queryKey: ['weekly-calendar'] });
+    },
+    onError: (err: Error) => {
+      toast({ title: 'Không thể lưu nhận xét', description: err.message, variant: 'error' });
     },
   });
 
+  const selectedVersions = selected?.versions ?? [];
   const currentVersion =
-    selected?.versions.find((v) => v.id === selected.current_version_id) ??
-    selected?.versions[selected.versions.length - 1] ??
+    selectedVersions.find((v) => v.id === selected?.current_version_id) ??
+    selectedVersions[selectedVersions.length - 1] ??
     null;
 
   return (
@@ -51,11 +57,15 @@ export function AdvisorWeeklyReportsPage() {
         description="GVHD chỉ nhận xét trên phiên bản hiện hành (current_version_id). Các phiên bản cũ đã thay thế được khóa ở chế độ chỉ đọc."
       />
 
+      {reports.length === 0 ? (
+        <EmptyState title="Chưa có báo cáo tuần nào từ sinh viên" />
+      ) : (
       <div className="space-y-3">
         {reports.map((w) => {
+          const versions = w.versions ?? [];
           const latest =
-            w.versions.find((v) => v.id === w.current_version_id) ??
-            w.versions[w.versions.length - 1];
+            versions.find((v) => v.id === w.current_version_id) ??
+            versions[versions.length - 1];
           return (
             <Card key={w.id}>
               <CardContent className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -91,6 +101,7 @@ export function AdvisorWeeklyReportsPage() {
           );
         })}
       </div>
+      )}
 
       <EntityDrawer
         open={Boolean(selected)}

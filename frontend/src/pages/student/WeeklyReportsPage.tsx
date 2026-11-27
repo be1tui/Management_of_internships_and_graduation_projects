@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -32,20 +32,45 @@ export function WeeklyReportsPage() {
     enabled: Boolean(activeAssignment),
   });
 
-  const [selectedWeekNo, setSelectedWeekNo] = useState<number>(3);
+  const [selectedWeekNo, setSelectedWeekNo] = useState<number>(1);
   const [evidenceFiles, setEvidenceFiles] = useState<UploadedFileItem[]>([]);
   const [githubUrl, setGithubUrl] = useState('');
   const [branch, setBranch] = useState('main');
   const [commitSha, setCommitSha] = useState('');
   const [prUrl, setPrUrl] = useState('');
 
-  useEffect(() => {
-    if (weeks.length > 0 && !weeks.some((w) => w.week_no === selectedWeekNo)) {
-      setSelectedWeekNo(weeks[weeks.length - 1].week_no);
-    }
-  }, [weeks, selectedWeekNo]);
+  const calendarWeeks = useMemo(() => {
+    const byNo = new Map(weeks.map((w) => [w.week_no, w]));
+    const maxWeek = Math.max(12, ...weeks.map((w) => w.week_no));
+    const startRaw = (activeAssignment as { offering_start_at?: string } | null)?.offering_start_at;
+    const baseStart = startRaw ? new Date(startRaw) : new Date();
+    return Array.from({ length: maxWeek }, (_, idx) => {
+      const weekNo = idx + 1;
+      const existing = byNo.get(weekNo);
+      if (existing) {
+        return {
+          ...existing,
+          versions: existing.versions ?? [],
+        };
+      }
+      const start = new Date(baseStart.getTime() + idx * 7 * 86400_000);
+      const end = new Date(start.getTime() + 6 * 86400_000);
+      return {
+        id: `virtual-${activeAssignment?.id ?? 'none'}-${weekNo}`,
+        assignment_id: activeAssignment?.id ?? '',
+        week_no: weekNo,
+        week_start: start.toISOString(),
+        week_end: end.toISOString(),
+        due_at: end.toISOString(),
+        status: 'NOT_SUBMITTED' as const,
+        is_late: false,
+        current_version_id: null,
+        versions: [],
+      };
+    });
+  }, [weeks, activeAssignment]);
 
-  const currentWeek = weeks.find((w) => w.week_no === selectedWeekNo) ?? null;
+  const currentWeek = calendarWeeks.find((w) => w.week_no === selectedWeekNo) ?? calendarWeeks[0] ?? null;
   const isApproved = currentWeek?.status === 'APPROVED';
 
   const {
@@ -105,6 +130,10 @@ export function WeeklyReportsPage() {
       setCommitSha('');
       setPrUrl('');
       void queryClient.invalidateQueries({ queryKey: ['weekly-calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['weekly-reports'] });
+    },
+    onError: (err: Error) => {
+      toast({ title: 'Không thể nộp báo cáo tuần', description: err.message, variant: 'error' });
     },
   });
 
@@ -129,7 +158,7 @@ export function WeeklyReportsPage() {
 
       {/* Week selector */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
-        {weeks.map((w) => {
+        {calendarWeeks.map((w) => {
           const active = w.week_no === selectedWeekNo;
           return (
             <button

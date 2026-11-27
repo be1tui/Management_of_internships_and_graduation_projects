@@ -37,31 +37,65 @@ LEFT JOIN weekly_report_versions v ON v.id = wr.current_version_id
 """
 
 
+def _enrich_version_children(db, version_id):
+    evs = db.execute(
+        text(
+            """SELECT ev.*, f.original_name file_name, f.size_bytes
+            FROM weekly_report_evidences ev
+            LEFT JOIN files f ON f.id = ev.file_id
+            WHERE ev.report_version_id = :vid
+            ORDER BY ev.created_at"""
+        ),
+        {"vid": version_id},
+    ).mappings()
+    evidences = []
+    for e in evs:
+        item = dict(e)
+        item["type"] = "FILE" if item.get("file_id") else "GITHUB"
+        evidences.append(item)
+    revs = db.execute(
+        text(
+            """SELECT r.*, sp.full_name reviewer_name
+            FROM weekly_reviews r
+            JOIN staff_profiles sp ON sp.user_id = r.reviewer_id
+            WHERE r.report_version_id = :vid
+            ORDER BY r.reviewed_at DESC"""
+        ),
+        {"vid": version_id},
+    ).mappings()
+    return evidences, [dict(r) for r in revs]
+
+
 def _enrich_report(db, row):
     data = dict(row)
+    if data.get("due_at"):
+        data["week_end"] = data["due_at"]
+        data["week_start"] = data["due_at"] - timedelta(days=6)
+    ver_rows = db.execute(
+        text(
+            """SELECT * FROM weekly_report_versions
+               WHERE report_id = :wrid
+               ORDER BY revision_no ASC, created_at ASC"""
+        ),
+        {"wrid": data["id"]},
+    ).mappings()
+    versions = []
+    for vr in ver_rows:
+        vd = dict(vr)
+        v_evs, v_revs = _enrich_version_children(db, vd["id"])
+        vd["evidences"] = v_evs
+        vd["reviews"] = v_revs
+        versions.append(vd)
+    data["versions"] = versions
     if data.get("current_version_id"):
-        evs = db.execute(
-            text(
-                """SELECT ev.*, f.original_name file_name, f.size_bytes
-                FROM weekly_report_evidences ev
-                LEFT JOIN files f ON f.id = ev.file_id
-                WHERE ev.report_version_id = :vid
-                ORDER BY ev.created_at"""
-            ),
-            {"vid": data["current_version_id"]},
-        ).mappings()
-        data["evidences"] = [dict(e) for e in evs]
-        revs = db.execute(
-            text(
-                """SELECT r.*, sp.full_name reviewer_name
-                FROM weekly_reviews r
-                JOIN staff_profiles sp ON sp.user_id = r.reviewer_id
-                WHERE r.report_version_id = :vid
-                ORDER BY r.reviewed_at DESC"""
-            ),
-            {"vid": data["current_version_id"]},
-        ).mappings()
-        data["reviews"] = [dict(r) for r in revs]
+        cur = next((v for v in versions if v["id"] == data["current_version_id"]), None)
+        if cur:
+            data["evidences"] = cur["evidences"]
+            data["reviews"] = cur["reviews"]
+        else:
+            evs, revs = _enrich_version_children(db, data["current_version_id"])
+            data["evidences"] = evs
+            data["reviews"] = revs
     else:
         data["evidences"] = []
         data["reviews"] = []
