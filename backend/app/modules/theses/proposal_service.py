@@ -46,6 +46,36 @@ def _row_to_dict(row):
     return with_revision("topic_proposals", dict(row))
 
 
+def _attach_versions(db, items: list[dict]) -> list[dict]:
+    if not items:
+        return items
+    pids = [item["id"] for item in items]
+    ver_rows = (
+        db.execute(
+            text(
+                """SELECT v.id, v.proposal_id, v.revision_no, v.proposed_title,
+                          v.objectives, v.scope, v.features, v.technology_stack,
+                          v.docx_file_id, v.submitted_at, v.created_at,
+                          f.original_name AS docx_file_name, f.status AS docx_file_status
+                   FROM topic_proposal_versions v
+                   LEFT JOIN files f ON f.id = v.docx_file_id
+                   WHERE v.proposal_id = ANY(:pids)
+                   ORDER BY v.revision_no ASC, v.created_at ASC"""
+            ),
+            {"pids": pids},
+        )
+        .mappings()
+        .all()
+    )
+    by_pid: dict[str, list[dict]] = {}
+    for vr in ver_rows:
+        d = dict(vr)
+        by_pid.setdefault(str(d["proposal_id"]), []).append(d)
+    for item in items:
+        item["versions"] = by_pid.get(str(item["id"]), [])
+    return items
+
+
 def _audit(db, principal, entity_id, action, before, after, reason=None):
     params = {
         "actor": principal.user_id,
@@ -180,7 +210,8 @@ def list_proposals(db, principal, scope, page):
         ),
         params,
     ).mappings()
-    return [_row_to_dict(r) for r in rows], total
+    items = [_row_to_dict(r) for r in rows]
+    return _attach_versions(db, items), total
 
 
 def create_proposal(db, principal, payload):
@@ -447,7 +478,7 @@ def create_proposal(db, principal, payload):
             {"status": new_status, "revision_no": 1, "proposed_title": payload.proposed_title},
         )
 
-    result = _row_to_dict(_get_proposal(db, proposal_id))
+    result = _attach_versions(db, [_row_to_dict(_get_proposal(db, proposal_id))])[0]
     db.commit()
     return result
 
@@ -492,7 +523,7 @@ def advisor_review_proposal(db, principal, proposal_id, payload):
         {"status": payload.decision},
         payload.reason or "GVHD thông qua đề xuất đề tài",
     )
-    result = _row_to_dict(_get_proposal(db, proposal_id))
+    result = _attach_versions(db, [_row_to_dict(_get_proposal(db, proposal_id))])[0]
     db.commit()
     return result
 
@@ -543,7 +574,7 @@ def faculty_approve_proposal(db, principal, proposal_id, payload):
             {"status": "REJECTED"},
             payload.reason,
         )
-        result = _row_to_dict(_get_proposal(db, proposal_id))
+        result = _attach_versions(db, [_row_to_dict(_get_proposal(db, proposal_id))])[0]
         db.commit()
         return result
 
@@ -631,7 +662,7 @@ def faculty_approve_proposal(db, principal, proposal_id, payload):
             ),
         },
     )
-    result = _row_to_dict(_get_proposal(db, proposal_id))
+    result = _attach_versions(db, [_row_to_dict(_get_proposal(db, proposal_id))])[0]
     result["topic_id"] = str(topic_id)
     result["assignment_id"] = str(assignment_id)
     db.commit()

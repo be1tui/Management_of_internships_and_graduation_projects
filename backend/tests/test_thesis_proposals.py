@@ -157,6 +157,7 @@ def test_proposal_full_workflow_revision_acl_and_assignment_creation(client, db,
     assert created.status_code == 201, created.text
     p1 = created.json()["data"]
     assert p1["status"] == "SUBMITTED" and p1["revision_no"] == 1
+    assert len(p1["versions"]) == 1 and p1["versions"][0]["proposed_title"] == p1["proposed_title"]
 
     # Advisor 2 (not assigned) cannot review -> 404
     login(client, adv2)

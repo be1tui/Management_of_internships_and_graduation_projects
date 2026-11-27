@@ -64,7 +64,8 @@ export function FacultyProposalsPage() {
       ) : (
         <div className="space-y-3">
           {proposals.map((p) => {
-            const latest = p.versions[p.versions.length - 1];
+            const versions = p.versions ?? [];
+            const latest = versions[versions.length - 1];
             return (
               <Card key={p.id}>
                 <CardContent className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -103,22 +104,37 @@ export function FacultyProposalsPage() {
       <EntityDrawer
         open={Boolean(selected)}
         onOpenChange={(o) => !o && setSelected(null)}
-        title={selected?.versions[selected.versions.length - 1]?.proposed_title ?? ''}
+        title={
+          selected?.versions?.length
+            ? (selected.versions[selected.versions.length - 1]?.proposed_title ?? 'Chi tiết đề xuất')
+            : 'Chi tiết đề xuất'
+        }
         subtitle={selected ? `${selected.student_name} · GVHD: ${selected.advisor_name}` : ''}
       >
         {selected && (() => {
-          const latest = selected.versions[selected.versions.length - 1];
+          const versions = selected.versions ?? [];
+          const latest = versions[versions.length - 1];
           if (!latest) return null;
           return (
             <div className="space-y-4 text-xs">
               <StatusBadge status={selected.status} />
               <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 space-y-2 leading-relaxed">
-                <p>
-                  <strong>Bài toán:</strong> {latest.problem_statement}
-                </p>
+                {latest.problem_statement && (
+                  <p>
+                    <strong>Bài toán:</strong> {latest.problem_statement}
+                  </p>
+                )}
                 <p>
                   <strong>Mục tiêu:</strong> {latest.objectives}
                 </p>
+                <p>
+                  <strong>Phạm vi:</strong> {latest.scope}
+                </p>
+                {latest.features && (
+                  <p>
+                    <strong>Chức năng chính:</strong> {latest.features}
+                  </p>
+                )}
                 <p>
                   <strong>Công nghệ:</strong> {latest.technology_stack}
                 </p>

@@ -53,13 +53,16 @@ export function AdvisorProposalsPage() {
       setModalDecision(null);
       void queryClient.invalidateQueries({ queryKey: ['thesis-proposals'] });
     },
+    onError: (err: Error) => {
+      toast({ title: 'Không thể cập nhật thẩm định', description: err.message, variant: 'error' });
+    },
   });
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Thẩm định đề xuất đề tài (Cấp 1)"
-        description="GVHD kiểm tra đặc tả .DOCX, phạm vi và tính khả thi trước khi chuyển Khoa phê duyệt chính thức."
+        description="GVHD kiểm tra đặc tả (.DOCX / .PDF), phạm vi và tính khả thi trước khi chuyển Khoa phê duyệt chính thức."
       />
 
       {proposals.length === 0 ? (
@@ -67,7 +70,8 @@ export function AdvisorProposalsPage() {
       ) : (
         <div className="space-y-3">
           {proposals.map((p) => {
-            const latest = p.versions[p.versions.length - 1];
+            const versions = p.versions ?? [];
+            const latest = versions[versions.length - 1];
             return (
               <Card key={p.id}>
                 <CardContent className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -85,7 +89,7 @@ export function AdvisorProposalsPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <Button variant="outline" size="sm" onClick={() => setSelected(p)}>
-                      Xem đặc tả DOCX
+                      Xem đặc tả
                     </Button>
                     {p.status === 'SUBMITTED' && (
                       <Button size="sm" onClick={() => setConfirmApprove(p)}>
@@ -103,7 +107,11 @@ export function AdvisorProposalsPage() {
       <EntityDrawer
         open={Boolean(selected)}
         onOpenChange={(o) => !o && setSelected(null)}
-        title={selected?.versions[selected.versions.length - 1]?.proposed_title ?? ''}
+        title={
+          selected?.versions?.length
+            ? (selected.versions[selected.versions.length - 1]?.proposed_title ?? 'Chi tiết đề xuất')
+            : 'Chi tiết đề xuất'
+        }
         subtitle={selected ? `${selected.student_name} (${selected.student_code})` : ''}
         footer={
           selected &&
@@ -131,7 +139,8 @@ export function AdvisorProposalsPage() {
         }
       >
         {selected && (() => {
-          const latest = selected.versions[selected.versions.length - 1];
+          const versions = selected.versions ?? [];
+          const latest = versions[versions.length - 1];
           if (!latest) return null;
           return (
             <div className="space-y-4 text-xs">
@@ -140,9 +149,11 @@ export function AdvisorProposalsPage() {
                 <StatusBadge status={selected.status} />
               </div>
               <div className="space-y-2 rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 leading-relaxed">
-                <p>
-                  <strong>Bài toán:</strong> {latest.problem_statement}
-                </p>
+                {latest.problem_statement && (
+                  <p>
+                    <strong>Bài toán:</strong> {latest.problem_statement}
+                  </p>
+                )}
                 <p>
                   <strong>Mục tiêu:</strong> {latest.objectives}
                 </p>
