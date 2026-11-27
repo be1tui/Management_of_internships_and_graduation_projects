@@ -27,6 +27,11 @@ export function ReviewerAssignmentsPage() {
     queryFn: () => thesesApi.listReviewerAssignments('me'),
   });
 
+  const { data: reviewerStudents = [] } = useQuery({
+    queryKey: ['thesis-reviewer-students'],
+    queryFn: () => thesesApi.listReviewerStudents(),
+  });
+
   const submitMutation = useMutation({
     mutationFn: () =>
       thesesApi.submitReviewerEvaluation(selected!.id, {
@@ -47,6 +52,44 @@ export function ReviewerAssignmentsPage() {
         title="Hồ sơ Phản biện độc lập"
         description="Giảng viên phản biện độc lập (khác GVHD) đánh giá chất lượng quyển đồ án và đề xuất điều kiện bảo vệ."
       />
+
+      {reviewerStudents.length > 0 && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Sinh viên được Khoa phân công phản biện ({reviewerStudents.length})
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {reviewerStudents.map((s) => (
+              <div
+                key={s.enrollment_id}
+                className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 text-xs space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    {s.student_name}
+                  </span>
+                  {s.review_status ? (
+                    <StatusBadge status={s.review_status} />
+                  ) : s.submission_status ? (
+                    <StatusBadge status={s.submission_status} />
+                  ) : (
+                    <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-500">
+                      Chưa nộp quyển ĐATN
+                    </span>
+                  )}
+                </div>
+                <p className="text-slate-500">
+                  {s.student_code} {s.class_code ? `· ${s.class_code}` : ''} · {s.offering_name}
+                </p>
+                <p className="text-slate-700 dark:text-slate-300 truncate">
+                  {s.topic_title ?? 'Sinh viên chưa có đề tài chính thức'}
+                </p>
+                {s.advisor_name && <p className="text-slate-500">GVHD: {s.advisor_name}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {assignments.length === 0 ? (
         <EmptyState title="Chưa có hồ sơ được phân công phản biện" />

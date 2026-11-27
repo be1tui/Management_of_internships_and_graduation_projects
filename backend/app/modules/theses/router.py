@@ -148,6 +148,14 @@ def list_advisor_students(
     return {"data": assignment_service.list_advisor_students(db, principal)}
 
 
+@router.get("/thesis/reviewer/students")
+def list_reviewer_students(
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": assignment_service.list_reviewer_students(db, principal)}
+
+
 @router.get("/thesis/faculty/enrollments")
 def list_faculty_enrollments(
     offering_id: UUID | None = None,

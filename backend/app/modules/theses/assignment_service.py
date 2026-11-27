@@ -165,12 +165,23 @@ def reassign_advisor(db, principal, assignment_id, payload):
         {"aid": payload.advisor_id},
     ):
         raise DomainError(409, "ADVISOR_ROLE_INVALID", "Cán bộ không có vai trò GVHD còn hiệu lực")
+    if payload.advisor_id != before["advisor_id"]:
+        assigned_reviewer_id = db.scalar(
+            text("SELECT assigned_reviewer_id FROM course_enrollments WHERE id=:eid"),
+            {"eid": before["enrollment_id"]},
+        )
+        if assigned_reviewer_id and payload.advisor_id == assigned_reviewer_id:
+            raise DomainError(
+                409,
+                "INDEPENDENT_REVIEWER_REQUIRED",
+                "Giảng viên hướng dẫn không được trùng với Giảng viên phản biện đã phân công",
+            )
     if payload.advisor_id != before["advisor_id"] and advisor["max_supervisions"] is not None:
         active_cnt = db.scalar(
             text(
-                "SELECT count(*) FROM thesis_assignments WHERE advisor_id=:aid AND status='ACTIVE'"
+                "SELECT count(*) FROM course_enrollments WHERE assigned_advisor_id=:aid AND status='ACTIVE' AND id<>:eid"
             ),
-            {"aid": payload.advisor_id},
+            {"aid": payload.advisor_id, "eid": before["enrollment_id"]},
         )
         if active_cnt >= advisor["max_supervisions"]:
             raise DomainError(
@@ -180,6 +191,10 @@ def reassign_advisor(db, principal, assignment_id, payload):
     db.execute(
         text("UPDATE thesis_assignments SET advisor_id=:aid, updated_at=now() WHERE id=:id"),
         {"id": assignment_id, "aid": payload.advisor_id},
+    )
+    db.execute(
+        text("UPDATE course_enrollments SET assigned_advisor_id=:aid, updated_at=now() WHERE id=:eid"),
+        {"eid": before["enrollment_id"], "aid": payload.advisor_id},
     )
     _audit(
         db,
@@ -394,6 +409,47 @@ def list_advisor_students(db: Session, principal: Principal) -> list[dict]:
     return [_row_to_dict(r) for r in rows]
 
 
+def list_reviewer_students(db: Session, principal: Principal) -> list[dict]:
+    if not principal.has_role("REVIEWER"):
+        raise DomainError(403, "FORBIDDEN", "Cần vai trò Giảng viên phản biện")
+    rows = (
+        db.execute(
+            text(
+                """SELECT ce.id AS enrollment_id, ce.offering_id,
+                          o.name AS offering_name,
+                          ce.student_id, sp.full_name AS student_name, su.email AS student_email,
+                          sp.student_code, sc.code AS class_code,
+                          ce.assigned_advisor_id,
+                          COALESCE(asp.full_name, au.username::text) AS advisor_name,
+                          ta.id AS assignment_id, t.title AS topic_title,
+                          ts.status AS submission_status,
+                          ra.id AS reviewer_assignment_id, ra.status AS review_status
+                   FROM course_enrollments ce
+                   JOIN course_offerings o ON o.id = ce.offering_id
+                   JOIN users su ON su.id = ce.student_id
+                   JOIN student_profiles sp ON sp.user_id = ce.student_id
+                   JOIN student_classes sc ON sc.id = sp.class_id
+                   LEFT JOIN users au ON au.id = ce.assigned_advisor_id
+                   LEFT JOIN staff_profiles asp ON asp.user_id = ce.assigned_advisor_id
+                   LEFT JOIN thesis_assignments ta ON ta.enrollment_id = ce.id AND ta.status = 'ACTIVE'
+                   LEFT JOIN thesis_topics t ON t.id = ta.topic_id
+                   LEFT JOIN thesis_submissions ts ON ts.assignment_id = ta.id
+                   LEFT JOIN reviewer_assignments ra
+                     ON ra.assignment_id = ta.id AND ra.submission_version_id = ts.current_version_id
+                    AND ra.reviewer_id = :rid
+                   WHERE ce.assigned_reviewer_id = :rid
+                     AND ce.status = 'ACTIVE'
+                     AND o.status IN ('OPEN', 'ACTIVE')
+                   ORDER BY sp.student_code ASC"""
+            ),
+            {"rid": principal.user_id},
+        )
+        .mappings()
+        .all()
+    )
+    return [_row_to_dict(r) for r in rows]
+
+
 _ENROLLMENT_SELECT = """
     SELECT ce.id AS enrollment_id, ce.offering_id, ce.student_id,
            o.name AS offering_name,
@@ -563,41 +619,48 @@ def _assign_single_enrollment_staff(
             text("UPDATE course_enrollments SET assigned_reviewer_id = :rid WHERE id = :eid"),
             {"rid": reviewer_id, "eid": enrollment_id},
         )
-        sub_ver = db.execute(
-            text(
-                """SELECT ts.current_version_id
-                   FROM thesis_assignments ta
-                   JOIN thesis_submissions ts ON ts.assignment_id = ta.id
-                   WHERE ta.enrollment_id = :eid AND ta.status = 'ACTIVE' AND ts.current_version_id IS NOT NULL
-                   LIMIT 1"""
-            ),
-            {"eid": enrollment_id},
-        ).scalar()
-        if sub_ver:
+        sub_row = (
+            db.execute(
+                text(
+                    """SELECT ta.id AS assignment_id, ts.current_version_id
+                       FROM thesis_assignments ta
+                       JOIN thesis_submissions ts ON ts.assignment_id = ta.id
+                       WHERE ta.enrollment_id = :eid AND ta.status = 'ACTIVE' AND ts.current_version_id IS NOT NULL
+                       LIMIT 1"""
+                ),
+                {"eid": enrollment_id},
+            )
+            .mappings()
+            .first()
+        )
+        if sub_row:
             existing_ra = db.execute(
-                text("SELECT id FROM reviewer_assignments WHERE submission_version_id = :svid"),
-                {"svid": sub_ver},
+                text(
+                    """SELECT id FROM reviewer_assignments
+                       WHERE assignment_id = :taid AND submission_version_id = :svid"""
+                ),
+                {"taid": sub_row["assignment_id"], "svid": sub_row["current_version_id"]},
             ).scalar()
             if existing_ra:
                 db.execute(
                     text(
                         """UPDATE reviewer_assignments
-                           SET reviewer_id = :rid, assigned_by = :actor, assigned_at = now()
+                           SET reviewer_id = :rid, assigned_at = now(), updated_at = now()
                            WHERE id = :raid"""
                     ),
-                    {"rid": reviewer_id, "actor": principal.user_id, "raid": existing_ra},
+                    {"rid": reviewer_id, "raid": existing_ra},
                 )
             else:
                 db.execute(
                     text(
-                        """INSERT INTO reviewer_assignments(id, submission_version_id, reviewer_id, assigned_by, status)
-                           VALUES (:raid, :svid, :rid, :actor, 'ASSIGNED')"""
+                        """INSERT INTO reviewer_assignments(id, assignment_id, reviewer_id, submission_version_id, status)
+                           VALUES (:raid, :taid, :rid, :svid, 'ASSIGNED')"""
                     ),
                     {
                         "raid": uuid4(),
-                        "svid": sub_ver,
+                        "taid": sub_row["assignment_id"],
                         "rid": reviewer_id,
-                        "actor": principal.user_id,
+                        "svid": sub_row["current_version_id"],
                     },
                 )
 

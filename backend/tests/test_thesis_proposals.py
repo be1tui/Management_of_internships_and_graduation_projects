@@ -347,6 +347,11 @@ def test_faculty_bulk_assign_reviewer_rule_and_auto_reviewer(client, db, thesis_
     assert fac.status_code == 200, fac.text
     assignment_id = fac.json()["data"]["assignment_id"]
 
+    # Reviewer sees pre-assigned student even before final submission
+    login(client, adv2)
+    rev_students = client.get(f"{BASE}/reviewer/students").json()["data"]
+    assert len(rev_students) == 1 and rev_students[0]["student_id"] == str(student["id"])
+
     # Student submits thesis report -> reviewer_assignments auto-created for pre-assigned GVPB (adv2)
     login(client, student)
     sub = client.post(
@@ -360,3 +365,11 @@ def test_faculty_bulk_assign_reviewer_rule_and_auto_reviewer(client, db, thesis_
         {"svid": sv_id},
     )
     assert str(assigned_rev) == str(adv2["id"])
+
+    # Faculty re-applies/updates reviewer after submission without SQL error
+    login(client, thesis_setup["faculty"])
+    re_rev = client.patch(
+        f"{BASE}/faculty/enrollments/{eid}/staff",
+        json={"reviewer_id": str(adv2["id"]), "reason": "Xác nhận lại GVPB"},
+    )
+    assert re_rev.status_code == 200, re_rev.text

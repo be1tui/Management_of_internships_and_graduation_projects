@@ -126,8 +126,10 @@ def list_advisors(db, principal):
         text(
             """SELECT sp.user_id, sp.staff_code, sp.full_name, sp.faculty_id, sp.title,
                       sp.expertise, sp.max_supervisions, f.name faculty_name,
-                      (SELECT count(*) FROM thesis_assignments ta
-                       WHERE ta.advisor_id = sp.user_id AND ta.status = 'ACTIVE')::int active_supervisions
+                      (SELECT count(*) FROM course_enrollments ce
+                       WHERE ce.assigned_advisor_id = sp.user_id AND ce.status = 'ACTIVE')::int active_supervisions,
+                      (SELECT count(*) FROM course_enrollments ce
+                       WHERE ce.assigned_advisor_id = sp.user_id AND ce.status = 'ACTIVE')::int current_supervisions
             FROM staff_profiles sp
             JOIN faculties f ON f.id = sp.faculty_id
             JOIN users u ON u.id = sp.user_id

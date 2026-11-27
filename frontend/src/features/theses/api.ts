@@ -75,6 +75,24 @@ export interface AdvisorStudentRow {
   eligibility_reason?: string | null;
 }
 
+export interface ReviewerStudentRow {
+  enrollment_id: string;
+  offering_id: string;
+  offering_name: string;
+  student_id: string;
+  student_name: string;
+  student_code: string;
+  class_code?: string | null;
+  student_email?: string | null;
+  assigned_advisor_id?: string | null;
+  advisor_name?: string | null;
+  assignment_id?: string | null;
+  topic_title?: string | null;
+  submission_status?: string | null;
+  reviewer_assignment_id?: string | null;
+  review_status?: string | null;
+}
+
 export const thesesApi = {
   async listTopics() {
     const res = await apiClient.get<ApiResponse<ThesisTopic[]>>('/thesis/topics');
@@ -98,6 +116,11 @@ export const thesesApi = {
 
   async listAdvisorStudents() {
     const res = await apiClient.get<ApiResponse<AdvisorStudentRow[]>>('/thesis/advisor/students');
+    return res.data.data;
+  },
+
+  async listReviewerStudents() {
+    const res = await apiClient.get<ApiResponse<ReviewerStudentRow[]>>('/thesis/reviewer/students');
     return res.data.data;
   },
 
