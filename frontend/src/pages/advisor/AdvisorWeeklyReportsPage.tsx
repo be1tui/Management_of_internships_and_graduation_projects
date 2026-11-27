@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { GitBranch, Lock } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { thesesApi } from '../../features/theses/api';
 import { formatDateTimeVN } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
@@ -8,6 +8,7 @@ import type { WeeklyReport, WeeklyReviewDecision } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
 import { LateFlagBadge, StatusBadge } from '../../components/common/StatusBadge';
 import { EntityDrawer } from '../../components/common/EntityDrawer';
+import { GithubEvidenceItem } from '../../components/common/GithubEvidenceItem';
 import { FilePreview } from '../../components/files/FilePreview';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Button } from '../../components/ui/button';
@@ -136,13 +137,13 @@ export function AdvisorWeeklyReportsPage() {
                   ev.type === 'FILE' && ev.file_name ? (
                     <FilePreview key={ev.id} fileId={ev.file_id ?? undefined} fileName={ev.file_name} />
                   ) : (
-                    <div
+                    <GithubEvidenceItem
                       key={ev.id}
-                      className="flex items-center gap-2 rounded-lg bg-slate-50 dark:bg-slate-950/60 px-2.5 py-1.5"
-                    >
-                      <GitBranch className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
-                      <span className="truncate font-mono">{ev.github_url}</span>
-                    </div>
+                      githubUrl={ev.github_url}
+                      branch={ev.branch}
+                      commitSha={ev.commit_sha}
+                      pullRequestUrl={ev.pull_request_url}
+                    />
                   ),
                 )}
 

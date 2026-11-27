@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, GitBranch, Lock, Send } from 'lucide-react';
+import { CalendarDays, Lock, Send } from 'lucide-react';
 import { thesesApi } from '../../features/theses/api';
 import { weeklyReportSchema, type WeeklyReportValues } from '../../lib/validators';
 import { formatDateTimeVN, formatDateVN } from '../../lib/format';
@@ -10,6 +10,7 @@ import { useToast } from '../../hooks/use-toast';
 import { PageHeader } from '../../components/common/PageHeader';
 import { LateFlagBadge, StatusBadge } from '../../components/common/StatusBadge';
 import { EmptyState } from '../../components/common/EmptyState';
+import { GithubEvidenceItem } from '../../components/common/GithubEvidenceItem';
 import { FileUploadDropzone, type UploadedFileItem } from '../../components/files/FileUploadDropzone';
 import { FilePreview } from '../../components/files/FilePreview';
 import { Button } from '../../components/ui/button';
@@ -269,16 +270,13 @@ export function WeeklyReportsPage() {
                               ev.type === 'FILE' && ev.file_name ? (
                                 <FilePreview key={ev.id} fileId={ev.file_id ?? undefined} fileName={ev.file_name} />
                               ) : (
-                                <div
+                                <GithubEvidenceItem
                                   key={ev.id}
-                                  className="flex items-center gap-2 rounded-lg bg-slate-50 dark:bg-slate-950/60 px-2.5 py-1.5"
-                                >
-                                  <GitBranch className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
-                                  <span className="truncate font-mono">{ev.github_url}</span>
-                                  {ev.commit_sha && (
-                                    <span className="text-slate-400">@{ev.commit_sha}</span>
-                                  )}
-                                </div>
+                                  githubUrl={ev.github_url}
+                                  branch={ev.branch}
+                                  commitSha={ev.commit_sha}
+                                  pullRequestUrl={ev.pull_request_url}
+                                />
                               ),
                             )}
                           </div>

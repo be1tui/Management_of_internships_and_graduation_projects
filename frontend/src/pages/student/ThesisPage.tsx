@@ -14,6 +14,7 @@ import { useToast } from '../../hooks/use-toast';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Stepper, type StepItem } from '../../components/common/Stepper';
+import { GithubEvidenceItem } from '../../components/common/GithubEvidenceItem';
 import { FileUploadDropzone, type UploadedFileItem } from '../../components/files/FileUploadDropzone';
 import { FilePreview } from '../../components/files/FilePreview';
 import { Button } from '../../components/ui/button';
@@ -496,10 +497,7 @@ export function ThesisPage() {
                     <SimilarityButton versionId={v.id} title={`Phiên bản v${v.revision_no}`} action="STUDENT_EXPLANATION" />
                     {v.slide_file_name && <FilePreview fileId={v.slide_file_id ?? undefined} fileName={v.slide_file_name} />}
                     {v.github_url && (
-                      <p className="text-slate-600 dark:text-slate-300">
-                        GitHub: <span className="font-mono">{v.github_url}</span>
-                        {v.commit_sha ? ` (commit ${v.commit_sha})` : ''}
-                      </p>
+                      <GithubEvidenceItem githubUrl={v.github_url} commitSha={v.commit_sha} />
                     )}
                   </div>
                 ))}
