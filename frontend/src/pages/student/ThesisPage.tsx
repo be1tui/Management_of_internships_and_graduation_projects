@@ -488,14 +488,14 @@ export function ThesisPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <Card className="lg:col-span-2">
             <CardHeader>
-              <h2 className="text-sm font-semibold">Đề xuất đề tài mới (Kèm file đặc tả .DOCX)</h2>
+              <h2 className="text-sm font-semibold">Đề xuất đề tài mới (Kèm file đặc tả .DOCX / .PDF)</h2>
             </CardHeader>
             <CardContent>
               <form
                 onSubmit={handleSubmit((vals) => {
                   if (docxFiles.length === 0) {
                     toast({
-                      title: 'Thiếu file đặc tả đề tài (.DOCX)',
+                      title: 'Thiếu file đặc tả đề tài (.DOCX hoặc .PDF)',
                       variant: 'warning',
                     });
                     return;
@@ -571,7 +571,7 @@ export function ThesisPage() {
 
                 <FileUploadDropzone
                   category="TOPIC_DOCX"
-                  label="Tệp đề cương chi tiết (.DOCX)"
+                  label="Tệp đề cương chi tiết (.DOCX / .PDF)"
                   files={docxFiles}
                   onChange={setDocxFiles}
                 />

@@ -242,10 +242,13 @@ export const UPLOAD_RULES: Record<
     label: 'PDF hoặc DOCX (tối đa 10 MB)',
   },
   TOPIC_DOCX: {
-    extensions: ['.docx'],
-    mimes: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    extensions: ['.docx', '.pdf'],
+    mimes: [
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/pdf',
+    ],
     maxBytes: 20 * 1024 * 1024,
-    label: 'DOCX đặc tả đề tài (tối đa 20 MB)',
+    label: 'DOCX hoặc PDF đặc tả đề tài (tối đa 20 MB)',
   },
   COMPANY_FORM: {
     extensions: ['.pdf', '.png', '.jpg', '.jpeg', '.docx'],
@@ -316,7 +319,7 @@ export function validateFileUpload(
     return { valid: false, reason: `Định dạng tệp không hợp lệ. Chấp nhận: ${rule.label}.` };
   }
 
-  if (mimeType && !rule.mimes.includes(mimeType)) {
+  if (mimeType && mimeType !== 'application/octet-stream' && !rule.mimes.includes(mimeType)) {
     return { valid: false, reason: `Loại MIME "${mimeType}" không khớp định dạng cho phép.` };
   }
 

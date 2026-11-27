@@ -309,11 +309,11 @@ def create_proposal(db, principal, payload):
         raise DomainError(404, "FILE_NOT_FOUND", "Không tìm thấy file thuyết minh đề tài của bạn")
     if docx["status"] != "READY" or docx["scanned_at"] is None:
         raise DomainError(409, "FILE_NOT_READY", "File thuyết minh chưa quét đạt an toàn")
-    if (
-        docx["mime_type"]
-        != "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    ):
-        raise DomainError(422, "DOC_TYPE", "File thuyết minh đề tài phải là DOCX")
+    if docx["mime_type"] not in {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/pdf",
+    }:
+        raise DomainError(422, "DOC_TYPE", "File thuyết minh đề tài phải là DOCX hoặc PDF")
 
     new_status = "SUBMITTED" if payload.submit_now else "DRAFT"
 

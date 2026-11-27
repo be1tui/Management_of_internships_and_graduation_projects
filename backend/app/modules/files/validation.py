@@ -23,7 +23,7 @@ MIMES = {
 }
 RULES = {
     "CV": ({".pdf", ".docx"}, 10 * MB),
-    "TOPIC_DOCX": ({".docx"}, 20 * MB),
+    "TOPIC_DOCX": ({".docx", ".pdf"}, 20 * MB),
     "COMPANY_FORM": ({".pdf", ".docx", ".png", ".jpg", ".jpeg"}, 15 * MB),
     "REPORT": ({".pdf", ".docx"}, 30 * MB),
     "WEEKLY_EVIDENCE": ({".pdf", ".docx", ".png", ".jpg", ".jpeg", ".zip"}, 30 * MB),

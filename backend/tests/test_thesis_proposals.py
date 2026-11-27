@@ -149,14 +149,7 @@ def test_proposal_full_workflow_revision_acl_and_assignment_creation(client, db,
     assert wrong_adv.status_code == 409
     assert wrong_adv.json()["error"]["code"] == "ADVISOR_LOCKED_BY_FACULTY"
 
-    # Non-DOCX rejected with 422
-    bad_file = client.post(
-        f"{BASE}/proposals",
-        json=proposal_body(adv1["id"], thesis_setup["pdf_file"]["id"]),
-    )
-    assert bad_file.status_code == 422
-
-    # Student submits proposal v1
+    # Student submits proposal v1 using DOCX (and PDF is also accepted for proposals)
     created = client.post(
         f"{BASE}/proposals",
         json=proposal_body(adv1["id"], thesis_setup["docx_file"]["id"]),
@@ -348,9 +341,9 @@ def test_faculty_bulk_assign_reviewer_rule_and_auto_reviewer(client, db, thesis_
         == 2
     )
 
-    # Student can propose without specifying advisor_id (auto-uses Khoa's assigned advisor)
+    # Student can propose using PDF without specifying advisor_id (auto-uses Khoa's assigned advisor)
     login(client, student)
-    body = proposal_body(adv1["id"], thesis_setup["docx_file"]["id"])
+    body = proposal_body(adv1["id"], thesis_setup["pdf_file"]["id"])
     body.pop("advisor_id", None)
     p = client.post(f"{BASE}/proposals", json=body)
     assert p.status_code == 201, p.text
