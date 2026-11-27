@@ -9,6 +9,7 @@ from app.core.exceptions import DomainError
 from app.core.permissions import lock_actor
 from app.modules.academic.catalog_changes import with_revision
 from app.modules.internships.external_service import faculty_scope
+from app.modules.theses.assignment_service import _notify
 
 SELECT_PROPOSAL = """
 SELECT tp.*,
@@ -497,6 +498,14 @@ def create_proposal(db, principal, payload):
         )
 
     result = _attach_versions(db, [_row_to_dict(_get_proposal(db, proposal_id))])[0]
+    if payload.submit_now:
+        _notify(
+            db,
+            assigned_advisor_id,
+            "THESIS_PROPOSAL_SUBMITTED",
+            f"Sinh viên {result['student_name']} ({result['student_code']}) đã nộp đề xuất đề tài: {payload.proposed_title}",
+            {"proposal_id": str(proposal_id), "revision_no": result.get("revision_no")},
+        )
     db.commit()
     return result
 
@@ -542,6 +551,18 @@ def advisor_review_proposal(db, principal, proposal_id, payload):
         payload.reason or "GVHD thông qua đề xuất đề tài",
     )
     result = _attach_versions(db, [_row_to_dict(_get_proposal(db, proposal_id))])[0]
+    decision_subjects = {
+        "ADVISOR_APPROVED": "GVHD đã duyệt đề xuất đề tài (Cấp 1) và trình Khoa",
+        "CHANGES_REQUESTED": "GVHD yêu cầu chỉnh sửa đề xuất đề tài",
+        "REJECTED": "GVHD đã từ chối đề xuất đề tài",
+    }
+    _notify(
+        db,
+        before["student_id"],
+        "THESIS_PROPOSAL_ADVISOR_REVIEWED",
+        decision_subjects.get(payload.decision, "GVHD đã thẩm định đề xuất đề tài"),
+        {"proposal_id": str(proposal_id), "decision": payload.decision, "reason": payload.reason},
+    )
     db.commit()
     return result
 
@@ -593,6 +614,20 @@ def faculty_approve_proposal(db, principal, proposal_id, payload):
             payload.reason,
         )
         result = _attach_versions(db, [_row_to_dict(_get_proposal(db, proposal_id))])[0]
+        _notify(
+            db,
+            before["student_id"],
+            "THESIS_PROPOSAL_REJECTED",
+            "Khoa đã từ chối đề xuất đề tài ĐATN",
+            {"proposal_id": str(proposal_id), "reason": payload.reason},
+        )
+        _notify(
+            db,
+            before["advisor_id"],
+            "THESIS_PROPOSAL_REJECTED",
+            f"Khoa đã từ chối đề xuất đề tài của sinh viên {before['student_name']} ({before['student_code']})",
+            {"proposal_id": str(proposal_id), "reason": payload.reason},
+        )
         db.commit()
         return result
 

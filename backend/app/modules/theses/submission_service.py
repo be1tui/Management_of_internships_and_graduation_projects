@@ -14,7 +14,7 @@ from app.modules.ai.operations import maybe_enqueue_submission
 from app.modules.ai.parser import QAParserSettings
 from app.modules.ai.reports import require_verify
 from app.modules.internships.external_service import faculty_scope
-from app.modules.theses.assignment_service import get_assignment
+from app.modules.theses.assignment_service import _notify, get_assignment
 
 SELECT_SUBMISSION = """
 SELECT ts.*,
@@ -248,6 +248,21 @@ def submit_thesis_final(db, principal, assignment_id, payload):
     result = get_thesis_submission(db, principal, assignment_id)
     if similarity:
         result["similarity"] = similarity
+    _notify(
+        db,
+        assignment["advisor_id"],
+        "THESIS_SUBMISSION_SUBMITTED",
+        f"Sinh viên {assignment['student_name']} ({assignment['student_code']}) đã nộp quyển ĐATN cuối kỳ (v{next_rev})",
+        {"assignment_id": str(assignment_id), "submission_id": str(sub_id), "version_id": str(ver_id)},
+    )
+    if pre_rev and pre_rev["assigned_reviewer_id"] and pre_rev["assigned_reviewer_id"] != pre_rev["advisor_id"]:
+        _notify(
+            db,
+            pre_rev["assigned_reviewer_id"],
+            "REVIEWER_ASSIGNED",
+            f"Sinh viên {assignment['student_name']} ({assignment['student_code']}) đã nộp quyển ĐATN — mời bạn phản biện",
+            {"assignment_id": str(assignment_id), "submission_version_id": str(ver_id)},
+        )
     db.commit()
     return result
 

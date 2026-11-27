@@ -141,6 +141,7 @@ export function AppShell() {
     queryKey: ['notifications', me?.user.id],
     queryFn: () => notificationsApi.list(),
     enabled: Boolean(me),
+    refetchInterval: 30_000,
   });
 
   const markReadMutation = useMutation({

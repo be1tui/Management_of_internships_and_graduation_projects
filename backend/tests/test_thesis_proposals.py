@@ -269,6 +269,20 @@ def test_proposal_full_workflow_revision_acl_and_assignment_creation(client, db,
         )
         == 1
     )
+    assert (
+        db.scalar(
+            text("SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='THESIS_PROPOSAL_SUBMITTED'"),
+            {"uid": adv1["id"]},
+        )
+        == 2
+    )
+    assert (
+        db.scalar(
+            text("SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='THESIS_PROPOSAL_ADVISOR_REVIEWED'"),
+            {"uid": student["id"]},
+        )
+        == 2
+    )
 
     # Topics endpoint lists the approved topic
     login(client, student)
@@ -392,6 +406,20 @@ def test_faculty_bulk_assign_reviewer_rule_and_auto_reviewer(client, db, thesis_
         {"svid": sv_id},
     )
     assert str(assigned_rev) == str(adv2["id"])
+    assert (
+        db.scalar(
+            text("SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='THESIS_SUBMISSION_SUBMITTED'"),
+            {"uid": adv1["id"]},
+        )
+        == 1
+    )
+    assert (
+        db.scalar(
+            text("SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='REVIEWER_ASSIGNED'"),
+            {"uid": adv2["id"]},
+        )
+        >= 2
+    )
 
     # Faculty re-applies/updates reviewer after submission without SQL error
     login(client, thesis_setup["faculty"])

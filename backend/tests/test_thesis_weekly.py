@@ -198,3 +198,17 @@ def test_assignment_reassign_weekly_versions_review_and_eligibility(client, db, 
         db.scalar(text("SELECT count(*) FROM notifications WHERE type='WEEKLY_REPORT_REVIEWED'"))
         == 2
     )
+    assert (
+        db.scalar(
+            text("SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='WEEKLY_REPORT_SUBMITTED'"),
+            {"uid": adv2["id"]},
+        )
+        == 2
+    )
+    assert (
+        db.scalar(
+            text("SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='DEFENSE_ELIGIBILITY_SET'"),
+            {"uid": student["id"]},
+        )
+        == 1
+    )

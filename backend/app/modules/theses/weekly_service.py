@@ -9,7 +9,7 @@ from sqlalchemy import text
 from app.core.exceptions import DomainError
 from app.core.permissions import lock_actor
 from app.modules.internships.external_service import faculty_scope
-from app.modules.theses.assignment_service import get_assignment
+from app.modules.theses.assignment_service import _notify, get_assignment
 
 SELECT_WEEKLY = """
 SELECT wr.*,
@@ -310,6 +310,14 @@ def create_weekly_version(db, principal, assignment_id, week_no, payload):
     )
     row = db.execute(text(SELECT_WEEKLY + " WHERE wr.id=:rid"), {"rid": report_id}).mappings().one()
     result = _enrich_report(db, row)
+    if payload.submit_now:
+        _notify(
+            db,
+            assignment["advisor_id"],
+            "WEEKLY_REPORT_SUBMITTED",
+            f"Sinh viên {assignment['student_name']} ({assignment['student_code']}) đã nộp báo cáo Tuần {week_no}",
+            {"assignment_id": str(assignment_id), "report_id": str(report_id), "week_no": week_no},
+        )
     db.commit()
     return result
 

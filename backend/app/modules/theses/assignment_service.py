@@ -284,6 +284,22 @@ def set_defense_eligibility(db, principal, assignment_id, payload):
         {"defense_eligibility": payload.defense_eligibility},
         payload.reason,
     )
+    elig_msg = (
+        "GVHD đã xác nhận bạn đủ điều kiện bảo vệ ĐATN (READY)"
+        if payload.defense_eligibility == "READY"
+        else f"GVHD đánh dấu bạn chưa đủ điều kiện bảo vệ (NOT_READY): {payload.reason}"
+    )
+    _notify(
+        db,
+        before["student_id"],
+        "DEFENSE_ELIGIBILITY_SET",
+        elig_msg,
+        {
+            "assignment_id": str(assignment_id),
+            "defense_eligibility": payload.defense_eligibility,
+            "reason": payload.reason,
+        },
+    )
     result = _row_to_dict(get_assignment(db, assignment_id))
     db.commit()
     return result
