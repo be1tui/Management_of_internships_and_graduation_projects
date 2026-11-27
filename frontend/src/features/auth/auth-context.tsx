@@ -122,7 +122,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const tokens = await authApi.login({ identifier, password });
       setAccessToken(tokens.access_token);
       const payload = await authApi.getMe();
-      queryClient.removeQueries({ queryKey: ['similarity'] });
+      queryClient.clear();
       setSessionRevision((revision) => revision + 1);
       setMe(payload);
       if (payload.settings?.theme) {

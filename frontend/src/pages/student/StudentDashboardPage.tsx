@@ -59,7 +59,7 @@ export function StudentDashboardPage() {
   });
 
   const { data: myStaff } = useQuery({
-    queryKey: ['thesis-my-staff'],
+    queryKey: ['thesis-my-staff', me?.user.id],
     queryFn: () => thesesApi.getMyStaff(),
     enabled: Boolean(data?.enrollment),
   });

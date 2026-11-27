@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, CheckCircle2, Info, Mail, Phone } from 'lucide-react';
+import { BookOpen, CheckCircle2, Info, Mail, Phone, UserCheck } from 'lucide-react';
+import { useAuth } from '../../features/auth/auth-context';
 import { thesesApi } from '../../features/theses/api';
 import { DraftPanel } from '../../features/similarity/DraftPanel';
 import { SimilarityButton } from '../../features/similarity/ReportPanel';
@@ -21,6 +22,7 @@ import { FormField, Input, Textarea } from '../../components/ui/input';
 
 export function ThesisPage() {
   const { toast } = useToast();
+  const { me } = useAuth();
   const queryClient = useQueryClient();
   const similarityScope = useSimilarityScope();
 
@@ -47,7 +49,7 @@ export function ThesisPage() {
   });
 
   const { data: myStaff } = useQuery({
-    queryKey: ['thesis-my-staff'],
+    queryKey: ['thesis-my-staff', me?.user.id],
     queryFn: () => thesesApi.getMyStaff(),
   });
 
@@ -195,6 +197,102 @@ export function ThesisPage() {
           Hệ thống áp dụng mô hình đề tài cá nhân (1 sinh viên / 1 đề tài) và yêu cầu đặc tả chi tiết định dạng <strong>.DOCX</strong> khi nộp đề xuất mới hoặc sửa đổi đề tài.
         </span>
       </div>
+
+      {/* Khoa-assigned Advisor & Reviewer Card (always visible at top before proposal approval) */}
+      {!activeAssignment && (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <UserCheck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+              <h2 className="text-base font-semibold">Giảng viên được Khoa phân công</h2>
+            </div>
+            {myStaff?.offering_name && (
+              <span className="text-xs text-slate-500">{myStaff.offering_name}</span>
+            )}
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Giảng viên hướng dẫn (GVHD)
+              </p>
+              {myStaff?.assigned_advisor ? (
+                <>
+                  <p className="font-semibold text-slate-900 dark:text-slate-100">
+                    {myStaff.assigned_advisor.title ? `${myStaff.assigned_advisor.title} ` : ''}
+                    {myStaff.assigned_advisor.full_name}
+                  </p>
+                  {myStaff.assigned_advisor.expertise && (
+                    <p className="text-xs text-slate-500">{myStaff.assigned_advisor.expertise}</p>
+                  )}
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300 pt-1">
+                    {myStaff.assigned_advisor.email && (
+                      <a
+                        className="inline-flex items-center gap-1 text-indigo-600 hover:underline dark:text-indigo-400"
+                        href={`mailto:${myStaff.assigned_advisor.email}`}
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                        {myStaff.assigned_advisor.email}
+                      </a>
+                    )}
+                    {myStaff.assigned_advisor.phone && (
+                      <a
+                        className="inline-flex items-center gap-1 text-indigo-600 hover:underline dark:text-indigo-400"
+                        href={`tel:${myStaff.assigned_advisor.phone}`}
+                      >
+                        <Phone className="h-3.5 w-3.5" />
+                        {myStaff.assigned_advisor.phone}
+                      </a>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                  Khoa chưa phân công Giảng viên hướng dẫn cho bạn.
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Giảng viên phản biện độc lập (GVPB)
+              </p>
+              {myStaff?.assigned_reviewer ? (
+                <>
+                  <p className="font-semibold text-slate-900 dark:text-slate-100">
+                    {myStaff.assigned_reviewer.title ? `${myStaff.assigned_reviewer.title} ` : ''}
+                    {myStaff.assigned_reviewer.full_name}
+                  </p>
+                  {myStaff.assigned_reviewer.expertise && (
+                    <p className="text-xs text-slate-500">{myStaff.assigned_reviewer.expertise}</p>
+                  )}
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300 pt-1">
+                    {myStaff.assigned_reviewer.email && (
+                      <a
+                        className="inline-flex items-center gap-1 text-indigo-600 hover:underline dark:text-indigo-400"
+                        href={`mailto:${myStaff.assigned_reviewer.email}`}
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                        {myStaff.assigned_reviewer.email}
+                      </a>
+                    )}
+                    {myStaff.assigned_reviewer.phone && (
+                      <a
+                        className="inline-flex items-center gap-1 text-indigo-600 hover:underline dark:text-indigo-400"
+                        href={`tel:${myStaff.assigned_reviewer.phone}`}
+                      >
+                        <Phone className="h-3.5 w-3.5" />
+                        {myStaff.assigned_reviewer.phone}
+                      </a>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-slate-400">Khoa chưa phân công Giảng viên phản biện.</p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Active Assignment */}
       {activeAssignment && (
