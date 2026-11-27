@@ -102,12 +102,14 @@ export function ThesisPage() {
       return thesesApi.createProposal({
         advisor_id: myStaff.assigned_advisor.user_id,
         proposed_title: vals.proposed_title,
-        objectives: vals.problem_statement
-          ? `${vals.objectives}\n\nVấn đề giải quyết: ${vals.problem_statement}`
-          : vals.objectives,
+        english_title: vals.english_title || undefined,
+        problem_statement: vals.problem_statement,
+        objectives: vals.objectives,
         scope: vals.scope,
         features: vals.features,
         technology_stack: vals.technology_stack,
+        keywords: vals.keywords,
+        preliminary_plan: vals.preliminary_plan,
         docx_file_id: docxFiles[0].file_id,
         submit_now: true,
       });

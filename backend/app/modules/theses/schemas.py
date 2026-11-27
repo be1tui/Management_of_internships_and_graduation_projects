@@ -13,16 +13,28 @@ class ProposalCreate(Input):
 
     advisor_id: UUID | None = None
     proposed_title: str = Field(min_length=5, max_length=255)
+    english_title: str | None = Field(default=None, max_length=300)
+    problem_statement: str | None = Field(default=None, max_length=5000)
     objectives: str = Field(min_length=10, max_length=5000)
     scope: str = Field(min_length=5, max_length=5000)
     features: str | None = Field(default=None, max_length=5000)
     technology_stack: str | None = Field(default=None, max_length=2000)
+    keywords: str | None = Field(default=None, max_length=1000)
+    preliminary_plan: str | None = Field(default=None, max_length=5000)
     docx_file_id: UUID
     enrollment_id: UUID | None = None
     submit_now: bool = True
     proposal_id: UUID | None = None
 
-    @field_validator("features", "technology_stack", mode="before")
+    @field_validator(
+        "english_title",
+        "problem_statement",
+        "features",
+        "technology_stack",
+        "keywords",
+        "preliminary_plan",
+        mode="before",
+    )
     @classmethod
     def blanks(cls, v):
         return None if isinstance(v, str) and not v.strip() else v

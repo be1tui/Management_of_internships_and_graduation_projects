@@ -23,10 +23,14 @@ SELECT tp.*,
     adv.staff_code advisor_code,
     v.revision_no,
     v.proposed_title,
+    v.english_title,
+    v.problem_statement,
     v.objectives,
     v.scope AS topic_scope,
     v.features,
     v.technology_stack,
+    v.keywords,
+    v.preliminary_plan,
     v.docx_file_id,
     v.submitted_at,
     f.original_name docx_file_name,
@@ -54,7 +58,9 @@ def _attach_versions(db, items: list[dict]) -> list[dict]:
         db.execute(
             text(
                 """SELECT v.id, v.proposal_id, v.revision_no, v.proposed_title,
+                          v.english_title, v.problem_statement,
                           v.objectives, v.scope, v.features, v.technology_stack,
+                          v.keywords, v.preliminary_plan,
                           v.docx_file_id, v.submitted_at, v.created_at,
                           f.original_name AS docx_file_name, f.status AS docx_file_status
                    FROM topic_proposal_versions v
@@ -373,11 +379,13 @@ def create_proposal(db, principal, payload):
         db.execute(
             text(
                 """INSERT INTO topic_proposal_versions(
-                    id, proposal_id, revision_no, proposed_title, objectives, scope,
-                    features, technology_stack, docx_file_id, created_by, submitted_at
+                    id, proposal_id, revision_no, proposed_title, english_title, problem_statement,
+                    objectives, scope, features, technology_stack, keywords, preliminary_plan,
+                    docx_file_id, created_by, submitted_at
                 ) VALUES (
-                    :vid, :pid, :rev, :title, :obj, :scope,
-                    :feat, :tech, :fid, :actor, :sub_at
+                    :vid, :pid, :rev, :title, :eng_title, :prob,
+                    :obj, :scope, :feat, :tech, :kw, :plan,
+                    :fid, :actor, :sub_at
                 )"""
             ),
             {
@@ -385,10 +393,14 @@ def create_proposal(db, principal, payload):
                 "pid": proposal_id,
                 "rev": next_rev,
                 "title": payload.proposed_title,
+                "eng_title": payload.english_title,
+                "prob": payload.problem_statement,
                 "obj": payload.objectives,
                 "scope": payload.scope,
                 "feat": payload.features,
                 "tech": payload.technology_stack,
+                "kw": payload.keywords,
+                "plan": payload.preliminary_plan,
                 "fid": payload.docx_file_id,
                 "actor": principal.user_id,
                 "sub_at": db.scalar(text("SELECT now()")) if payload.submit_now else None,
@@ -445,21 +457,27 @@ def create_proposal(db, principal, payload):
         db.execute(
             text(
                 """INSERT INTO topic_proposal_versions(
-                    id, proposal_id, revision_no, proposed_title, objectives, scope,
-                    features, technology_stack, docx_file_id, created_by, submitted_at
+                    id, proposal_id, revision_no, proposed_title, english_title, problem_statement,
+                    objectives, scope, features, technology_stack, keywords, preliminary_plan,
+                    docx_file_id, created_by, submitted_at
                 ) VALUES (
-                    :vid, :pid, 1, :title, :obj, :scope,
-                    :feat, :tech, :fid, :actor, :sub_at
+                    :vid, :pid, 1, :title, :eng_title, :prob,
+                    :obj, :scope, :feat, :tech, :kw, :plan,
+                    :fid, :actor, :sub_at
                 )"""
             ),
             {
                 "vid": version_id,
                 "pid": proposal_id,
                 "title": payload.proposed_title,
+                "eng_title": payload.english_title,
+                "prob": payload.problem_statement,
                 "obj": payload.objectives,
                 "scope": payload.scope,
                 "feat": payload.features,
                 "tech": payload.technology_stack,
+                "kw": payload.keywords,
+                "plan": payload.preliminary_plan,
                 "fid": payload.docx_file_id,
                 "actor": principal.user_id,
                 "sub_at": db.scalar(text("SELECT now()")) if payload.submit_now else None,
@@ -607,7 +625,7 @@ def faculty_approve_proposal(db, principal, proposal_id, payload):
             "desc": before["objectives"],
             "creator": before["student_id"],
             "scope": before["topic_scope"],
-            "tech": before["technology_stack"],
+            "tech": before["keywords"] or before["technology_stack"],
         },
     )
     assignment_id = uuid4()

@@ -5920,6 +5920,50 @@
       null
     ],
     [
+      "topic_proposal_versions",
+      "english_title",
+      14,
+      "character varying(300)",
+      false,
+      null,
+      "",
+      "",
+      "default"
+    ],
+    [
+      "topic_proposal_versions",
+      "problem_statement",
+      15,
+      "text",
+      false,
+      null,
+      "",
+      "",
+      "default"
+    ],
+    [
+      "topic_proposal_versions",
+      "keywords",
+      16,
+      "text",
+      false,
+      null,
+      "",
+      "",
+      "default"
+    ],
+    [
+      "topic_proposal_versions",
+      "preliminary_plan",
+      17,
+      "text",
+      false,
+      null,
+      "",
+      "",
+      "default"
+    ],
+    [
       "topic_proposals",
       "id",
       1,

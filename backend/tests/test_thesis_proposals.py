@@ -89,10 +89,14 @@ def proposal_body(advisor_id, docx_id, **extra):
     data = {
         "advisor_id": str(advisor_id),
         "proposed_title": "Xây dựng hệ thống quản lý đồ án tốt nghiệp",
+        "english_title": "Building a Graduation Thesis Management System",
+        "problem_statement": "Quy trình quản lý đồ án hiện nay còn thủ công và rời rạc",
         "objectives": "Số hóa toàn bộ quy trình thực tập và đồ án tốt nghiệp",
         "scope": "Sinh viên, Giảng viên hướng dẫn, Khoa và Doanh nghiệp",
         "features": "Quản lý đề tài, báo cáo tuần, phản biện và hội đồng",
         "technology_stack": "FastAPI, PostgreSQL, React",
+        "keywords": "DATN, FastAPI, PostgreSQL",
+        "preliminary_plan": "Tuần 1-4 phân tích, Tuần 5-10 cài đặt, Tuần 11-12 kiểm thử",
         "docx_file_id": str(docx_id),
         "submit_now": True,
     }
@@ -158,6 +162,10 @@ def test_proposal_full_workflow_revision_acl_and_assignment_creation(client, db,
     p1 = created.json()["data"]
     assert p1["status"] == "SUBMITTED" and p1["revision_no"] == 1
     assert len(p1["versions"]) == 1 and p1["versions"][0]["proposed_title"] == p1["proposed_title"]
+    assert p1["versions"][0]["english_title"] == "Building a Graduation Thesis Management System"
+    assert p1["versions"][0]["keywords"] == "DATN, FastAPI, PostgreSQL"
+    assert p1["versions"][0]["problem_statement"] is not None
+    assert p1["versions"][0]["preliminary_plan"] is not None
 
     # Advisor 2 (not assigned) cannot review -> 404
     login(client, adv2)

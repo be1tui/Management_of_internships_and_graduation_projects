@@ -188,10 +188,14 @@ export const thesesApi = {
   async createProposal(payload: {
     advisor_id?: string;
     proposed_title: string;
+    english_title?: string;
+    problem_statement?: string;
     objectives: string;
     scope: string;
     features?: string;
     technology_stack?: string;
+    keywords?: string;
+    preliminary_plan?: string;
     docx_file_id: string;
     enrollment_id?: string;
     submit_now?: boolean;

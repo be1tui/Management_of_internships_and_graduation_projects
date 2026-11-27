@@ -149,9 +149,14 @@ export function AdvisorProposalsPage() {
                 <StatusBadge status={selected.status} />
               </div>
               <div className="space-y-2 rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 leading-relaxed">
+                {latest.english_title && (
+                  <p>
+                    <strong>Tên tiếng Anh:</strong> {latest.english_title}
+                  </p>
+                )}
                 {latest.problem_statement && (
                   <p>
-                    <strong>Bài toán:</strong> {latest.problem_statement}
+                    <strong>Bài toán đặt ra:</strong> {latest.problem_statement}
                   </p>
                 )}
                 <p>
@@ -160,12 +165,26 @@ export function AdvisorProposalsPage() {
                 <p>
                   <strong>Phạm vi:</strong> {latest.scope}
                 </p>
-                <p>
-                  <strong>Chức năng chính:</strong> {latest.features}
-                </p>
-                <p>
-                  <strong>Công nghệ:</strong> {latest.technology_stack}
-                </p>
+                {latest.features && (
+                  <p>
+                    <strong>Chức năng chính:</strong> {latest.features}
+                  </p>
+                )}
+                {latest.technology_stack && (
+                  <p>
+                    <strong>Công nghệ:</strong> {latest.technology_stack}
+                  </p>
+                )}
+                {latest.keywords && (
+                  <p>
+                    <strong>Từ khóa:</strong> {latest.keywords}
+                  </p>
+                )}
+                {latest.preliminary_plan && (
+                  <p>
+                    <strong>Kế hoạch sơ bộ:</strong> {latest.preliminary_plan}
+                  </p>
+                )}
               </div>
               <FilePreview fileId={latest.docx_file_id} fileName={latest.docx_file_name} />
             </div>
