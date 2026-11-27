@@ -97,6 +97,15 @@ def _cell_str(value) -> str:
     return str(value).strip()
 
 
+def _decode_csv(content: bytes) -> str:
+    for encoding in ("utf-8-sig", "utf-16", "cp1258", "cp1252"):
+        try:
+            return content.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    raise UnicodeError("Unsupported CSV encoding")
+
+
 def _parse_rows(filename: str, content: bytes) -> list[tuple[int, list[str]]]:
     if not content or len(content) > MAX_BYTES:
         raise DomainError(422, "IMPORT_SIZE", "File import phải từ 1 byte đến 2 MB")
@@ -104,15 +113,18 @@ def _parse_rows(filename: str, content: bytes) -> list[tuple[int, list[str]]]:
     try:
         lower = filename.lower()
         if lower.endswith(".csv"):
-            reader = csv.reader(io.StringIO(content.decode("utf-8-sig")), strict=True)
+            reader = csv.reader(io.StringIO(_decode_csv(content)), strict=True)
             for idx, line in enumerate(reader, 1):
-                if idx > MAX_ROWS + 1:
-                    raise ValueError("Too many rows")
-                if not line or not any(c.strip() for c in line):
+                cells = [c.strip() for c in line]
+                while len(cells) > MAX_COLS and not cells[-1]:
+                    cells.pop()
+                if not cells or not any(cells):
                     continue
-                if len(line) > MAX_COLS:
+                if len(cells) > MAX_COLS:
                     raise ValueError("Too many columns")
-                raw_rows.append((idx, [c.strip() for c in line]))
+                if len(raw_rows) >= MAX_ROWS + 1:
+                    raise ValueError("Too many rows")
+                raw_rows.append((idx, cells))
         elif lower.endswith(".xlsx"):
             with ZipFile(io.BytesIO(content)) as archive:
                 entries = archive.infolist()
@@ -132,18 +144,22 @@ def _parse_rows(filename: str, content: bytes) -> list[tuple[int, list[str]]]:
             )
             try:
                 sheet = book.worksheets[0]
-                if (sheet.max_row or 0) > MAX_ROWS + 1 or (sheet.max_column or 0) > MAX_COLS:
-                    raise ValueError("Worksheet exceeds row/column limit")
                 for idx, cells in enumerate(
-                    sheet.iter_rows(max_row=MAX_ROWS + 1, max_col=MAX_COLS), 1
+                    sheet.iter_rows(max_row=MAX_ROWS + 2, max_col=MAX_COLS + 5), 1
                 ):
                     if any(cell.data_type == "f" for cell in cells):
                         raise ValueError("Formula cells are not accepted")
                     vals = [_cell_str(cell.value) for cell in cells]
                     if any(v.startswith("=") for v in vals):
                         raise ValueError("Formula cells are not accepted")
+                    while len(vals) > MAX_COLS and not vals[-1]:
+                        vals.pop()
                     if not any(vals):
                         continue
+                    if len(vals) > MAX_COLS:
+                        raise ValueError("Too many columns")
+                    if len(raw_rows) >= MAX_ROWS + 1:
+                        raise ValueError("Too many rows")
                     raw_rows.append((idx, vals))
             finally:
                 book.close()
