@@ -197,6 +197,42 @@ def submit_thesis_final(db, principal, assignment_id, payload):
         ),
         {"sid": sub_id, "vid": ver_id},
     )
+    pre_rev = (
+        db.execute(
+            text(
+                """SELECT ce.assigned_reviewer_id, ta.advisor_id
+                FROM thesis_assignments ta
+                JOIN course_enrollments ce ON ce.id = ta.enrollment_id
+                WHERE ta.id = :aid"""
+            ),
+            {"aid": assignment_id},
+        )
+        .mappings()
+        .first()
+    )
+    if (
+        pre_rev
+        and pre_rev["assigned_reviewer_id"] is not None
+        and pre_rev["assigned_reviewer_id"] != pre_rev["advisor_id"]
+        and not db.scalar(
+            text(
+                "SELECT EXISTS(SELECT 1 FROM reviewer_assignments WHERE assignment_id=:aid AND submission_version_id=:vid)"
+            ),
+            {"aid": assignment_id, "vid": ver_id},
+        )
+    ):
+        db.execute(
+            text(
+                """INSERT INTO reviewer_assignments(id, assignment_id, reviewer_id, submission_version_id, status)
+                VALUES (:id, :aid, :rid, :vid, 'ASSIGNED')"""
+            ),
+            {
+                "id": uuid4(),
+                "aid": assignment_id,
+                "rid": pre_rev["assigned_reviewer_id"],
+                "vid": ver_id,
+            },
+        )
     db.execute(
         text(
             """INSERT INTO audit_logs(actor_id,entity,entity_id,action,after_json)

@@ -11,7 +11,7 @@ from app.modules.auth.schemas import Input
 class ProposalCreate(Input):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    advisor_id: UUID
+    advisor_id: UUID | None = None
     proposed_title: str = Field(min_length=5, max_length=255)
     objectives: str = Field(min_length=10, max_length=5000)
     scope: str = Field(min_length=5, max_length=5000)
@@ -73,6 +73,39 @@ class ReassignAdvisorInput(Input):
 
     advisor_id: UUID
     reason: str = Field(default="Điều chỉnh giảng viên hướng dẫn", min_length=5, max_length=2000)
+
+
+class EnrollmentStaffAssignInput(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    advisor_id: UUID | None = None
+    reviewer_id: UUID | None = None
+    reason: str = Field(default="Khoa phân công giảng viên", min_length=3, max_length=2000)
+
+    @model_validator(mode="after")
+    def require_at_least_one(self):
+        if self.advisor_id is None and self.reviewer_id is None:
+            raise ValueError("Cần chọn ít nhất GVHD hoặc GVPB để phân công")
+        if self.advisor_id is not None and self.reviewer_id == self.advisor_id:
+            raise ValueError("Giảng viên phản biện không được trùng với giảng viên hướng dẫn")
+        return self
+
+
+class BulkAssignEnrollmentStaffInput(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    enrollment_ids: list[UUID] = Field(min_length=1, max_length=200)
+    advisor_id: UUID | None = None
+    reviewer_id: UUID | None = None
+    reason: str = Field(default="Khoa phân công hàng loạt", min_length=3, max_length=2000)
+
+    @model_validator(mode="after")
+    def require_at_least_one(self):
+        if self.advisor_id is None and self.reviewer_id is None:
+            raise ValueError("Cần chọn ít nhất GVHD hoặc GVPB để phân công")
+        if self.advisor_id is not None and self.reviewer_id == self.advisor_id:
+            raise ValueError("Giảng viên phản biện không được trùng với giảng viên hướng dẫn")
+        return self
 
 
 class DefenseEligibilityInput(Input):

@@ -16,7 +16,9 @@ from app.modules.theses import (
 from app.modules.theses.schemas import (
     AdvisorEvaluationCreate,
     AdvisorProposalReview,
+    BulkAssignEnrollmentStaffInput,
     DefenseEligibilityInput,
+    EnrollmentStaffAssignInput,
     FacultyProposalApprove,
     ProposalCreate,
     ReassignAdvisorInput,
@@ -120,6 +122,60 @@ def set_defense_eligibility(
     return {
         "data": assignment_service.set_defense_eligibility(db, principal, assignment_id, payload)
     }
+
+
+@router.get("/thesis/reviewers")
+def list_reviewers(
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": assignment_service.list_reviewers(db, principal)}
+
+
+@router.get("/thesis/my-staff")
+def get_my_staff(
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": assignment_service.get_student_my_staff(db, principal)}
+
+
+@router.get("/thesis/advisor/students")
+def list_advisor_students(
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": assignment_service.list_advisor_students(db, principal)}
+
+
+@router.get("/thesis/faculty/enrollments")
+def list_faculty_enrollments(
+    offering_id: UUID | None = None,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": assignment_service.list_faculty_enrollments(db, principal, offering_id)}
+
+
+@router.patch("/thesis/faculty/enrollments/{enrollment_id}/staff")
+def assign_enrollment_staff(
+    enrollment_id: UUID,
+    payload: EnrollmentStaffAssignInput,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {
+        "data": assignment_service.assign_enrollment_staff(db, principal, enrollment_id, payload)
+    }
+
+
+@router.post("/thesis/faculty/enrollments/bulk-assign")
+def bulk_assign_enrollment_staff(
+    payload: BulkAssignEnrollmentStaffInput,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": assignment_service.bulk_assign_enrollment_staff(db, principal, payload)}
 
 
 @router.get("/thesis/assignments/{assignment_id}/weekly-calendar")

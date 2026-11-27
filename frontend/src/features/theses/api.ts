@@ -13,6 +13,68 @@ import type {
   WeeklyReviewDecision,
 } from '../../types';
 
+export interface AssignedStaffMember {
+  user_id: string;
+  full_name: string;
+  email?: string | null;
+  phone?: string | null;
+  staff_code?: string | null;
+  title?: string | null;
+  expertise?: string | null;
+}
+
+export interface StudentMyStaff {
+  enrollment_id: string;
+  offering_id: string;
+  offering_name: string;
+  assigned_advisor: AssignedStaffMember | null;
+  assigned_reviewer: AssignedStaffMember | null;
+}
+
+export interface FacultyEnrollmentRow {
+  enrollment_id: string;
+  offering_id: string;
+  student_id: string;
+  offering_name: string;
+  student_name: string;
+  student_email?: string | null;
+  student_code: string;
+  class_code?: string | null;
+  assigned_advisor_id?: string | null;
+  advisor_name?: string | null;
+  advisor_title?: string | null;
+  assigned_reviewer_id?: string | null;
+  reviewer_name?: string | null;
+  reviewer_title?: string | null;
+  proposal_id?: string | null;
+  proposal_status?: string | null;
+  proposed_title?: string | null;
+  assignment_id?: string | null;
+  topic_title?: string | null;
+  defense_eligibility?: string | null;
+}
+
+export interface AdvisorStudentRow {
+  enrollment_id: string;
+  offering_id: string;
+  offering_name: string;
+  student_id: string;
+  student_name: string;
+  student_code: string;
+  class_code?: string | null;
+  student_email?: string | null;
+  assigned_advisor_id: string;
+  assigned_reviewer_id?: string | null;
+  reviewer_name?: string | null;
+  proposal_id?: string | null;
+  proposal_status?: string | null;
+  proposed_title?: string | null;
+  assignment_id?: string | null;
+  topic_title?: string | null;
+  defense_eligibility?: string | null;
+  eligibility_reason?: string | null;
+}
+
 export const thesesApi = {
   async listTopics() {
     const res = await apiClient.get<ApiResponse<ThesisTopic[]>>('/thesis/topics');
@@ -24,6 +86,53 @@ export const thesesApi = {
     return res.data.data;
   },
 
+  async listReviewers() {
+    const res = await apiClient.get<ApiResponse<StaffProfile[]>>('/thesis/reviewers');
+    return res.data.data;
+  },
+
+  async getMyStaff() {
+    const res = await apiClient.get<ApiResponse<StudentMyStaff | null>>('/thesis/my-staff');
+    return res.data.data;
+  },
+
+  async listAdvisorStudents() {
+    const res = await apiClient.get<ApiResponse<AdvisorStudentRow[]>>('/thesis/advisor/students');
+    return res.data.data;
+  },
+
+  async listFacultyEnrollments(offeringId?: string) {
+    const res = await apiClient.get<ApiResponse<FacultyEnrollmentRow[]>>(
+      '/thesis/faculty/enrollments',
+      { params: offeringId ? { offering_id: offeringId } : undefined },
+    );
+    return res.data.data;
+  },
+
+  async assignEnrollmentStaff(
+    enrollmentId: string,
+    payload: { advisor_id?: string | null; reviewer_id?: string | null; reason?: string },
+  ) {
+    const res = await apiClient.patch<ApiResponse<FacultyEnrollmentRow>>(
+      `/thesis/faculty/enrollments/${enrollmentId}/staff`,
+      payload,
+    );
+    return res.data.data;
+  },
+
+  async bulkAssignEnrollmentStaff(payload: {
+    enrollment_ids: string[];
+    advisor_id?: string | null;
+    reviewer_id?: string | null;
+    reason?: string;
+  }) {
+    const res = await apiClient.post<ApiResponse<FacultyEnrollmentRow[]>>(
+      '/thesis/faculty/enrollments/bulk-assign',
+      payload,
+    );
+    return res.data.data;
+  },
+
   async listProposals(scope?: 'student' | 'advisor' | 'faculty') {
     const res = await apiClient.get<ApiResponse<TopicProposal[]>>('/thesis/proposals', {
       params: { scope },
@@ -32,7 +141,7 @@ export const thesesApi = {
   },
 
   async createProposal(payload: {
-    advisor_id: string;
+    advisor_id?: string;
     proposed_title: string;
     objectives: string;
     scope: string;

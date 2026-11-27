@@ -1,11 +1,13 @@
 """Service cho Thesis Assignments (Phase 5B)."""
 
 import json
+from uuid import UUID, uuid4
 
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.core.exceptions import DomainError
-from app.core.permissions import lock_actor
+from app.core.permissions import Principal, lock_actor
 from app.modules.academic.catalog_changes import with_revision
 from app.modules.internships.external_service import faculty_scope
 
@@ -192,7 +194,6 @@ def reassign_advisor(db, principal, assignment_id, payload):
     db.commit()
     return result
 
-
 def set_defense_eligibility(db, principal, assignment_id, payload):
     lock_actor(db, principal)
     before = get_assignment(db, assignment_id, lock=True)
@@ -249,3 +250,426 @@ def set_defense_eligibility(db, principal, assignment_id, payload):
     result = _row_to_dict(get_assignment(db, assignment_id))
     db.commit()
     return result
+
+
+def list_reviewers(db: Session, principal: Principal) -> list[dict]:
+    if not (principal.has_role("FACULTY") or principal.has_role("ADMIN") or principal.has_role("ADVISOR")):
+        raise DomainError(403, "FORBIDDEN", "Không có quyền xem danh sách giảng viên phản biện")
+    rows = (
+        db.execute(
+            text(
+                """SELECT sp.user_id, sp.staff_code, sp.title, sp.expertise, sp.max_supervisions,
+                          COALESCE(sp.full_name, u.username::text) AS full_name,
+                          u.email, COALESCE(sp.phone, u.phone) AS phone,
+                          (SELECT count(*) FROM course_enrollments ce
+                           WHERE ce.assigned_reviewer_id = sp.user_id AND ce.status = 'ACTIVE') AS current_reviews
+                   FROM staff_profiles sp
+                   JOIN users u ON u.id = sp.user_id
+                   WHERE u.status = 'ACTIVE'
+                     AND EXISTS (
+                       SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                       WHERE ur.user_id = sp.user_id AND r.code = 'REVIEWER'
+                         AND (ur.valid_from IS NULL OR ur.valid_from <= now())
+                         AND (ur.valid_to IS NULL OR ur.valid_to > now())
+                     )
+                   ORDER BY full_name"""
+            )
+        )
+        .mappings()
+        .all()
+    )
+    return [_row_to_dict(r) for r in rows]
+
+
+def get_student_my_staff(db: Session, principal: Principal) -> dict | None:
+    if not principal.has_role("STUDENT"):
+        raise DomainError(403, "FORBIDDEN", "Cần vai trò Sinh viên")
+    row = (
+        db.execute(
+            text(
+                """SELECT ce.id AS enrollment_id, ce.offering_id,
+                          o.name AS offering_name,
+                          ce.assigned_advisor_id,
+                          COALESCE(asp.full_name, au.username::text) AS advisor_name,
+                          au.email AS advisor_email,
+                          COALESCE(asp.phone, au.phone) AS advisor_phone,
+                          asp.staff_code AS advisor_staff_code, asp.title AS advisor_title, asp.expertise AS advisor_expertise,
+                          ce.assigned_reviewer_id,
+                          COALESCE(rsp.full_name, ru.username::text) AS reviewer_name,
+                          ru.email AS reviewer_email,
+                          COALESCE(rsp.phone, ru.phone) AS reviewer_phone,
+                          rsp.staff_code AS reviewer_staff_code, rsp.title AS reviewer_title, rsp.expertise AS reviewer_expertise
+                   FROM course_enrollments ce
+                   JOIN course_offerings o ON o.id = ce.offering_id
+                   LEFT JOIN users au ON au.id = ce.assigned_advisor_id
+                   LEFT JOIN staff_profiles asp ON asp.user_id = ce.assigned_advisor_id
+                   LEFT JOIN users ru ON ru.id = ce.assigned_reviewer_id
+                   LEFT JOIN staff_profiles rsp ON rsp.user_id = ce.assigned_reviewer_id
+                   WHERE ce.student_id = :sid AND ce.status = 'ACTIVE' AND o.status IN ('OPEN', 'ACTIVE')
+                   ORDER BY o.created_at DESC
+                   LIMIT 1"""
+            ),
+            {"sid": principal.user_id},
+        )
+        .mappings()
+        .first()
+    )
+    if not row:
+        return None
+    return {
+        "enrollment_id": str(row["enrollment_id"]),
+        "offering_id": str(row["offering_id"]),
+        "offering_name": row["offering_name"],
+        "assigned_advisor": (
+            {
+                "user_id": str(row["assigned_advisor_id"]),
+                "full_name": row["advisor_name"],
+                "email": row["advisor_email"],
+                "phone": row["advisor_phone"],
+                "staff_code": row["advisor_staff_code"],
+                "title": row["advisor_title"],
+                "expertise": row["advisor_expertise"],
+            }
+            if row["assigned_advisor_id"]
+            else None
+        ),
+        "assigned_reviewer": (
+            {
+                "user_id": str(row["assigned_reviewer_id"]),
+                "full_name": row["reviewer_name"],
+                "email": row["reviewer_email"],
+                "phone": row["reviewer_phone"],
+                "staff_code": row["reviewer_staff_code"],
+                "title": row["reviewer_title"],
+                "expertise": row["reviewer_expertise"],
+            }
+            if row["assigned_reviewer_id"]
+            else None
+        ),
+    }
+
+
+def list_advisor_students(db: Session, principal: Principal) -> list[dict]:
+    if not principal.has_role("ADVISOR"):
+        raise DomainError(403, "FORBIDDEN", "Cần vai trò Giảng viên hướng dẫn")
+    rows = (
+        db.execute(
+            text(
+                """SELECT ce.id AS enrollment_id, ce.offering_id,
+                          o.name AS offering_name,
+                          ce.student_id, sp.full_name AS student_name, su.email AS student_email,
+                          sp.student_code, sc.code AS class_code,
+                          ce.assigned_advisor_id, ce.assigned_reviewer_id,
+                          COALESCE(rsp.full_name, ru.username::text) AS reviewer_name,
+                          lp.proposal_id, lp.proposal_status, lp.proposed_title,
+                          ta.id AS assignment_id, t.title AS topic_title,
+                          ta.defense_eligibility, ta.eligibility_reason
+                   FROM course_enrollments ce
+                   JOIN course_offerings o ON o.id = ce.offering_id
+                   JOIN users su ON su.id = ce.student_id
+                   JOIN student_profiles sp ON sp.user_id = ce.student_id
+                   JOIN student_classes sc ON sc.id = sp.class_id
+                   LEFT JOIN users ru ON ru.id = ce.assigned_reviewer_id
+                   LEFT JOIN staff_profiles rsp ON rsp.user_id = ce.assigned_reviewer_id
+                   LEFT JOIN LATERAL (
+                       SELECT tp.id AS proposal_id, tp.status AS proposal_status, tpv.proposed_title
+                       FROM topic_proposals tp
+                       LEFT JOIN topic_proposal_versions tpv ON tpv.id = tp.current_version_id
+                       WHERE tp.enrollment_id = ce.id
+                       ORDER BY tp.created_at DESC
+                       LIMIT 1
+                   ) lp ON TRUE
+                   LEFT JOIN thesis_assignments ta ON ta.enrollment_id = ce.id AND ta.status = 'ACTIVE'
+                   LEFT JOIN thesis_topics t ON t.id = ta.topic_id
+                   WHERE ce.assigned_advisor_id = :aid
+                     AND ce.status = 'ACTIVE'
+                     AND o.status IN ('OPEN', 'ACTIVE')
+                   ORDER BY sp.student_code ASC"""
+            ),
+            {"aid": principal.user_id},
+        )
+        .mappings()
+        .all()
+    )
+    return [_row_to_dict(r) for r in rows]
+
+
+_ENROLLMENT_SELECT = """
+    SELECT ce.id AS enrollment_id, ce.offering_id, ce.student_id,
+           o.name AS offering_name,
+           sp.full_name AS student_name, su.email AS student_email,
+           sp.student_code, sc.code AS class_code,
+           ce.assigned_advisor_id,
+           COALESCE(asp.full_name, au.username::text) AS advisor_name, asp.title AS advisor_title,
+           ce.assigned_reviewer_id,
+           COALESCE(rsp.full_name, ru.username::text) AS reviewer_name, rsp.title AS reviewer_title,
+           lp.proposal_id, lp.proposal_status, lp.proposed_title,
+           ta.id AS assignment_id, t.title AS topic_title,
+           ta.defense_eligibility
+    FROM course_enrollments ce
+    JOIN course_offerings o ON o.id = ce.offering_id
+    JOIN users su ON su.id = ce.student_id
+    JOIN student_profiles sp ON sp.user_id = ce.student_id
+    JOIN student_classes sc ON sc.id = sp.class_id
+    LEFT JOIN users au ON au.id = ce.assigned_advisor_id
+    LEFT JOIN staff_profiles asp ON asp.user_id = ce.assigned_advisor_id
+    LEFT JOIN users ru ON ru.id = ce.assigned_reviewer_id
+    LEFT JOIN staff_profiles rsp ON rsp.user_id = ce.assigned_reviewer_id
+    LEFT JOIN LATERAL (
+        SELECT tp.id AS proposal_id, tp.status AS proposal_status, tpv.proposed_title
+        FROM topic_proposals tp
+        LEFT JOIN topic_proposal_versions tpv ON tpv.id = tp.current_version_id
+        WHERE tp.enrollment_id = ce.id
+        ORDER BY tp.created_at DESC
+        LIMIT 1
+    ) lp ON TRUE
+    LEFT JOIN thesis_assignments ta ON ta.enrollment_id = ce.id AND ta.status = 'ACTIVE'
+    LEFT JOIN thesis_topics t ON t.id = ta.topic_id
+"""
+
+
+def list_faculty_enrollments(
+    db: Session, principal: Principal, offering_id: UUID | None = None
+) -> list[dict]:
+    if not (principal.has_role("FACULTY") or principal.has_role("ADMIN")):
+        raise DomainError(403, "FORBIDDEN", "Chỉ Khoa hoặc Quản trị viên mới được xem danh sách phân công")
+    scope_cond = "TRUE" if principal.has_role("ADMIN") else faculty_scope("o")
+    offering_cond = "AND o.id = :offering_id" if offering_id else ""
+    params: dict = {"actor": principal.user_id}
+    if offering_id:
+        params["offering_id"] = offering_id
+    rows = (
+        db.execute(
+            text(
+                _ENROLLMENT_SELECT
+                + f" WHERE ce.status = 'ACTIVE' AND o.status IN ('OPEN', 'ACTIVE') AND {scope_cond} {offering_cond} "
+                + " ORDER BY o.created_at DESC, sp.student_code ASC"
+            ),
+            params,
+        )
+        .mappings()
+        .all()
+    )
+    return [_row_to_dict(r) for r in rows]
+
+
+def _validate_staff_role(db: Session, user_id: UUID, role_code: str):
+    row = (
+        db.execute(
+            text(
+                """SELECT sp.user_id, sp.max_supervisions,
+                          COALESCE(sp.full_name, u.username::text) AS full_name,
+                          u.status AS user_status
+                   FROM staff_profiles sp
+                   JOIN users u ON u.id = sp.user_id
+                   WHERE sp.user_id = :uid"""
+            ),
+            {"uid": user_id},
+        )
+        .mappings()
+        .first()
+    )
+    if not row or row["user_status"] != "ACTIVE":
+        raise DomainError(404, "STAFF_NOT_FOUND", "Không tìm thấy giảng viên đang hoạt động")
+    has_role = db.execute(
+        text(
+            """SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+               WHERE ur.user_id = :uid AND r.code = :rc
+                 AND (ur.valid_from IS NULL OR ur.valid_from <= now())
+                 AND (ur.valid_to IS NULL OR ur.valid_to > now())"""
+        ),
+        {"uid": user_id, "rc": role_code},
+    ).first()
+    if not has_role:
+        label = "GVHD" if role_code == "ADVISOR" else "GVPB"
+        raise DomainError(409, "STAFF_ROLE_INVALID", f"Cán bộ {row['full_name']} không có vai trò {label} còn hiệu lực")
+    return row
+
+
+def _assign_single_enrollment_staff(
+    db: Session,
+    principal: Principal,
+    enrollment_id: UUID,
+    advisor_id: UUID | None,
+    reviewer_id: UUID | None,
+    reason: str | None = None,
+) -> dict:
+    scope_cond = "TRUE" if principal.has_role("ADMIN") else faculty_scope("o")
+    ce = (
+        db.execute(
+            text(
+                f"""SELECT ce.id, ce.offering_id, ce.student_id, ce.status,
+                           ce.assigned_advisor_id, ce.assigned_reviewer_id
+                    FROM course_enrollments ce
+                    JOIN course_offerings o ON o.id = ce.offering_id
+                    WHERE ce.id = :eid AND {scope_cond}"""
+            ),
+            {"eid": enrollment_id, "actor": principal.user_id},
+        )
+        .mappings()
+        .first()
+    )
+    if not ce:
+        raise DomainError(404, "ENROLLMENT_NOT_FOUND", "Không tìm thấy sinh viên ghi danh trong phạm vi Khoa")
+    if ce["status"] != "ACTIVE":
+        raise DomainError(409, "INVALID_STATUS", "Chỉ phân công cho sinh viên ghi danh đang ACTIVE")
+
+    target_advisor_id = advisor_id if advisor_id is not None else ce["assigned_advisor_id"]
+    target_reviewer_id = reviewer_id if reviewer_id is not None else ce["assigned_reviewer_id"]
+    if target_advisor_id and target_reviewer_id and str(target_advisor_id) == str(target_reviewer_id):
+        raise DomainError(
+            409,
+            "INDEPENDENT_REVIEWER_REQUIRED",
+            "Giảng viên phản biện phải khác Giảng viên hướng dẫn",
+        )
+
+    if advisor_id is not None and str(advisor_id) != str(ce["assigned_advisor_id"] or ""):
+        adv = _validate_staff_role(db, advisor_id, "ADVISOR")
+        current_count = db.execute(
+            text(
+                """SELECT count(*) FROM course_enrollments
+                   WHERE assigned_advisor_id = :aid AND status = 'ACTIVE' AND id <> :eid"""
+            ),
+            {"aid": advisor_id, "eid": enrollment_id},
+        ).scalar() or 0
+        if adv["max_supervisions"] is not None and current_count >= adv["max_supervisions"]:
+            raise DomainError(
+                409,
+                "ADVISOR_QUOTA_EXCEEDED",
+                f"Giảng viên {adv['full_name']} đã đạt hạn mức {adv['max_supervisions']} sinh viên",
+            )
+        db.execute(
+            text("UPDATE course_enrollments SET assigned_advisor_id = :aid WHERE id = :eid"),
+            {"aid": advisor_id, "eid": enrollment_id},
+        )
+        db.execute(
+            text(
+                """UPDATE topic_proposals SET advisor_id = :aid, updated_at = now()
+                   WHERE enrollment_id = :eid AND status NOT IN ('FACULTY_APPROVED', 'REJECTED', 'WITHDRAWN')"""
+            ),
+            {"aid": advisor_id, "eid": enrollment_id},
+        )
+        db.execute(
+            text(
+                """UPDATE thesis_assignments SET advisor_id = :aid, updated_at = now()
+                   WHERE enrollment_id = :eid AND status = 'ACTIVE'"""
+            ),
+            {"aid": advisor_id, "eid": enrollment_id},
+        )
+
+    if reviewer_id is not None and str(reviewer_id) != str(ce["assigned_reviewer_id"] or ""):
+        _validate_staff_role(db, reviewer_id, "REVIEWER")
+        db.execute(
+            text("UPDATE course_enrollments SET assigned_reviewer_id = :rid WHERE id = :eid"),
+            {"rid": reviewer_id, "eid": enrollment_id},
+        )
+        sub_ver = db.execute(
+            text(
+                """SELECT ts.current_version_id
+                   FROM thesis_assignments ta
+                   JOIN thesis_submissions ts ON ts.assignment_id = ta.id
+                   WHERE ta.enrollment_id = :eid AND ta.status = 'ACTIVE' AND ts.current_version_id IS NOT NULL
+                   LIMIT 1"""
+            ),
+            {"eid": enrollment_id},
+        ).scalar()
+        if sub_ver:
+            existing_ra = db.execute(
+                text("SELECT id FROM reviewer_assignments WHERE submission_version_id = :svid"),
+                {"svid": sub_ver},
+            ).scalar()
+            if existing_ra:
+                db.execute(
+                    text(
+                        """UPDATE reviewer_assignments
+                           SET reviewer_id = :rid, assigned_by = :actor, assigned_at = now()
+                           WHERE id = :raid"""
+                    ),
+                    {"rid": reviewer_id, "actor": principal.user_id, "raid": existing_ra},
+                )
+            else:
+                db.execute(
+                    text(
+                        """INSERT INTO reviewer_assignments(id, submission_version_id, reviewer_id, assigned_by, status)
+                           VALUES (:raid, :svid, :rid, :actor, 'ASSIGNED')"""
+                    ),
+                    {
+                        "raid": uuid4(),
+                        "svid": sub_ver,
+                        "rid": reviewer_id,
+                        "actor": principal.user_id,
+                    },
+                )
+
+    db.execute(
+        text(
+            """INSERT INTO audit_logs(actor_id, entity, entity_id, action, before_json, after_json)
+               VALUES (:actor, 'course_enrollments', :eid, 'ENROLLMENT_STAFF_ASSIGNED',
+                       CAST(:before AS jsonb), CAST(:after AS jsonb))"""
+        ),
+        {
+            "actor": principal.user_id,
+            "eid": enrollment_id,
+            "before": json.dumps(
+                {
+                    "assigned_advisor_id": str(ce["assigned_advisor_id"]) if ce["assigned_advisor_id"] else None,
+                    "assigned_reviewer_id": str(ce["assigned_reviewer_id"]) if ce["assigned_reviewer_id"] else None,
+                }
+            ),
+            "after": json.dumps(
+                {
+                    "assigned_advisor_id": str(target_advisor_id) if target_advisor_id else None,
+                    "assigned_reviewer_id": str(target_reviewer_id) if target_reviewer_id else None,
+                    "reason": reason,
+                }
+            ),
+        },
+    )
+
+    updated = (
+        db.execute(
+            text(_ENROLLMENT_SELECT + " WHERE ce.id = :eid"),
+            {"eid": enrollment_id},
+        )
+        .mappings()
+        .first()
+    )
+    return _row_to_dict(updated)
+
+
+def assign_enrollment_staff(
+    db: Session, principal: Principal, enrollment_id: UUID, payload
+) -> dict:
+    lock_actor(db, principal)
+    if not (principal.has_role("FACULTY") or principal.has_role("ADMIN")):
+        raise DomainError(403, "FORBIDDEN", "Chỉ Khoa hoặc Quản trị viên mới được phân công giảng viên")
+    result = _assign_single_enrollment_staff(
+        db,
+        principal,
+        enrollment_id,
+        payload.advisor_id,
+        payload.reviewer_id,
+        payload.reason,
+    )
+    db.commit()
+    return result
+
+
+def bulk_assign_enrollment_staff(db: Session, principal: Principal, payload) -> list[dict]:
+    lock_actor(db, principal)
+    if not (principal.has_role("FACULTY") or principal.has_role("ADMIN")):
+        raise DomainError(403, "FORBIDDEN", "Chỉ Khoa hoặc Quản trị viên mới được phân công hàng loạt")
+    results = []
+    for eid in payload.enrollment_ids:
+        results.append(
+            _assign_single_enrollment_staff(
+                db,
+                principal,
+                eid,
+                payload.advisor_id,
+                payload.reviewer_id,
+                payload.reason,
+            )
+        )
+    db.commit()
+    return results

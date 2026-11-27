@@ -1311,6 +1311,28 @@
       null
     ],
     [
+      "course_enrollments",
+      "assigned_advisor_id",
+      9,
+      "uuid",
+      false,
+      null,
+      "",
+      "",
+      null
+    ],
+    [
+      "course_enrollments",
+      "assigned_reviewer_id",
+      10,
+      "uuid",
+      false,
+      null,
+      "",
+      "",
+      null
+    ],
+    [
       "course_offerings",
       "id",
       1,
@@ -7261,6 +7283,33 @@
     ],
     [
       "course_enrollments",
+      "course_enrollments_advisor_reviewer_diff",
+      "c",
+      false,
+      false,
+      true,
+      "CHECK (assigned_reviewer_id IS NULL OR assigned_advisor_id IS NULL OR assigned_reviewer_id <> assigned_advisor_id)"
+    ],
+    [
+      "course_enrollments",
+      "course_enrollments_assigned_advisor_id_fkey",
+      "f",
+      false,
+      false,
+      true,
+      "FOREIGN KEY (assigned_advisor_id) REFERENCES staff_profiles(user_id)"
+    ],
+    [
+      "course_enrollments",
+      "course_enrollments_assigned_reviewer_id_fkey",
+      "f",
+      false,
+      false,
+      true,
+      "FOREIGN KEY (assigned_reviewer_id) REFERENCES staff_profiles(user_id)"
+    ],
+    [
+      "course_enrollments",
       "course_enrollments_attempt_no_check",
       "c",
       false,
@@ -10153,6 +10202,16 @@
       "course_enrollments",
       "course_enrollments_pkey",
       "CREATE UNIQUE INDEX course_enrollments_pkey ON public.course_enrollments USING btree (id)"
+    ],
+    [
+      "course_enrollments",
+      "ix_course_enrollments_offering_advisor",
+      "CREATE INDEX ix_course_enrollments_offering_advisor ON public.course_enrollments USING btree (offering_id, assigned_advisor_id)"
+    ],
+    [
+      "course_enrollments",
+      "ix_course_enrollments_offering_reviewer",
+      "CREATE INDEX ix_course_enrollments_offering_reviewer ON public.course_enrollments USING btree (offering_id, assigned_reviewer_id)"
     ],
     [
       "course_enrollments",

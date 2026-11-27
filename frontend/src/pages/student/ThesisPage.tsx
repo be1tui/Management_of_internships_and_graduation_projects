@@ -17,7 +17,7 @@ import { FileUploadDropzone, type UploadedFileItem } from '../../components/file
 import { FilePreview } from '../../components/files/FilePreview';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader } from '../../components/ui/card';
-import { FormField, Input, Select, Textarea } from '../../components/ui/input';
+import { FormField, Input, Textarea } from '../../components/ui/input';
 
 export function ThesisPage() {
   const { toast } = useToast();
@@ -46,6 +46,11 @@ export function ThesisPage() {
     queryFn: () => thesesApi.listAdvisors(),
   });
 
+  const { data: myStaff } = useQuery({
+    queryKey: ['thesis-my-staff'],
+    queryFn: () => thesesApi.getMyStaff(),
+  });
+
   const { data: topics = [] } = useQuery({
     queryKey: ['thesis-topics'],
     queryFn: () => thesesApi.listTopics(),
@@ -53,9 +58,9 @@ export function ThesisPage() {
 
   const activeAssignment = assignments[0] ?? null;
   const activeProposal = proposals[0] ?? null;
-  const assignedAdvisor = advisors.find(
-    (advisor) => advisor.user_id === activeAssignment?.advisor_id,
-  );
+  const assignedAdvisor =
+    myStaff?.assigned_advisor ??
+    advisors.find((advisor) => advisor.user_id === activeAssignment?.advisor_id);
 
   const { data: finalSubmission } = useQuery({
     queryKey: ['thesis-submission', activeAssignment?.id],
@@ -86,11 +91,14 @@ export function ThesisPage() {
 
   const proposeMutation = useMutation({
     mutationFn: (vals: TopicProposalValues) => {
+      if (!myStaff?.assigned_advisor?.user_id) {
+        throw new Error('Khoa chưa phân công Giảng viên hướng dẫn cho bạn.');
+      }
       if (!docxFiles[0]?.file_id) {
         throw new Error('Vui lòng tải lên tệp thuyết minh đề cương (DOCX) trước khi nộp.');
       }
       return thesesApi.createProposal({
-        advisor_id: vals.advisor_id || advisors[0]?.user_id || '',
+        advisor_id: myStaff.assigned_advisor.user_id,
         proposed_title: vals.proposed_title,
         objectives: vals.problem_statement
           ? `${vals.objectives}\n\nVấn đề giải quyết: ${vals.problem_statement}`
@@ -398,15 +406,35 @@ export function ThesisPage() {
                 })}
                 className="space-y-4"
               >
-                <FormField label="Giảng viên hướng dẫn dự kiến" error={errors.advisor_id?.message} required>
-                  <Select {...register('advisor_id')}>
-                    {advisors.map((a) => (
-                      <option key={a.user_id} value={a.user_id}>
-                        {a.title} {a.full_name} ({a.current_supervisions ?? 0}/{a.max_supervisions ?? 10} SV)
-                      </option>
-                    ))}
-                  </Select>
-                </FormField>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 text-sm space-y-1">
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    Giảng viên hướng dẫn (Khoa phân công)
+                  </p>
+                  {myStaff?.assigned_advisor ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">
+                        {myStaff.assigned_advisor.title ? `${myStaff.assigned_advisor.title} ` : ''}
+                        {myStaff.assigned_advisor.full_name}
+                      </span>
+                      {myStaff.assigned_advisor.email && (
+                        <span className="text-xs text-slate-500">{myStaff.assigned_advisor.email}</span>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                      Khoa chưa phân công Giảng viên hướng dẫn cho bạn. Vui lòng chờ Khoa phân công trước khi nộp đề xuất đề tài.
+                    </p>
+                  )}
+                  {myStaff?.assigned_reviewer && (
+                    <p className="text-xs text-slate-500 pt-1">
+                      Giảng viên phản biện (Khoa phân công):{' '}
+                      <strong className="text-slate-700 dark:text-slate-200">
+                        {myStaff.assigned_reviewer.title ? `${myStaff.assigned_reviewer.title} ` : ''}
+                        {myStaff.assigned_reviewer.full_name}
+                      </strong>
+                    </p>
+                  )}
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <FormField label="Tên đề tài tiếng Việt" error={errors.proposed_title?.message} required>
@@ -480,7 +508,6 @@ export function ThesisPage() {
                     size="sm"
                     onClick={() => {
                       setValue('proposed_title', t.title);
-                      setValue('advisor_id', t.creator_id);
                       setValue('scope', t.scope || '');
                       setValue('technology_stack', t.technology_stack || '');
                       setValue('keywords', t.keywords || '');

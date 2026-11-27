@@ -23,6 +23,11 @@ export function AdvisorStudentsPage() {
     queryFn: () => thesesApi.listAssignments('advisor'),
   });
 
+  const { data: advisorStudents = [] } = useQuery({
+    queryKey: ['thesis-advisor-students'],
+    queryFn: () => thesesApi.listAdvisorStudents(),
+  });
+
   const eligibilityMutation = useMutation({
     mutationFn: ({
       id,
@@ -94,8 +99,48 @@ export function AdvisorStudentsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Sinh viên hướng dẫn & Điều kiện bảo vệ"
-        description="GVHD xác nhận điều kiện bảo vệ (READY / NOT_READY) kèm lý do cụ thể trước khi Khoa xếp lịch Hội đồng."
+        description="Danh sách sinh viên được Khoa phân công cho bạn và xác nhận điều kiện bảo vệ (READY / NOT_READY) trước khi Khoa xếp lịch Hội đồng."
       />
+
+      {advisorStudents.length > 0 && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Sinh viên được Khoa phân công ({advisorStudents.length})
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {advisorStudents.map((s) => (
+              <div
+                key={s.enrollment_id}
+                className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 text-xs space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    {s.student_name}
+                  </span>
+                  {s.proposal_status ? (
+                    <StatusBadge status={s.proposal_status} />
+                  ) : (
+                    <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-500">
+                      Chưa đề xuất đề tài
+                    </span>
+                  )}
+                </div>
+                <p className="text-slate-500">
+                  {s.student_code} {s.class_code ? `· ${s.class_code}` : ''} · {s.offering_name}
+                </p>
+                <p className="text-slate-700 dark:text-slate-300 truncate">
+                  {s.topic_title ?? s.proposed_title ?? 'Sinh viên chưa gửi đề xuất đề tài'}
+                </p>
+                {s.reviewer_name && (
+                  <p className="text-slate-500">GVPB: {s.reviewer_name}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <DataTable
         data={assignments}

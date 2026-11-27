@@ -110,6 +110,45 @@ def test_proposal_full_workflow_revision_acl_and_assignment_creation(client, db,
     advisors = client.get(f"{BASE}/advisors").json()["data"]
     assert len(advisors) == 2
 
+    # Before Khoa assigns GVHD: my-staff has no advisor, and proposing returns 409 ADVISOR_NOT_ASSIGNED
+    my_staff_before = client.get(f"{BASE}/my-staff")
+    assert my_staff_before.status_code == 200
+    assert my_staff_before.json()["data"]["assigned_advisor"] is None
+    unassigned_prop = client.post(
+        f"{BASE}/proposals",
+        json=proposal_body(adv1["id"], thesis_setup["docx_file"]["id"]),
+    )
+    assert unassigned_prop.status_code == 409
+    assert unassigned_prop.json()["error"]["code"] == "ADVISOR_NOT_ASSIGNED"
+
+    # Faculty lists enrollments and assigns adv1 as GVHD
+    login(client, thesis_setup["faculty"])
+    enrollments = client.get(f"{BASE}/faculty/enrollments").json()["data"]
+    assert len(enrollments) == 1
+    eid = enrollments[0]["enrollment_id"]
+    assign_res = client.patch(
+        f"{BASE}/faculty/enrollments/{eid}/staff",
+        json={"advisor_id": str(adv1["id"])},
+    )
+    assert assign_res.status_code == 200, assign_res.text
+    assert assign_res.json()["data"]["assigned_advisor_id"] == str(adv1["id"])
+
+    # Advisor1 immediately sees the assigned student
+    login(client, adv1)
+    adv_students = client.get(f"{BASE}/advisor/students").json()["data"]
+    assert len(adv_students) == 1 and adv_students[0]["student_id"] == str(student["id"])
+
+    # Student sees assigned advisor and cannot override with adv2
+    login(client, student)
+    my_staff_after = client.get(f"{BASE}/my-staff").json()["data"]
+    assert my_staff_after["assigned_advisor"]["user_id"] == str(adv1["id"])
+    wrong_adv = client.post(
+        f"{BASE}/proposals",
+        json=proposal_body(adv2["id"], thesis_setup["docx_file"]["id"]),
+    )
+    assert wrong_adv.status_code == 409
+    assert wrong_adv.json()["error"]["code"] == "ADVISOR_LOCKED_BY_FACULTY"
+
     # Non-DOCX rejected with 422
     bad_file = client.post(
         f"{BASE}/proposals",
@@ -237,3 +276,87 @@ def test_proposal_full_workflow_revision_acl_and_assignment_creation(client, db,
     advs = client.get(f"{BASE}/advisors").json()["data"]
     adv1_row = [a for a in advs if a["user_id"] == str(adv1["id"])][0]
     assert adv1_row["active_supervisions"] == 1
+
+
+def test_faculty_bulk_assign_reviewer_rule_and_auto_reviewer(client, db, thesis_setup):
+    adv1 = thesis_setup["advisor1"]
+    adv2 = thesis_setup["advisor2"]
+    student = thesis_setup["student"]
+
+    # Ensure adv2 also has active REVIEWER role
+    reviewer_role_id = db.scalar(text("SELECT id FROM roles WHERE code='REVIEWER'"))
+    db.execute(
+        text(
+            """INSERT INTO user_roles(user_id, role_id)
+               VALUES (:uid, :rid) ON CONFLICT DO NOTHING"""
+        ),
+        {"uid": adv2["id"], "rid": reviewer_role_id},
+    )
+    db.commit()
+
+    login(client, thesis_setup["faculty"])
+    reviewers = client.get(f"{BASE}/reviewers").json()["data"]
+    assert any(r["user_id"] == str(adv2["id"]) for r in reviewers)
+
+    enrollments = client.get(f"{BASE}/faculty/enrollments").json()["data"]
+    eid = enrollments[0]["enrollment_id"]
+
+    # Cannot assign same person as both GVHD and GVPB -> 422/409
+    same_staff = client.post(
+        f"{BASE}/faculty/enrollments/bulk-assign",
+        json={"enrollment_ids": [eid], "advisor_id": str(adv1["id"]), "reviewer_id": str(adv1["id"])},
+    )
+    assert same_staff.status_code in (409, 422)
+
+    # Bulk assign GVHD=adv1 and GVPB=adv2
+    bulk_ok = client.post(
+        f"{BASE}/faculty/enrollments/bulk-assign",
+        json={
+            "enrollment_ids": [eid],
+            "advisor_id": str(adv1["id"]),
+            "reviewer_id": str(adv2["id"]),
+            "reason": "Phân công đầu học kỳ",
+        },
+    )
+    assert bulk_ok.status_code == 200, bulk_ok.text
+    row = bulk_ok.json()["data"][0]
+    assert row["assigned_advisor_id"] == str(adv1["id"])
+    assert row["assigned_reviewer_id"] == str(adv2["id"])
+
+    # Student can propose without specifying advisor_id (auto-uses Khoa's assigned advisor)
+    login(client, student)
+    body = proposal_body(adv1["id"], thesis_setup["docx_file"]["id"])
+    body.pop("advisor_id", None)
+    p = client.post(f"{BASE}/proposals", json=body)
+    assert p.status_code == 201, p.text
+    pid = p.json()["data"]["id"]
+
+    login(client, adv1)
+    assert (
+        client.patch(
+            f"{BASE}/proposals/{pid}/advisor-review",
+            json={"decision": "ADVISOR_APPROVED"},
+        ).status_code
+        == 200
+    )
+    login(client, thesis_setup["faculty"])
+    fac = client.patch(
+        f"{BASE}/proposals/{pid}/faculty-approve",
+        json={"decision": "FACULTY_APPROVED"},
+    )
+    assert fac.status_code == 200, fac.text
+    assignment_id = fac.json()["data"]["assignment_id"]
+
+    # Student submits thesis report -> reviewer_assignments auto-created for pre-assigned GVPB (adv2)
+    login(client, student)
+    sub = client.post(
+        f"{BASE}/assignments/{assignment_id}/submissions",
+        json={"report_file_id": str(thesis_setup["pdf_file"]["id"])},
+    )
+    assert sub.status_code == 201, sub.text
+    sv_id = sub.json()["data"]["current_version_id"]
+    assigned_rev = db.scalar(
+        text("SELECT reviewer_id FROM reviewer_assignments WHERE submission_version_id=:svid"),
+        {"svid": sv_id},
+    )
+    assert str(assigned_rev) == str(adv2["id"])

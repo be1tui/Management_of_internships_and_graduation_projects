@@ -28,6 +28,15 @@ def thesis_setup(request):
 
 @pytest.fixture
 def assigned_setup(client, thesis_setup):
+    login(client, thesis_setup["faculty"])
+    enrollments = client.get(f"{BASE}/faculty/enrollments").json()["data"]
+    assert len(enrollments) >= 1
+    assign_res = client.patch(
+        f"{BASE}/faculty/enrollments/{enrollments[0]['enrollment_id']}/staff",
+        json={"advisor_id": str(thesis_setup["advisor1"]["id"])},
+    )
+    assert assign_res.status_code == 200, assign_res.text
+
     login(client, thesis_setup["student"])
     p = client.post(
         f"{BASE}/proposals",

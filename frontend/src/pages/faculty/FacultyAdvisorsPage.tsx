@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { UserCheck } from 'lucide-react';
-import { thesesApi } from '../../features/theses/api';
+import { CheckSquare, UserCheck, Users } from 'lucide-react';
+import { thesesApi, type FacultyEnrollmentRow } from '../../features/theses/api';
 import { useToast } from '../../hooks/use-toast';
-import type { ThesisAssignment } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { EntityDrawer } from '../../components/common/EntityDrawer';
@@ -11,16 +10,26 @@ import { DataTable, type DataColumn } from '../../components/data-table/DataTabl
 import { Button } from '../../components/ui/button';
 import { FormField, Select } from '../../components/ui/input';
 
+type FilterMode = 'ALL' | 'UNASSIGNED_ADVISOR' | 'UNASSIGNED_REVIEWER' | 'ASSIGNED_BOTH';
+
 export function FacultyAdvisorsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [selected, setSelected] = useState<ThesisAssignment | null>(null);
-  const [nextAdvisorId, setNextAdvisorId] = useState('');
-  const [nextReviewerId, setNextReviewerId] = useState('');
 
-  const { data: assignments = [] } = useQuery({
-    queryKey: ['thesis-assignments', 'faculty'],
-    queryFn: () => thesesApi.listAssignments('faculty'),
+  const [offeringFilter, setOfferingFilter] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<FilterMode>('ALL');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkAdvisorId, setBulkAdvisorId] = useState<string>('');
+  const [bulkReviewerId, setBulkReviewerId] = useState<string>('');
+
+  const [selected, setSelected] = useState<FacultyEnrollmentRow | null>(null);
+  const [nextAdvisorId, setNextAdvisorId] = useState<string>('');
+  const [nextReviewerId, setNextReviewerId] = useState<string>('');
+
+  const { data: enrollments = [] } = useQuery({
+    queryKey: ['faculty-enrollments', offeringFilter],
+    queryFn: () =>
+      thesesApi.listFacultyEnrollments(offeringFilter === 'ALL' ? undefined : offeringFilter),
   });
 
   const { data: advisors = [] } = useQuery({
@@ -28,34 +37,105 @@ export function FacultyAdvisorsPage() {
     queryFn: () => thesesApi.listAdvisors(),
   });
 
-  const { data: reviewerAssignments = [] } = useQuery({
-    queryKey: ['reviewer-assignments', 'faculty'],
-    queryFn: () => thesesApi.listReviewerAssignments('faculty'),
+  const { data: reviewers = [] } = useQuery({
+    queryKey: ['thesis-reviewers'],
+    queryFn: () => thesesApi.listReviewers(),
   });
 
-  const reassignMutation = useMutation({
-    mutationFn: () => thesesApi.reassignAdvisor(selected!.id, nextAdvisorId),
-    onSuccess: () => {
-      toast({ title: 'Đã cập nhật Giảng viên hướng dẫn', variant: 'success' });
-      void queryClient.invalidateQueries({ queryKey: ['thesis-assignments'] });
+  const offerings = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const e of enrollments) {
+      if (!map.has(e.offering_id)) {
+        map.set(e.offering_id, e.offering_name);
+      }
+    }
+    return Array.from(map.entries()).map(([id, label]) => ({ id, label }));
+  }, [enrollments]);
+
+  const filteredEnrollments = useMemo(() => {
+    return enrollments.filter((e) => {
+      if (statusFilter === 'UNASSIGNED_ADVISOR') return !e.assigned_advisor_id;
+      if (statusFilter === 'UNASSIGNED_REVIEWER') return !e.assigned_reviewer_id;
+      if (statusFilter === 'ASSIGNED_BOTH') {
+        return Boolean(e.assigned_advisor_id && e.assigned_reviewer_id);
+      }
+      return true;
+    });
+  }, [enrollments, statusFilter]);
+
+  const invalidateAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ['faculty-enrollments'] });
+    void queryClient.invalidateQueries({ queryKey: ['thesis-advisors'] });
+    void queryClient.invalidateQueries({ queryKey: ['thesis-reviewers'] });
+    void queryClient.invalidateQueries({ queryKey: ['thesis-assignments'] });
+  };
+
+  const assignSingleMutation = useMutation({
+    mutationFn: (payload: { advisor_id?: string | null; reviewer_id?: string | null }) =>
+      thesesApi.assignEnrollmentStaff(selected!.enrollment_id, payload),
+    onSuccess: (updated) => {
+      toast({ title: 'Đã cập nhật phân công giảng viên', variant: 'success' });
+      setSelected(updated);
+      setNextAdvisorId(updated.assigned_advisor_id ?? '');
+      setNextReviewerId(updated.assigned_reviewer_id ?? '');
+      invalidateAll();
+    },
+    onError: (err: Error) => {
+      toast({ title: 'Không thể phân công', description: err.message, variant: 'error' });
     },
   });
 
-  const assignReviewerMutation = useMutation({
-    mutationFn: () => thesesApi.assignReviewer(selected!.id, nextReviewerId),
-    onSuccess: () => {
-      toast({ title: 'Đã phân công Giảng viên phản biện độc lập', variant: 'success' });
-      void queryClient.invalidateQueries({ queryKey: ['reviewer-assignments'] });
+  const bulkAssignMutation = useMutation({
+    mutationFn: () => {
+      if (selectedIds.length === 0) {
+        throw new Error('Vui lòng chọn ít nhất 1 sinh viên.');
+      }
+      if (!bulkAdvisorId && !bulkReviewerId) {
+        throw new Error('Vui lòng chọn GVHD hoặc GVPB để phân công hàng loạt.');
+      }
+      return thesesApi.bulkAssignEnrollmentStaff({
+        enrollment_ids: selectedIds,
+        advisor_id: bulkAdvisorId || undefined,
+        reviewer_id: bulkReviewerId || undefined,
+      });
     },
-    onError: (err: unknown) => {
-      const msg =
-        (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error
-          ?.message || 'Không thể phân công phản biện.';
-      toast({ title: 'Lỗi phân công phản biện', description: msg, variant: 'error' });
+    onSuccess: (rows) => {
+      toast({
+        title: `Đã phân công hàng loạt cho ${rows.length} sinh viên`,
+        variant: 'success',
+      });
+      setSelectedIds([]);
+      invalidateAll();
+    },
+    onError: (err: Error) => {
+      toast({ title: 'Lỗi phân công hàng loạt', description: err.message, variant: 'error' });
     },
   });
 
-  const columns: DataColumn<ThesisAssignment>[] = [
+  const toggleOne = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleAllVisible = () => {
+    const visibleIds = filteredEnrollments.map((r) => r.enrollment_id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+    setSelectedIds(allSelected ? [] : visibleIds);
+  };
+
+  const columns: DataColumn<FacultyEnrollmentRow>[] = [
+    {
+      key: 'select',
+      header: 'Chọn',
+      render: (r) => (
+        <input
+          type="checkbox"
+          aria-label={`Chọn ${r.student_name}`}
+          checked={selectedIds.includes(r.enrollment_id)}
+          onChange={() => toggleOne(r.enrollment_id)}
+          className="h-4 w-4 rounded border-slate-300"
+        />
+      ),
+    },
     {
       key: 'student_name',
       header: 'Sinh viên',
@@ -64,35 +144,52 @@ export function FacultyAdvisorsPage() {
         <div>
           <p className="font-medium text-slate-900 dark:text-slate-100">{r.student_name}</p>
           <p className="text-xs text-slate-500">
-            {r.student_code} · {r.class_code}
+            {r.student_code} {r.class_code ? `· ${r.class_code}` : ''} · {r.offering_name}
           </p>
         </div>
       ),
     },
     {
-      key: 'topic_title',
-      header: 'Đề tài ĐATN',
-      render: (r) => <span className="text-xs font-medium">{r.topic_title}</span>,
-    },
-    {
       key: 'advisor_name',
-      header: 'GVHD',
-      render: (r) => <span className="text-xs font-medium">{r.advisor_name}</span>,
+      header: 'GVHD (Khoa phân công)',
+      sortable: true,
+      render: (r) =>
+        r.advisor_name ? (
+          <span className="text-xs font-medium text-slate-900 dark:text-slate-100">
+            {r.advisor_title ? `${r.advisor_title} ` : ''}
+            {r.advisor_name}
+          </span>
+        ) : (
+          <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">
+            Chưa phân công GVHD
+          </span>
+        ),
     },
     {
-      key: 'reviewer',
-      header: 'GVPB độc lập',
-      render: (r) => {
-        const rev = reviewerAssignments.find((x) => x.assignment_id === r.id);
-        return rev ? (
-          <div className="flex items-center gap-1.5 text-xs">
-            <span>{rev.reviewer_name}</span>
-            <StatusBadge status={rev.status} />
-          </div>
+      key: 'reviewer_name',
+      header: 'GVPB (Độc lập)',
+      sortable: true,
+      render: (r) =>
+        r.reviewer_name ? (
+          <span className="text-xs font-medium text-slate-900 dark:text-slate-100">
+            {r.reviewer_title ? `${r.reviewer_title} ` : ''}
+            {r.reviewer_name}
+          </span>
         ) : (
           <span className="text-xs text-slate-400">Chưa phân công</span>
-        );
-      },
+        ),
+    },
+    {
+      key: 'topic_title',
+      header: 'Đề tài / Đề xuất',
+      render: (r) => (
+        <div className="max-w-xs space-y-1">
+          <p className="truncate text-xs text-slate-700 dark:text-slate-300">
+            {r.topic_title ?? r.proposed_title ?? 'Chưa đề xuất đề tài'}
+          </p>
+          {r.proposal_status && <StatusBadge status={r.proposal_status} />}
+        </div>
+      ),
     },
     {
       key: 'actions',
@@ -104,9 +201,9 @@ export function FacultyAdvisorsPage() {
           variant="outline"
           onClick={() => {
             setSelected(r);
-            setNextAdvisorId(r.advisor_id);
-            const nonAdvisor = advisors.find((a) => a.user_id !== r.advisor_id);
-            setNextReviewerId(nonAdvisor?.user_id ?? '');
+            setNextAdvisorId(r.assigned_advisor_id ?? advisors[0]?.user_id ?? '');
+            const defaultRev = reviewers.find((rv) => rv.user_id !== r.assigned_advisor_id);
+            setNextReviewerId(r.assigned_reviewer_id ?? defaultRev?.user_id ?? '');
           }}
         >
           <UserCheck className="h-3.5 w-3.5" />
@@ -120,7 +217,7 @@ export function FacultyAdvisorsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Phân công Giảng viên hướng dẫn & Phản biện"
-        description="Theo dõi hạn mức hướng dẫn của giảng viên và phân công Giảng viên phản biện (khác GVHD)."
+        description="Khoa phân công GVHD và GVPB (khác GVHD) cho sinh viên ngay từ đầu đợt để sinh viên biết GVHD của mình trước khi đề xuất đề tài."
       />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -140,53 +237,146 @@ export function FacultyAdvisorsPage() {
         ))}
       </div>
 
+      {/* Filters & Bulk Assign Bar */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <FormField label="Lọc theo đợt ĐATN">
+            <Select value={offeringFilter} onChange={(e) => setOfferingFilter(e.target.value)}>
+              <option value="ALL">Tất cả đợt đang mở</option>
+              {offerings.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+
+          <FormField label="Trạng thái phân công">
+            <Select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as FilterMode)}
+            >
+              <option value="ALL">Tất cả sinh viên ({enrollments.length})</option>
+              <option value="UNASSIGNED_ADVISOR">Chưa có GVHD</option>
+              <option value="UNASSIGNED_REVIEWER">Chưa có GVPB</option>
+              <option value="ASSIGNED_BOTH">Đã đủ GVHD & GVPB</option>
+            </Select>
+          </FormField>
+
+          <div className="flex items-end justify-between gap-2 text-xs text-slate-500 pb-2">
+            <span className="inline-flex items-center">
+              <Users className="h-4 w-4 mr-1.5 text-indigo-500" />
+              Đã chọn <strong className="mx-1 text-slate-900 dark:text-slate-100">{selectedIds.length}</strong> SV
+            </span>
+            <Button type="button" size="sm" variant="outline" onClick={toggleAllVisible}>
+              {filteredEnrollments.length > 0 &&
+              filteredEnrollments.every((r) => selectedIds.includes(r.enrollment_id))
+                ? 'Bỏ chọn tất cả'
+                : 'Chọn tất cả'}
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <FormField label="Phân công hàng loạt GVHD">
+            <Select value={bulkAdvisorId} onChange={(e) => setBulkAdvisorId(e.target.value)}>
+              <option value="">-- Giữ nguyên / Không đổi --</option>
+              {advisors.map((a) => (
+                <option key={a.user_id} value={a.user_id}>
+                  {a.title} {a.full_name} ({a.current_supervisions ?? 0}/{a.max_supervisions ?? 10})
+                </option>
+              ))}
+            </Select>
+          </FormField>
+
+          <FormField label="Phân công hàng loạt GVPB">
+            <Select value={bulkReviewerId} onChange={(e) => setBulkReviewerId(e.target.value)}>
+              <option value="">-- Giữ nguyên / Không đổi --</option>
+              {reviewers
+                .filter((rv) => rv.user_id !== bulkAdvisorId)
+                .map((rv) => (
+                  <option key={rv.user_id} value={rv.user_id}>
+                    {rv.title} {rv.full_name}
+                  </option>
+                ))}
+            </Select>
+          </FormField>
+
+          <div className="flex items-end">
+            <Button
+              disabled={selectedIds.length === 0 || (!bulkAdvisorId && !bulkReviewerId)}
+              loading={bulkAssignMutation.isPending}
+              onClick={() => bulkAssignMutation.mutate()}
+              className="w-full"
+            >
+              <CheckSquare className="h-4 w-4" />
+              Áp dụng cho {selectedIds.length} SV
+            </Button>
+          </div>
+        </div>
+      </div>
+
       <DataTable
-        data={assignments}
+        data={filteredEnrollments}
         columns={columns}
-        rowKey={(r) => r.id}
-        searchPlaceholder="Tìm sinh viên, đề tài, giảng viên..."
+        rowKey={(r) => r.enrollment_id}
+        searchPlaceholder="Tìm sinh viên, mã SV, GVHD, GVPB, đề tài..."
       />
 
       <EntityDrawer
         open={Boolean(selected)}
         onOpenChange={(o) => !o && setSelected(null)}
         title={`Phân công GV: ${selected?.student_name ?? ''}`}
-        subtitle={selected?.topic_title}
+        subtitle={
+          selected
+            ? `${selected.student_code} · ${selected.offering_name}`
+            : undefined
+        }
       >
         {selected && (
           <div className="space-y-6">
             <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
-              <h3 className="text-sm font-semibold">1. Đổi / Phân công Giảng viên hướng dẫn</h3>
+              <h3 className="text-sm font-semibold">1. Phân công Giảng viên hướng dẫn (GVHD)</h3>
               <FormField label="Chọn GVHD">
-                <Select value={nextAdvisorId} onChange={(e) => setNextAdvisorId(e.target.value)}>
+                <Select
+                  value={nextAdvisorId}
+                  onChange={(e) => setNextAdvisorId(e.target.value)}
+                >
+                  <option value="">-- Chọn GVHD --</option>
                   {advisors.map((a) => (
                     <option key={a.user_id} value={a.user_id}>
-                      {a.title} {a.full_name} ({a.current_supervisions}/{a.max_supervisions})
+                      {a.title} {a.full_name} ({a.current_supervisions ?? 0}/{a.max_supervisions ?? 10})
                     </option>
                   ))}
                 </Select>
               </FormField>
               <Button
                 size="sm"
-                loading={reassignMutation.isPending}
-                onClick={() => reassignMutation.mutate()}
+                disabled={!nextAdvisorId}
+                loading={assignSingleMutation.isPending}
+                onClick={() => assignSingleMutation.mutate({ advisor_id: nextAdvisorId })}
               >
-                Cập nhật GVHD
+                Lưu GVHD
               </Button>
             </div>
 
             <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
-              <h3 className="text-sm font-semibold">2. Phân công Giảng viên phản biện độc lập</h3>
+              <h3 className="text-sm font-semibold">2. Phân công Giảng viên phản biện độc lập (GVPB)</h3>
               <p className="text-xs text-slate-500">
-                Quy tắc: Giảng viên phản biện không được trùng với Giảng viên hướng dẫn ({selected.advisor_name}).
+                Quy tắc: Giảng viên phản biện không được trùng với Giảng viên hướng dẫn
+                {selected.advisor_name ? ` (${selected.advisor_name})` : ''}.
               </p>
               <FormField label="Chọn Giảng viên phản biện">
-                <Select value={nextReviewerId} onChange={(e) => setNextReviewerId(e.target.value)}>
-                  {advisors
-                    .filter((a) => a.user_id !== selected.advisor_id)
-                    .map((a) => (
-                      <option key={a.user_id} value={a.user_id}>
-                        {a.title} {a.full_name}
+                <Select
+                  value={nextReviewerId}
+                  onChange={(e) => setNextReviewerId(e.target.value)}
+                >
+                  <option value="">-- Chọn GVPB --</option>
+                  {reviewers
+                    .filter((rv) => rv.user_id !== (selected.assigned_advisor_id ?? nextAdvisorId))
+                    .map((rv) => (
+                      <option key={rv.user_id} value={rv.user_id}>
+                        {rv.title} {rv.full_name}
                       </option>
                     ))}
                 </Select>
@@ -194,10 +384,10 @@ export function FacultyAdvisorsPage() {
               <Button
                 size="sm"
                 disabled={!nextReviewerId}
-                loading={assignReviewerMutation.isPending}
-                onClick={() => assignReviewerMutation.mutate()}
+                loading={assignSingleMutation.isPending}
+                onClick={() => assignSingleMutation.mutate({ reviewer_id: nextReviewerId })}
               >
-                Phân công GVPB
+                Lưu GVPB
               </Button>
             </div>
           </div>

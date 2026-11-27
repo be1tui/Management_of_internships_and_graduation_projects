@@ -237,6 +237,20 @@ def create_proposal(db, principal, payload):
             409, "ASSIGNMENT_EXISTS", "Bạn đã có đề tài ĐATN đang thực hiện trong đợt này"
         )
 
+    assigned_advisor_id = enrollment["assigned_advisor_id"]
+    if assigned_advisor_id is None:
+        raise DomainError(
+            409,
+            "ADVISOR_NOT_ASSIGNED",
+            "Khoa chưa phân công Giảng viên hướng dẫn cho bạn trong đợt này",
+        )
+    if payload.advisor_id is not None and payload.advisor_id != assigned_advisor_id:
+        raise DomainError(
+            409,
+            "ADVISOR_LOCKED_BY_FACULTY",
+            "Không thể tự chọn GVHD khác với giảng viên đã được Khoa phân công",
+        )
+
     # Kiểm tra advisor có hồ sơ staff ACTIVE + vai trò ADVISOR + còn hạn mức hướng dẫn
     advisor = (
         db.execute(
@@ -246,7 +260,7 @@ def create_proposal(db, principal, payload):
                 JOIN users u ON u.id = sp.user_id
                 WHERE sp.user_id = :aid FOR SHARE OF sp"""
             ),
-            {"aid": payload.advisor_id},
+            {"aid": assigned_advisor_id},
         )
         .mappings()
         .first()
@@ -262,7 +276,7 @@ def create_proposal(db, principal, payload):
                   AND (ur.valid_to IS NULL OR ur.valid_to > now())
             )"""
         ),
-        {"aid": payload.advisor_id},
+        {"aid": assigned_advisor_id},
     )
     if not has_advisor_role:
         raise DomainError(
@@ -273,7 +287,7 @@ def create_proposal(db, principal, payload):
             text(
                 "SELECT count(*) FROM thesis_assignments WHERE advisor_id=:aid AND status='ACTIVE'"
             ),
-            {"aid": payload.advisor_id},
+            {"aid": assigned_advisor_id},
         )
         if active_cnt >= advisor["max_supervisions"]:
             raise DomainError(
@@ -355,7 +369,7 @@ def create_proposal(db, principal, payload):
             ),
             {
                 "pid": proposal_id,
-                "aid": payload.advisor_id,
+                "aid": assigned_advisor_id,
                 "vid": version_id,
                 "status": new_status,
             },
@@ -391,7 +405,7 @@ def create_proposal(db, principal, payload):
             {
                 "pid": proposal_id,
                 "eid": enrollment["id"],
-                "aid": payload.advisor_id,
+                "aid": assigned_advisor_id,
                 "status": new_status,
             },
         )
