@@ -169,8 +169,8 @@ def create_weekly_version(db, principal, assignment_id, week_no, payload):
     lock_actor(db, principal)
     if not principal.has_role("STUDENT"):
         raise DomainError(403, "FORBIDDEN", "Chỉ sinh viên mới được nộp báo cáo tuần")
-    if week_no < 1 or week_no > 30:
-        raise DomainError(422, "INVALID_WEEK", "Số tuần không hợp lệ (1..30)")
+    if week_no < 1 or week_no > 7:
+        raise DomainError(422, "INVALID_WEEK", "Báo cáo tuần ĐATN gồm 7 tuần (Tuần 1..7)")
 
     assignment = get_assignment(db, assignment_id, lock=True)
     if assignment["student_id"] != principal.user_id:
@@ -204,7 +204,7 @@ def create_weekly_version(db, principal, assignment_id, week_no, payload):
         .first()
     )
     if not report:
-        base_start = assignment["start_at"] or datetime.now(timezone.utc)
+        base_start = assignment.get("created_at") or assignment["start_at"] or datetime.now(timezone.utc)
         due_at = base_start + timedelta(days=7 * week_no)
         report_id = uuid4()
         db.execute(

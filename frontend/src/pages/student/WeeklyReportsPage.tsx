@@ -41,8 +41,12 @@ export function WeeklyReportsPage() {
 
   const calendarWeeks = useMemo(() => {
     const byNo = new Map(weeks.map((w) => [w.week_no, w]));
-    const maxWeek = Math.max(12, ...weeks.map((w) => w.week_no));
-    const startRaw = (activeAssignment as { offering_start_at?: string } | null)?.offering_start_at;
+    const maxWeek = Math.max(7, ...weeks.map((w) => w.week_no));
+    const assignmentDates = activeAssignment as {
+      created_at?: string;
+      offering_start_at?: string;
+    } | null;
+    const startRaw = assignmentDates?.created_at ?? assignmentDates?.offering_start_at;
     const baseStart = startRaw ? new Date(startRaw) : new Date();
     return Array.from({ length: maxWeek }, (_, idx) => {
       const weekNo = idx + 1;
@@ -153,7 +157,7 @@ export function WeeklyReportsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Báo cáo tuần Đồ án tốt nghiệp"
-        description="Mỗi lần nộp tạo một phiên bản bất biến (v1, v2...). Cờ Trễ hạn được tính độc lập dựa trên hạn nộp hiệu lực của tuần."
+        description="Lộ trình thực hiện ĐATN gồm 7 tuần tính từ ngày đề tài được Khoa phê duyệt. Mỗi lần nộp tạo một phiên bản bất biến (v1, v2...)."
       />
 
       {/* Week selector */}
