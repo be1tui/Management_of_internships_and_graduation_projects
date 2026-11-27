@@ -43,17 +43,17 @@ export function GithubEvidenceItem({
       : null;
 
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 px-3 py-2 text-xs">
+    <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full overflow-hidden rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 px-3 py-2 text-xs">
       {safeRepoUrl ? (
         <a
           href={safeRepoUrl}
           target="_blank"
           rel="noopener noreferrer"
           title={safeRepoUrl}
-          className="inline-flex items-center gap-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2.5 py-1 font-medium text-indigo-600 hover:border-indigo-400 hover:bg-indigo-50/60 dark:text-indigo-400 dark:hover:bg-indigo-950/40 transition-colors"
+          className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2.5 py-1 font-medium text-indigo-600 hover:border-indigo-400 hover:bg-indigo-50/60 dark:text-indigo-400 dark:hover:bg-indigo-950/40 transition-colors"
         >
           <GitBranch className="h-3.5 w-3.5 shrink-0" />
-          <span>{formatRepoLabel(safeRepoUrl)}</span>
+          <span className="truncate">{formatRepoLabel(safeRepoUrl)}</span>
           <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
         </a>
       ) : (
