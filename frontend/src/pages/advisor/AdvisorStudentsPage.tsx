@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { thesesApi } from '../../features/theses/api';
+import { Eye } from 'lucide-react';
+import { thesesApi, type AdvisorStudentRow } from '../../features/theses/api';
 import { AssignmentReportButton } from '../../features/similarity/AssignmentReportButton';
 import { useToast } from '../../hooks/use-toast';
 import type { ThesisAssignment } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { ApprovalModal } from '../../components/common/ApprovalModal';
+import { EntityDrawer } from '../../components/common/EntityDrawer';
 import { DataTable, type DataColumn } from '../../components/data-table/DataTable';
 import { Button } from '../../components/ui/button';
 
@@ -17,6 +19,7 @@ export function AdvisorStudentsPage() {
     assignment: ThesisAssignment;
     eligibility: 'READY' | 'NOT_READY';
   } | null>(null);
+  const [detailStudent, setDetailStudent] = useState<AdvisorStudentRow | null>(null);
 
   const { data: assignments = [] } = useQuery({
     queryKey: ['thesis-assignments', 'advisor'],
@@ -136,6 +139,16 @@ export function AdvisorStudentsPage() {
                 {s.reviewer_name && (
                   <p className="text-slate-500">GVPB: {s.reviewer_name}</p>
                 )}
+                <div className="pt-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setDetailStudent(s)}
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    Xem chi tiết
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
@@ -172,6 +185,58 @@ export function AdvisorStudentsPage() {
           }
         }}
       />
+
+      <EntityDrawer
+        open={Boolean(detailStudent)}
+        onOpenChange={(o) => !o && setDetailStudent(null)}
+        title={`Chi tiết sinh viên: ${detailStudent?.student_name ?? ''}`}
+        subtitle={detailStudent ? `${detailStudent.student_code} · ${detailStudent.offering_name}` : undefined}
+      >
+        {detailStudent && (
+          <div className="space-y-4 text-sm">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Mã sinh viên:</span>
+                <span className="font-medium">{detailStudent.student_code}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Lớp hành chính:</span>
+                <span className="font-medium">{detailStudent.class_code || 'Chưa cập nhật'}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Email:</span>
+                <span className="font-medium">{detailStudent.student_email || 'Chưa cập nhật'}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Đợt ĐATN:</span>
+                <span className="font-medium">{detailStudent.offering_name}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">GVPB phụ trách:</span>
+                <span className="font-medium">{detailStudent.reviewer_name || 'Chưa phân công'}</span>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Đề tài & Tiến độ
+              </p>
+              <p className="font-medium text-slate-900 dark:text-slate-100">
+                {detailStudent.topic_title ?? detailStudent.proposed_title ?? 'Sinh viên chưa gửi đề xuất đề tài'}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {detailStudent.proposal_status && <StatusBadge status={detailStudent.proposal_status} />}
+                {detailStudent.defense_eligibility && <StatusBadge status={detailStudent.defense_eligibility} />}
+              </div>
+              {detailStudent.eligibility_reason && (
+                <p className="text-xs text-slate-500 pt-1">
+                  Lý do ĐK bảo vệ: {detailStudent.eligibility_reason}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </EntityDrawer>
     </div>
   );
 }

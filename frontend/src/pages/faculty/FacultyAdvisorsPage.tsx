@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckSquare, UserCheck, Users } from 'lucide-react';
+import { CheckSquare, Download, Eye, FileSpreadsheet, UserCheck, Users } from 'lucide-react';
 import { thesesApi, type FacultyEnrollmentRow } from '../../features/theses/api';
 import { useToast } from '../../hooks/use-toast';
+import type { StaffProfile } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { EntityDrawer } from '../../components/common/EntityDrawer';
@@ -25,6 +26,11 @@ export function FacultyAdvisorsPage() {
   const [selected, setSelected] = useState<FacultyEnrollmentRow | null>(null);
   const [nextAdvisorId, setNextAdvisorId] = useState<string>('');
   const [nextReviewerId, setNextReviewerId] = useState<string>('');
+  const [advisorDetail, setAdvisorDetail] = useState<StaffProfile | null>(null);
+  const [importErrors, setImportErrors] = useState<
+    Array<{ row: number; student_code: string; message: string }>
+  >([]);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const { data: enrollments = [] } = useQuery({
     queryKey: ['faculty-enrollments', offeringFilter],
@@ -109,6 +115,48 @@ export function FacultyAdvisorsPage() {
     },
     onError: (err: Error) => {
       toast({ title: 'Lỗi phân công hàng loạt', description: err.message, variant: 'error' });
+    },
+  });
+
+  const exportTemplateMutation = useMutation({
+    mutationFn: () =>
+      thesesApi.exportEnrollmentTemplate(offeringFilter === 'ALL' ? undefined : offeringFilter),
+    onSuccess: (blob) => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'phan-cong-gvhd-gvpb-mau.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast({ title: 'Đã tải file Excel mẫu phân công GVHD/GVPB', variant: 'success' });
+    },
+    onError: (err: Error) => {
+      toast({ title: 'Không thể tải file mẫu', description: err.message, variant: 'error' });
+    },
+  });
+
+  const importExcelMutation = useMutation({
+    mutationFn: (file: File) =>
+      thesesApi.importEnrollmentExcel(file, offeringFilter === 'ALL' ? undefined : offeringFilter),
+    onSuccess: (res) => {
+      setImportErrors([]);
+      toast({
+        title: `Import thành công ${res.updated_count} sinh viên`,
+        description: 'Đã cập nhật GVHD/GVPB và gửi thông báo tới giảng viên và sinh viên.',
+        variant: 'success',
+      });
+      invalidateAll();
+    },
+    onError: (err: Error & { details?: { errors?: Array<{ row: number; student_code: string; message: string }> } }) => {
+      const rowErrors = err.details?.errors ?? [];
+      setImportErrors(rowErrors);
+      toast({
+        title: 'Import Excel thất bại',
+        description: err.message,
+        variant: 'error',
+      });
     },
   });
 
@@ -218,21 +266,88 @@ export function FacultyAdvisorsPage() {
       <PageHeader
         title="Phân công Giảng viên hướng dẫn & Phản biện"
         description="Khoa phân công GVHD và GVPB (khác GVHD) cho sinh viên ngay từ đầu đợt để sinh viên biết GVHD của mình trước khi đề xuất đề tài."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xlsx"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) {
+                  importExcelMutation.mutate(file);
+                }
+              }}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              loading={exportTemplateMutation.isPending}
+              onClick={() => exportTemplateMutation.mutate()}
+            >
+              <Download className="h-4 w-4" />
+              Tải Excel mẫu
+            </Button>
+            <Button
+              type="button"
+              loading={importExcelMutation.isPending}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              Import Excel phân công
+            </Button>
+          </div>
+        }
       />
+
+      {importErrors.length > 0 && (
+        <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50/70 dark:bg-rose-950/30 p-4 space-y-2 text-xs">
+          <div className="flex items-center justify-between">
+            <p className="font-semibold text-rose-700 dark:text-rose-300">
+              Chi tiết lỗi trong tệp Excel ({importErrors.length} dòng — chưa lưu thay đổi nào):
+            </p>
+            <Button type="button" size="sm" variant="outline" onClick={() => setImportErrors([])}>
+              Đóng
+            </Button>
+          </div>
+          <ul className="list-disc pl-5 space-y-1 text-rose-700 dark:text-rose-300 max-h-40 overflow-y-auto">
+            {importErrors.map((er, idx) => (
+              <li key={`${er.row}-${idx}`}>
+                Dòng {er.row} {er.student_code ? `(${er.student_code})` : ''}: {er.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {advisors.map((a) => (
           <div
             key={a.user_id}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-xs space-y-1"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-xs space-y-2"
           >
-            <p className="font-semibold text-sm text-slate-900 dark:text-slate-100">
-              {a.title} {a.full_name}
-            </p>
-            <p className="text-slate-500">{a.expertise}</p>
-            <p className="font-medium text-indigo-600 dark:text-indigo-400 tabular-nums">
-              Đang hướng dẫn: {a.current_supervisions ?? 0} / {a.max_supervisions ?? 10} SV
-            </p>
+            <div className="space-y-1">
+              <p className="font-semibold text-sm text-slate-900 dark:text-slate-100">
+                {a.title} {a.full_name}
+              </p>
+              <p className="text-slate-500">{a.expertise}</p>
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <p className="font-medium text-indigo-600 dark:text-indigo-400 tabular-nums">
+                Đang hướng dẫn: {a.current_supervisions ?? 0} / {a.max_supervisions ?? 10} SV
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setAdvisorDetail(a)}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Xem SV
+              </Button>
+            </div>
           </div>
         ))}
       </div>
@@ -392,6 +507,72 @@ export function FacultyAdvisorsPage() {
             </div>
           </div>
         )}
+      </EntityDrawer>
+
+      <EntityDrawer
+        open={Boolean(advisorDetail)}
+        onOpenChange={(o) => !o && setAdvisorDetail(null)}
+        title={`Sinh viên GV đang hướng dẫn: ${advisorDetail?.title ?? ''} ${advisorDetail?.full_name ?? ''}`}
+        subtitle={
+          advisorDetail
+            ? `Hạn mức: ${advisorDetail.current_supervisions ?? 0} / ${advisorDetail.max_supervisions ?? 10} SV`
+            : undefined
+        }
+      >
+        {advisorDetail && (() => {
+          const supervised = enrollments.filter(
+            (e) => e.assigned_advisor_id === advisorDetail.user_id,
+          );
+          if (supervised.length === 0) {
+            return (
+              <p className="text-sm text-slate-500">
+                Giảng viên này hiện chưa được phân công sinh viên nào trong đợt đang lọc.
+              </p>
+            );
+          }
+          return (
+            <div className="space-y-3">
+              {supervised.map((sv) => (
+                <div
+                  key={sv.enrollment_id}
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 text-xs space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-sm text-slate-900 dark:text-slate-100">
+                      {sv.student_name} ({sv.student_code})
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setAdvisorDetail(null);
+                        setSelected(sv);
+                        setNextAdvisorId(sv.assigned_advisor_id ?? advisors[0]?.user_id ?? '');
+                        const defaultRev = reviewers.find(
+                          (rv) => rv.user_id !== sv.assigned_advisor_id,
+                        );
+                        setNextReviewerId(sv.assigned_reviewer_id ?? defaultRev?.user_id ?? '');
+                      }}
+                    >
+                      Điều chỉnh
+                    </Button>
+                  </div>
+                  <p className="text-slate-500">
+                    {sv.class_code ? `Lớp ${sv.class_code} · ` : ''}
+                    {sv.offering_name}
+                    {sv.student_email ? ` · ${sv.student_email}` : ''}
+                  </p>
+                  <p className="text-slate-700 dark:text-slate-300">
+                    Đề tài: {sv.topic_title ?? sv.proposed_title ?? 'Chưa đề xuất đề tài'}
+                  </p>
+                  <p className="text-slate-500">
+                    GVPB: {sv.reviewer_name ?? 'Chưa phân công'}
+                  </p>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
       </EntityDrawer>
     </div>
   );

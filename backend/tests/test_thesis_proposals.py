@@ -398,3 +398,94 @@ def test_faculty_bulk_assign_reviewer_rule_and_auto_reviewer(client, db, thesis_
         json={"reviewer_id": str(adv2["id"]), "reason": "Xác nhận lại GVPB"},
     )
     assert re_rev.status_code == 200, re_rev.text
+
+
+def test_faculty_export_and_import_enrollment_staff_excel(client, db, thesis_setup):
+    from io import BytesIO
+
+    from openpyxl import Workbook, load_workbook
+
+    adv1 = thesis_setup["advisor1"]
+    adv2 = thesis_setup["advisor2"]
+    student = thesis_setup["student"]
+
+    reviewer_role_id = db.scalar(text("SELECT id FROM roles WHERE code='REVIEWER'"))
+    db.execute(
+        text(
+            """INSERT INTO user_roles(user_id, role_id)
+               VALUES (:uid, :rid) ON CONFLICT DO NOTHING"""
+        ),
+        {"uid": adv2["id"], "rid": reviewer_role_id},
+    )
+    db.commit()
+
+    adv1_code = db.scalar(
+        text("SELECT staff_code FROM staff_profiles WHERE user_id=:uid"), {"uid": adv1["id"]}
+    )
+    adv2_code = db.scalar(
+        text("SELECT staff_code FROM staff_profiles WHERE user_id=:uid"), {"uid": adv2["id"]}
+    )
+    student_code = db.scalar(
+        text("SELECT student_code FROM student_profiles WHERE user_id=:uid"), {"uid": student["id"]}
+    )
+
+    login(client, thesis_setup["faculty"])
+
+    # 1. Export template contains student row and staff directory sheet
+    tpl = client.get(f"{BASE}/faculty/enrollments/export-template")
+    assert tpl.status_code == 200
+    wb = load_workbook(BytesIO(tpl.content))
+    assert "PhanCongGV" in wb.sheetnames and "DanhSachGiangVien" in wb.sheetnames
+    rows = list(wb["PhanCongGV"].iter_rows(values_only=True))
+    assert rows[0][0] == "student_code"
+    assert any(r[0] == student_code for r in rows[1:])
+
+    # 2. Invalid Excel (GVPB == GVHD) rolls back and returns 422 with row errors
+    bad_wb = Workbook()
+    bad_ws = bad_wb.active
+    bad_ws.title = "PhanCongGV"
+    bad_ws.append(["student_code", "advisor_staff_code", "reviewer_staff_code", "reason"])
+    bad_ws.append([student_code, adv1_code, adv1_code, "Trùng GV"])
+    bad_buf = BytesIO()
+    bad_wb.save(bad_buf)
+    bad_res = client.post(
+        f"{BASE}/faculty/enrollments/import-excel",
+        files={
+            "file": (
+                "bad.xlsx",
+                bad_buf.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert bad_res.status_code == 422
+    assert bad_res.json()["error"]["code"] == "IMPORT_VALIDATION_FAILED"
+    assert len(bad_res.json()["error"]["details"]["errors"]) == 1
+
+    # 3. Valid Excel assigns GVHD + GVPB, updates advisor load & sends notifications
+    good_wb = Workbook()
+    good_ws = good_wb.active
+    good_ws.title = "PhanCongGV"
+    good_ws.append(["student_code", "advisor_staff_code", "reviewer_staff_code", "reason"])
+    good_ws.append([student_code, adv1_code, adv2_code, "Import đầu kỳ"])
+    good_buf = BytesIO()
+    good_wb.save(good_buf)
+    good_res = client.post(
+        f"{BASE}/faculty/enrollments/import-excel",
+        files={
+            "file": (
+                "good.xlsx",
+                good_buf.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert good_res.status_code == 200, good_res.text
+    payload = good_res.json()["data"]
+    assert payload["updated_count"] == 1
+    assert payload["items"][0]["assigned_advisor_id"] == str(adv1["id"])
+    assert payload["items"][0]["assigned_reviewer_id"] == str(adv2["id"])
+
+    advs = client.get(f"{BASE}/advisors").json()["data"]
+    adv1_row = [a for a in advs if a["user_id"] == str(adv1["id"])][0]
+    assert adv1_row["current_supervisions"] == 1

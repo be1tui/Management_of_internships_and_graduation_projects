@@ -156,6 +156,28 @@ export const thesesApi = {
     return res.data.data;
   },
 
+  async exportEnrollmentTemplate(offeringId?: string) {
+    const res = await apiClient.get<Blob>('/thesis/faculty/enrollments/export-template', {
+      params: offeringId ? { offering_id: offeringId } : undefined,
+      responseType: 'blob',
+    });
+    return res.data;
+  },
+
+  async importEnrollmentExcel(file: File, offeringId?: string) {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (offeringId) {
+      formData.append('offering_id', offeringId);
+    }
+    const res = await apiClient.post<
+      ApiResponse<{ updated_count: number; items: FacultyEnrollmentRow[] }>
+    >('/thesis/faculty/enrollments/import-excel', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return res.data.data;
+  },
+
   async listProposals(scope?: 'student' | 'advisor' | 'faculty') {
     const res = await apiClient.get<ApiResponse<TopicProposal[]>>('/thesis/proposals', {
       params: { scope },

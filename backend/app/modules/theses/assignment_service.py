@@ -1,8 +1,11 @@
 """Service cho Thesis Assignments (Phase 5B)."""
 
 import json
+from io import BytesIO
 from uuid import UUID, uuid4
 
+from openpyxl import Workbook, load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -800,3 +803,333 @@ def bulk_assign_enrollment_staff(db: Session, principal: Principal, payload) -> 
         )
     db.commit()
     return results
+
+
+def export_enrollment_staff_template(
+    db: Session, principal: Principal, offering_id: UUID | None = None
+) -> bytes:
+    enrollments = list_faculty_enrollments(db, principal, offering_id)
+    staff_rows = (
+        db.execute(
+            text(
+                """SELECT sp.user_id, sp.staff_code, sp.full_name, sp.title, sp.expertise, sp.max_supervisions,
+                          (SELECT count(*) FROM course_enrollments ce
+                           WHERE ce.assigned_advisor_id = sp.user_id AND ce.status = 'ACTIVE')::int AS current_supervisions,
+                          EXISTS (
+                            SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                            WHERE ur.user_id = sp.user_id AND r.code = 'ADVISOR'
+                              AND (ur.valid_from IS NULL OR ur.valid_from <= now())
+                              AND (ur.valid_to IS NULL OR ur.valid_to > now())
+                          ) AS is_advisor,
+                          EXISTS (
+                            SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                            WHERE ur.user_id = sp.user_id AND r.code = 'REVIEWER'
+                              AND (ur.valid_from IS NULL OR ur.valid_from <= now())
+                              AND (ur.valid_to IS NULL OR ur.valid_to > now())
+                          ) AS is_reviewer
+                   FROM staff_profiles sp
+                   JOIN users u ON u.id = sp.user_id
+                   WHERE u.status = 'ACTIVE'
+                   ORDER BY sp.staff_code"""
+            )
+        )
+        .mappings()
+        .all()
+    )
+    code_by_uid = {str(s["user_id"]): s["staff_code"] for s in staff_rows}
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "PhanCongGV"
+    ws.append(
+        [
+            "student_code",
+            "student_name",
+            "class_code",
+            "offering_name",
+            "advisor_staff_code",
+            "advisor_name",
+            "reviewer_staff_code",
+            "reviewer_name",
+            "reason",
+        ]
+    )
+    for row in enrollments:
+        adv_id = str(row["assigned_advisor_id"]) if row.get("assigned_advisor_id") else ""
+        rev_id = str(row["assigned_reviewer_id"]) if row.get("assigned_reviewer_id") else ""
+        ws.append(
+            [
+                row.get("student_code") or "",
+                row.get("student_name") or "",
+                row.get("class_code") or "",
+                row.get("offering_name") or "",
+                code_by_uid.get(adv_id, ""),
+                row.get("advisor_name") or "",
+                code_by_uid.get(rev_id, ""),
+                row.get("reviewer_name") or "",
+                "",
+            ]
+        )
+
+    ws_staff = wb.create_sheet("DanhSachGiangVien")
+    ws_staff.append(
+        [
+            "staff_code",
+            "full_name",
+            "title",
+            "roles",
+            "current_supervisions",
+            "max_supervisions",
+            "expertise",
+        ]
+    )
+    for s in staff_rows:
+        roles = []
+        if s["is_advisor"]:
+            roles.append("ADVISOR")
+        if s["is_reviewer"]:
+            roles.append("REVIEWER")
+        if not roles:
+            continue
+        ws_staff.append(
+            [
+                s["staff_code"],
+                s["full_name"] or "",
+                s["title"] or "",
+                ", ".join(roles),
+                s["current_supervisions"],
+                s["max_supervisions"] if s["max_supervisions"] is not None else "",
+                s["expertise"] or "",
+            ]
+        )
+
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _cell_str(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
+def import_enrollment_staff_excel(
+    db: Session,
+    principal: Principal,
+    filename: str,
+    content: bytes,
+    offering_id: UUID | None = None,
+) -> dict:
+    lock_actor(db, principal)
+    if not (principal.has_role("FACULTY") or principal.has_role("ADMIN")):
+        raise DomainError(403, "FORBIDDEN", "Chỉ Khoa hoặc Quản trị viên mới được import phân công")
+    if not filename.lower().endswith(".xlsx"):
+        raise DomainError(422, "INVALID_FILE_TYPE", "Chỉ hỗ trợ định dạng tệp Excel .xlsx")
+    if len(content) > 2 * 1024 * 1024:
+        raise DomainError(422, "FILE_TOO_LARGE", "Kích thước tệp vượt quá giới hạn 2MB")
+
+    try:
+        wb = load_workbook(BytesIO(content), data_only=True)
+    except (InvalidFileException, Exception) as exc:
+        raise DomainError(422, "INVALID_EXCEL", f"Không thể đọc tệp Excel: {exc}") from exc
+
+    ws = wb["PhanCongGV"] if "PhanCongGV" in wb.sheetnames else wb.active
+    rows_iter = ws.iter_rows(values_only=True)
+    header_raw = next(rows_iter, None)
+    if not header_raw:
+        raise DomainError(422, "EMPTY_FILE", "Tệp Excel trống, không có tiêu đề cột")
+
+    headers = [_cell_str(h).lower() for h in header_raw]
+    col_idx = {h: i for i, h in enumerate(headers) if h}
+    if "student_code" not in col_idx:
+        raise DomainError(422, "MISSING_COLUMNS", "Thiếu cột bắt buộc 'student_code' trong file Excel")
+
+    enrollments = list_faculty_enrollments(db, principal, offering_id)
+    by_student_code: dict[str, list[dict]] = {}
+    for e in enrollments:
+        by_student_code.setdefault((e["student_code"] or "").strip().lower(), []).append(e)
+
+    staff_rows = (
+        db.execute(
+            text(
+                """SELECT sp.user_id, sp.staff_code, sp.full_name, sp.max_supervisions, u.status AS user_status,
+                          EXISTS (
+                            SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                            WHERE ur.user_id = sp.user_id AND r.code = 'ADVISOR'
+                              AND (ur.valid_from IS NULL OR ur.valid_from <= now())
+                              AND (ur.valid_to IS NULL OR ur.valid_to > now())
+                          ) AS is_advisor,
+                          EXISTS (
+                            SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                            WHERE ur.user_id = sp.user_id AND r.code = 'REVIEWER'
+                              AND (ur.valid_from IS NULL OR ur.valid_from <= now())
+                              AND (ur.valid_to IS NULL OR ur.valid_to > now())
+                          ) AS is_reviewer
+                   FROM staff_profiles sp
+                   JOIN users u ON u.id = sp.user_id"""
+            )
+        )
+        .mappings()
+        .all()
+    )
+    staff_by_code = {(s["staff_code"] or "").strip().lower(): s for s in staff_rows}
+
+    # Precompute current advisor load across all active enrollments so we can validate cumulative quota
+    advisor_enrollments: dict[str, set[str]] = {}
+    load_rows = db.execute(
+        text(
+            """SELECT id, assigned_advisor_id FROM course_enrollments
+               WHERE status = 'ACTIVE' AND assigned_advisor_id IS NOT NULL"""
+        )
+    ).mappings()
+    for lr in load_rows:
+        advisor_enrollments.setdefault(str(lr["assigned_advisor_id"]), set()).add(str(lr["id"]))
+
+    errors: list[dict] = []
+    planned: list[tuple[UUID, UUID | None, UUID | None, str | None]] = []
+
+    def _get(r, key: str) -> str:
+        idx = col_idx.get(key)
+        if idx is None or idx >= len(r):
+            return ""
+        return _cell_str(r[idx])
+
+    for line_no, raw_row in enumerate(rows_iter, start=2):
+        if not raw_row or all(_cell_str(v) == "" for v in raw_row):
+            continue
+        scode = _get(raw_row, "student_code")
+        adv_code = _get(raw_row, "advisor_staff_code")
+        rev_code = _get(raw_row, "reviewer_staff_code")
+        off_name = _get(raw_row, "offering_name")
+        reason = _get(raw_row, "reason") or "Import phân công từ Excel"
+
+        if not scode:
+            errors.append({"row": line_no, "student_code": "", "message": "Thiếu student_code"})
+            continue
+        if not adv_code and not rev_code:
+            continue
+
+        matches = by_student_code.get(scode.lower(), [])
+        if off_name and len(matches) > 1:
+            matches = [m for m in matches if (m.get("offering_name") or "").strip().lower() == off_name.lower()]
+        if not matches:
+            errors.append(
+                {
+                    "row": line_no,
+                    "student_code": scode,
+                    "message": "Không tìm thấy sinh viên ghi danh ACTIVE trong phạm vi Khoa/đợt",
+                }
+            )
+            continue
+        if len(matches) > 1:
+            errors.append(
+                {
+                    "row": line_no,
+                    "student_code": scode,
+                    "message": "Sinh viên ghi danh ở nhiều đợt; vui lòng lọc theo đợt hoặc điền cột offering_name",
+                }
+            )
+            continue
+
+        ce_row = matches[0]
+        eid_str = str(ce_row["enrollment_id"])
+        target_adv_id: UUID | None = None
+        target_rev_id: UUID | None = None
+
+        if adv_code:
+            adv = staff_by_code.get(adv_code.lower())
+            if not adv or adv["user_status"] != "ACTIVE":
+                errors.append(
+                    {
+                        "row": line_no,
+                        "student_code": scode,
+                        "message": f"Mã GVHD '{adv_code}' không tồn tại hoặc chưa kích hoạt",
+                    }
+                )
+                continue
+            if not adv["is_advisor"]:
+                errors.append(
+                    {
+                        "row": line_no,
+                        "student_code": scode,
+                        "message": f"Cán bộ '{adv_code}' không có vai trò GVHD còn hiệu lực",
+                    }
+                )
+                continue
+            target_adv_id = adv["user_id"]
+
+        if rev_code:
+            rev = staff_by_code.get(rev_code.lower())
+            if not rev or rev["user_status"] != "ACTIVE":
+                errors.append(
+                    {
+                        "row": line_no,
+                        "student_code": scode,
+                        "message": f"Mã GVPB '{rev_code}' không tồn tại hoặc chưa kích hoạt",
+                    }
+                )
+                continue
+            if not rev["is_reviewer"]:
+                errors.append(
+                    {
+                        "row": line_no,
+                        "student_code": scode,
+                        "message": f"Cán bộ '{rev_code}' không có vai trò GVPB còn hiệu lực",
+                    }
+                )
+                continue
+            target_rev_id = rev["user_id"]
+
+        effective_adv = str(target_adv_id) if target_adv_id else (str(ce_row["assigned_advisor_id"]) if ce_row.get("assigned_advisor_id") else None)
+        effective_rev = str(target_rev_id) if target_rev_id else (str(ce_row["assigned_reviewer_id"]) if ce_row.get("assigned_reviewer_id") else None)
+        if effective_adv and effective_rev and effective_adv == effective_rev:
+            errors.append(
+                {
+                    "row": line_no,
+                    "student_code": scode,
+                    "message": "Giảng viên phản biện không được trùng với Giảng viên hướng dẫn",
+                }
+            )
+            continue
+
+        if target_adv_id:
+            adv_key = str(target_adv_id)
+            old_adv_key = str(ce_row["assigned_advisor_id"]) if ce_row.get("assigned_advisor_id") else None
+            if old_adv_key and old_adv_key != adv_key and old_adv_key in advisor_enrollments:
+                advisor_enrollments[old_adv_key].discard(eid_str)
+            current_set = advisor_enrollments.setdefault(adv_key, set())
+            adv_info = staff_by_code[adv_code.lower()]
+            if adv_info["max_supervisions"] is not None and eid_str not in current_set and len(current_set) >= adv_info["max_supervisions"]:
+                errors.append(
+                    {
+                        "row": line_no,
+                        "student_code": scode,
+                        "message": f"GVHD '{adv_code}' vượt quá hạn mức {adv_info['max_supervisions']} sinh viên",
+                    }
+                )
+                continue
+            current_set.add(eid_str)
+
+        planned.append((UUID(eid_str), target_adv_id, target_rev_id, reason))
+
+    if errors:
+        raise DomainError(
+            422,
+            "IMPORT_VALIDATION_FAILED",
+            f"Tệp Excel có {len(errors)} dòng không hợp lệ; chưa lưu thay đổi nào.",
+            details={"errors": errors[:50]},
+        )
+
+    if not planned:
+        raise DomainError(422, "EMPTY_IMPORT", "Không có dòng nào có dữ liệu phân công GVHD/GVPB để cập nhật")
+
+    updated = []
+    for eid, adv_id, rev_id, reason in planned:
+        updated.append(
+            _assign_single_enrollment_staff(db, principal, eid, adv_id, rev_id, reason)
+        )
+    db.commit()
+    return {"updated_count": len(updated), "items": updated}

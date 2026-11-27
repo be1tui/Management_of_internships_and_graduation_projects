@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.pagination import Page
@@ -184,6 +184,35 @@ def bulk_assign_enrollment_staff(
     db: Session = Depends(get_db),
 ):
     return {"data": assignment_service.bulk_assign_enrollment_staff(db, principal, payload)}
+
+
+@router.get("/thesis/faculty/enrollments/export-template")
+def export_faculty_enrollment_template(
+    offering_id: UUID | None = None,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    content = assignment_service.export_enrollment_staff_template(db, principal, offering_id)
+    return Response(
+        content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="phan-cong-gvhd-gvpb-mau.xlsx"'},
+    )
+
+
+@router.post("/thesis/faculty/enrollments/import-excel")
+def import_faculty_enrollment_excel(
+    file: Annotated[UploadFile, File()],
+    offering_id: Annotated[UUID | None, Form()] = None,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    content = file.file.read(2 * 1024 * 1024 + 1)
+    return {
+        "data": assignment_service.import_enrollment_staff_excel(
+            db, principal, file.filename or "", content, offering_id
+        )
+    }
 
 
 @router.get("/thesis/assignments/{assignment_id}/weekly-calendar")
