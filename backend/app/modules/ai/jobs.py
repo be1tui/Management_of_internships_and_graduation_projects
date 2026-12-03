@@ -30,7 +30,7 @@ CLEAR_LEASE = (
 )
 
 
-def profile_hash():
+def profile_hash(check_scope: str = "INTERNAL"):
     settings = QAParserSettings()
     options = {
         "engine": REVISION,
@@ -40,6 +40,8 @@ def profile_hash():
         "semantic": settings.ai_semantic_enabled,
         "semantic_provider": settings.ai_semantic_provider if settings.ai_semantic_enabled else None,
     }
+    if check_scope != "INTERNAL":
+        options["check_scope"] = check_scope
     return hashlib.sha256(json.dumps(options, sort_keys=True).encode()).hexdigest()
 
 
@@ -106,13 +108,14 @@ class Jobs:
         revision=None,
         generation=None,
         dependency=None,
+        check_scope="INTERNAL",
     ):
         return self.db.scalar(
             text("""
             INSERT INTO ai.jobs(job_type,target_id,document_id,index_revision,generation,
-                trigger_kind,checksum,config_hash,profile,requested_by,request_session_id,
+                trigger_kind,check_scope,checksum,config_hash,profile,requested_by,request_session_id,
                 request_authz_version,depends_on,dependency_deadline,idempotency_key,payload_hash,priority)
-            VALUES (:kind,:target,:document,:revision,:generation,:trigger,:checksum,:config,
+            VALUES (:kind,:target,:document,:revision,:generation,:trigger,:check_scope,:checksum,:config,
                 'LEXICAL_QA',:actor,:session,:authz,:dependency,
                 CASE WHEN CAST(:dependency AS uuid) IS NOT NULL
                     THEN clock_timestamp() + make_interval(secs=>:timeout) END,:key,:payload,:priority)
@@ -125,8 +128,9 @@ class Jobs:
                 "revision": revision,
                 "generation": generation,
                 "trigger": trigger,
+                "check_scope": check_scope,
                 "checksum": checksum,
-                "config": profile_hash(),
+                "config": profile_hash(check_scope=check_scope),
                 "actor": principal.user_id,
                 "session": principal.session_id,
                 "authz": principal.authz_version,
@@ -167,13 +171,29 @@ class Jobs:
         )
 
     def enqueue_check(
-        self, principal: Principal, target_id: UUID, key: str, *, trigger="RECHECK", dependency=None
+        self,
+        principal: Principal,
+        target_id: UUID,
+        key: str,
+        *,
+        trigger="RECHECK",
+        dependency=None,
+        check_scope="INTERNAL",
     ):
         corpus = Corpus(self.db, principal, uuid4())
         target, _, _ = corpus._target(target_id)
-        return self._enqueue_check_for_target(principal, target, key, trigger, dependency)
+        return self._enqueue_check_for_target(
+            principal, target, key, trigger, dependency, check_scope=check_scope
+        )
 
-    def enqueue_submission(self, principal: Principal, version_id: UUID, grant):
+    def enqueue_submission(
+        self,
+        principal: Principal,
+        version_id: UUID,
+        grant,
+        *,
+        check_scope: str | None = None,
+    ):
         corpus = Corpus(self.db, principal, uuid4(), student_official=True)
         row = corpus._submission(version_id)
         if row["owner_id"] != principal.user_id or not principal.permits(
@@ -184,7 +204,10 @@ class Jobs:
         corpus._lock(row["faculty_id"])
         target_id = corpus._submission_target(version_id, row, grant)
         target, _, _ = corpus._target(target_id)
-        return self._enqueue_check_for_target(principal, target, str(version_id), "AUTO", None)
+        scope = check_scope or QAParserSettings().ai_default_official_scope
+        return self._enqueue_check_for_target(
+            principal, target, str(version_id), "AUTO", None, check_scope=scope
+        )
 
     def enqueue_precheck(self, principal: Principal, assignment_id: UUID, file_id: UUID, key: str):
         """Reserve a draft attempt only after session, assignment, deadline and file checks."""
@@ -270,13 +293,20 @@ class Jobs:
         )
         return job_id
 
-    def _enqueue_check_for_target(self, principal, target, key, trigger, dependency):
+    def _enqueue_check_for_target(
+        self, principal, target, key, trigger, dependency, *, check_scope="INTERNAL"
+    ):
         if trigger not in {"AUTO", "RECHECK", "RECONCILE"} or target["target_type"] == "DRAFT":
             raise ParserError("INVALID_TRIGGER")
+        if check_scope not in {"INTERNAL", "EXTERNAL", "FULL"}:
+            raise ParserError("INVALID_SCOPE")
         target_id, checksum = target["id"], target["checksum"]
-        identity, payload = self._identity(
-            principal, trigger, key, (target_id, dependency, checksum)
+        identity_args = (
+            (target_id, dependency, checksum)
+            if check_scope == "INTERNAL"
+            else (target_id, dependency, checksum, check_scope)
         )
+        identity, payload = self._identity(principal, trigger, key, identity_args)
         if previous := self._replay(identity, payload):
             return previous
         if trigger == "AUTO":
@@ -284,7 +314,7 @@ class Jobs:
                 text("""
                 SELECT id FROM ai.jobs WHERE target_id=:id AND trigger_kind='AUTO' AND config_hash=:config
             """),
-                {"id": target_id, "config": profile_hash()},
+                {"id": target_id, "config": profile_hash(check_scope=check_scope)},
             )
             if previous:
                 return previous
@@ -320,6 +350,7 @@ class Jobs:
             target=target_id,
             generation=generation,
             dependency=dependency,
+            check_scope=check_scope,
         )
 
     def claim(self, worker: UUID):

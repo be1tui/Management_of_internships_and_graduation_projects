@@ -27,6 +27,7 @@ services:
       AI_OCR_ENABLED: "true"
       AI_SEMANTIC_ENABLED: "true"
       AI_LLM_EXPLANATION_ENABLED: "true"
+      AI_DEFAULT_OFFICIAL_SCOPE: "INTERNAL"
     depends_on:
       ai-ocr:
         condition: service_healthy

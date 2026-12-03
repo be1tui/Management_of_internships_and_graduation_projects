@@ -7,7 +7,17 @@ import { EntityDrawer } from '../../components/common/EntityDrawer';
 import { formatDateTimeVN } from '../../lib/format';
 import { errorCode, similarityApi, similarityError, similarityMessage, type Job, type Match, type Report,
   type ReviewAction, type VersionSummary } from './api';
-import { excerptBounds, interval, isBusy, percentage, statusLabels, useRequestKey, useSimilarityScope } from './state';
+import {
+  CHECK_SCOPE_LABEL,
+  SOURCE_CATEGORY_LABEL,
+  excerptBounds,
+  interval,
+  isBusy,
+  percentage,
+  statusLabels,
+  useRequestKey,
+  useSimilarityScope,
+} from './state';
 
 export function QueryNotice({ pending, error, retry }: { pending: boolean; error: unknown; retry: () => void }) {
   if (pending) return <p role="status" className="text-sm text-slate-500">Đang tải dữ liệu…</p>;
@@ -145,6 +155,34 @@ export function ReportPanel({ id, action, exportAllowed = false }: { id: string;
         Tương đồng ngữ nghĩa bổ sung (nghi vấn diễn đạt lại): <strong>{percentage(report.semantic_only_percent)}</strong>
       </p>
     )}
+    {!report.redacted && report.source_breakdown && (
+      <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-white p-3 text-xs sm:grid-cols-4 dark:border-slate-700 dark:bg-slate-900">
+        <div>
+          <span className="text-slate-500">Nội bộ</span>
+          <p className="font-semibold text-slate-900 dark:text-slate-100">
+            {report.source_breakdown.internal_percent == null ? '—' : percentage(report.source_breakdown.internal_percent)}
+          </p>
+        </div>
+        <div>
+          <span className="text-slate-500">Học thuật</span>
+          <p className="font-semibold text-slate-900 dark:text-slate-100">
+            {report.source_breakdown.academic_percent == null ? '—' : percentage(report.source_breakdown.academic_percent)}
+          </p>
+        </div>
+        <div>
+          <span className="text-slate-500">Internet</span>
+          <p className="font-semibold text-slate-900 dark:text-slate-100">
+            {report.source_breakdown.internet_percent == null ? '—' : percentage(report.source_breakdown.internet_percent)}
+          </p>
+        </div>
+        <div>
+          <span className="text-slate-500">Tổng hợp (Union)</span>
+          <p className="font-semibold text-indigo-700 dark:text-indigo-300">
+            {report.source_breakdown.overall_percent == null ? '—' : percentage(report.source_breakdown.overall_percent)}
+          </p>
+        </div>
+      </div>
+    )}
     {report.explanation_summary && (
       <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 p-3 text-sm text-indigo-950 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-100">
         {report.explanation_source === 'LLM' && (
@@ -159,7 +197,10 @@ export function ReportPanel({ id, action, exportAllowed = false }: { id: string;
     <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
       <div><dt className="text-slate-500">Thời điểm đối chiếu</dt><dd>{formatDateTimeVN(report.snapshot_at)}</dd></div>
       {!report.redacted && <>
-        <div><dt className="text-slate-500">Phạm vi đối chiếu</dt><dd>Cùng đợt học phần và kho lịch sử được phép của Khoa</dd></div>
+        <div>
+          <dt className="text-slate-500">Phạm vi đối chiếu</dt>
+          <dd>{CHECK_SCOPE_LABEL[report.check_scope ?? 'INTERNAL']} · {report.check_scope === 'EXTERNAL' ? 'OpenAlex, Crossref, arXiv & Internet' : 'Cùng đợt học phần và kho lịch sử của Khoa'}</dd>
+        </div>
         <div><dt className="text-slate-500">Nguồn trong kho được phép</dt><dd>{report.eligible_sources ?? '—'} đã lập chỉ mục · {report.pending_sources ?? '—'} đang chờ · {report.failed_sources ?? '—'} lỗi</dd></div>
         <div><dt className="text-slate-500">Văn bản đối chiếu</dt><dd>{report.matched_tokens ?? '—'} / {report.eligible_tokens ?? '—'} token · {report.excluded_tokens ?? '—'} loại trừ</dd></div>
         {report.coverage.total_pages != null && <div><dt className="text-slate-500">Trang đọc được</dt><dd>{report.coverage.extracted_pages} / {report.coverage.total_pages}</dd></div>}
@@ -176,14 +217,37 @@ export function ReportPanel({ id, action, exportAllowed = false }: { id: string;
       {!reportQuery.isFetching && !matches.isFetching && !matches.isError && matches.data?.data.length === 0 && <p className="text-sm text-slate-500">Chưa có đoạn trùng hiển thị.</p>}
       {!reportQuery.isFetching && !matches.isFetching && !matches.isError && matches.data?.data.map((m) => <article key={m.id} className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
         <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-          <span>{m.source_label.replace(/^Nguon-/, 'Nguồn ')} · {m.type === 'EXACT' ? 'Trùng nguyên văn' : m.type === 'NEAR_EXACT' ? 'Gần trùng' : 'Gần về ngữ nghĩa'}</span>
+          <span>
+            {m.source_category && m.source_category !== 'INTERNAL'
+              ? `${SOURCE_CATEGORY_LABEL[m.source_category]} (${m.source_domain ?? m.source_provider ?? m.source_label})`
+              : m.source_label.replace(/^Nguon-/, 'Nguồn ')}
+            {' · '}
+            {m.type === 'EXACT' ? 'Trùng nguyên văn' : m.type === 'NEAR_EXACT' ? 'Gần trùng' : 'Gần về ngữ nghĩa'}
+          </span>
           {m.ai_classification && (
             <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[11px] font-medium text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">
               {m.ai_classification}
             </span>
           )}
         </div>
+        {m.source_category && m.source_category !== 'INTERNAL' && (m.source_title || m.source_url) && (
+          <div className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+            {m.source_title && <p className="break-words font-medium">{m.source_title}</p>}
+            {m.source_url && (
+              <p className="break-all">
+                <a href={m.source_url} target="_blank" rel="noreferrer noopener" className="text-indigo-700 underline dark:text-indigo-300">
+                  {m.source_doi ? `DOI: ${m.source_doi}` : m.source_url}
+                </a>
+              </p>
+            )}
+          </div>
+        )}
         <Highlight match={m} />
+        {m.source_category && m.source_category !== 'INTERNAL' && m.public_source_excerpt && (
+          <p className="rounded bg-emerald-50/70 p-2 text-xs text-emerald-950 dark:bg-emerald-950/30 dark:text-emerald-100">
+            <span className="font-semibold">Nguồn công khai: </span>{m.public_source_excerpt}
+          </p>
+        )}
         {m.ai_explanation && (
           <p className="rounded bg-slate-50 p-2 text-xs text-slate-700 dark:bg-slate-800/80 dark:text-slate-200">
             {m.ai_explanation}

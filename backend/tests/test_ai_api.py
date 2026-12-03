@@ -715,3 +715,172 @@ def test_hybrid_semantic_paraphrase_and_llm_report_end_to_end(
         not {"document_id", "file_id", "source_excerpt", "source_locations", "checksum"}
         & matches[0].keys()
     )
+
+
+def test_check_scope_external_and_full_breakdown(client, db, similarity_fixture, monkeypatch):
+    import app.modules.ai.worker as worker_mod
+    from app.modules.ai.external_sources import ExternalCandidate, ExternalRetrievalOutcome
+
+    setup, _, offering, faculty, _, path, _ = similarity_fixture
+    shared_acad = (
+        "Kiến trúc phát hiện đạo văn tiếng Việt kết hợp chỉ mục Winnowing và so khớp ngữ nghĩa "
+        "giúp nâng cao độ chính xác kiểm tra đồ án tốt nghiệp đại học hiện nay."
+    )
+    shared_net = (
+        "Phương pháp trích xuất văn bản học thuật từ tài liệu PDF sử dụng bộ phân tích cô lập "
+        "bảo vệ an toàn hệ thống trước tệp đầu vào không tin cậy."
+    )
+    snippet_only_text = (
+        "Đoạn văn bản chỉ xuất hiện trong snippet kết quả tìm kiếm sơ bộ và không được phép tính trùng."
+    )
+    internal_doc = Document()
+    internal_doc.add_paragraph(shared_acad)
+
+    target_doc = Document()
+    target_doc.add_paragraph(f"{shared_acad} {shared_net} {snippet_only_text}")
+
+    monkeypatch.setenv("AI_ALLOW_ALL_DEV_FILES", "true")
+    monkeypatch.setattr(
+        worker_mod,
+        "retrieve_external_sources",
+        lambda doc, **_kwargs: ExternalRetrievalOutcome(
+            candidates=(
+                ExternalCandidate(
+                    source_category="ACADEMIC",
+                    provider="openalex",
+                    title="OpenAlex Hybrid Study",
+                    authors=("Nguyen A",),
+                    published_year=2025,
+                    doi="10.1000/ext.1",
+                    url="https://openalex.org/W999",
+                    canonical_url="https://openalex.org/W999",
+                    domain="openalex.org",
+                    verification_status="ABSTRACT_VERIFIED",
+                    query_text="hybrid",
+                    excerpt=shared_acad,
+                    full_text=shared_acad,
+                ),
+                ExternalCandidate(
+                    source_category="INTERNET",
+                    provider="brave",
+                    title="Engineering Note on Isolated Parsing",
+                    authors=(),
+                    published_year=None,
+                    doi=None,
+                    url="https://docs.example.org/isolated",
+                    canonical_url="https://docs.example.org/isolated",
+                    domain="docs.example.org",
+                    verification_status="FULL_TEXT_VERIFIED",
+                    query_text="isolated",
+                    excerpt=shared_net,
+                    full_text=shared_net,
+                ),
+                ExternalCandidate(
+                    source_category="INTERNET",
+                    provider="brave",
+                    title="Unverified Snippet",
+                    authors=(),
+                    published_year=None,
+                    doi=None,
+                    url="https://snippet.example.org/only",
+                    canonical_url="https://snippet.example.org/only",
+                    domain="snippet.example.org",
+                    verification_status="SNIPPET_ONLY",
+                    excerpt=snippet_only_text,
+                    full_text=snippet_only_text,
+                ),
+            )
+        ),
+    )
+
+    login(client, setup["faculty"])
+    src_up = upload(
+        client, content=saved(internal_doc), name="scope_src.docx", mime=DOCX, category="REPORT"
+    )
+    assert src_up.status_code == 201
+    seed = client.post(
+        AI + "/corpus/seed",
+        headers={"Idempotency-Key": "scope-seed-1"},
+        json={
+            "file_id": src_up.json()["data"]["id"],
+            "offering_id": offering,
+            "faculty_id": faculty,
+            "evidence_ref": "SCOPE_QA",
+        },
+    )
+    assert seed.status_code == 202
+    worker = worker_for(db)
+    assert worker.run_once()
+
+    login(client, setup["student"])
+    tgt_up1 = upload(
+        client, content=saved(target_doc), name="scope_tgt1.docx", mime=DOCX, category="REPORT"
+    )
+    assert tgt_up1.status_code == 201
+    sub1 = client.post(path, json={"report_file_id": tgt_up1.json()["data"]["id"]})
+    assert sub1.status_code == 201
+    v1 = sub1.json()["data"]["current_version_id"]
+    assert worker.run_once()
+
+    rep_internal = client.get(f"{VERSION}/{v1}/similarity-report").json()["data"][
+        "latest_usable_report"
+    ]
+    assert rep_internal["check_scope"] == "INTERNAL"
+    assert rep_internal["source_breakdown"]["internal_percent"] > 0
+    assert rep_internal["source_breakdown"]["external_percent"] is None
+
+    # Faculty rechecks v1 with EXTERNAL scope -> checks only academic & internet sources
+    login(client, setup["faculty"])
+    rec = client.post(
+        AI + "/similarity-checks/recheck",
+        headers={"Idempotency-Key": "scope-recheck-ext"},
+        json={
+            "version_ids": [v1],
+            "reason": "Kiểm tra nguồn học thuật và Internet",
+            "check_scope": "EXTERNAL",
+        },
+    )
+    assert rec.status_code == 202
+    assert worker.run_once()
+
+    rep_ext = client.get(f"{VERSION}/{v1}/similarity-report").json()["data"][
+        "latest_usable_report"
+    ]
+    assert rep_ext["check_scope"] == "EXTERNAL"
+    assert rep_ext["source_breakdown"]["internal_percent"] is None
+    assert rep_ext["source_breakdown"]["academic_percent"] > 0
+    assert rep_ext["source_breakdown"]["internet_percent"] > 0
+    ext_matches = client.get(f"{AI}/similarity-reports/{rep_ext['report_id']}/matches").json()[
+        "data"
+    ]
+    assert {m["source_category"] for m in ext_matches} == {"ACADEMIC", "INTERNET"}
+    assert all(m["source_url"] != "https://snippet.example.org/only" for m in ext_matches)
+    assert all(m["source_url"] and m["public_source_excerpt"] for m in ext_matches)
+    assert all(
+        not {"document_id", "file_id", "source_excerpt", "source_locations", "checksum"} & m.keys()
+        for m in ext_matches
+    )
+
+    # New submission under AI_DEFAULT_OFFICIAL_SCOPE=FULL uses Interval Union (never > 100%)
+    monkeypatch.setenv("AI_DEFAULT_OFFICIAL_SCOPE", "FULL")
+    login(client, setup["student"])
+    tgt_up2 = upload(
+        client, content=saved(target_doc), name="scope_tgt2.docx", mime=DOCX, category="REPORT"
+    )
+    assert tgt_up2.status_code == 201
+    sub2 = client.post(path, json={"report_file_id": tgt_up2.json()["data"]["id"]})
+    assert sub2.status_code == 201
+    v2 = sub2.json()["data"]["current_version_id"]
+    assert worker.run_once()
+
+    rep_full = client.get(f"{VERSION}/{v2}/similarity-report").json()["data"][
+        "latest_usable_report"
+    ]
+    bd = rep_full["source_breakdown"]
+    assert rep_full["check_scope"] == "FULL"
+    assert bd["internal_percent"] > 0
+    assert bd["academic_percent"] > 0
+    assert bd["internet_percent"] > 0
+    assert bd["overall_percent"] <= 100.0
+    # Internal and Academic match the identical first sentence -> overall_percent equals external_percent, not internal+external!
+    assert bd["overall_percent"] == pytest.approx(bd["external_percent"], abs=0.05)

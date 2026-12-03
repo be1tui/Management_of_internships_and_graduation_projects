@@ -114,8 +114,9 @@ def freshness(db, row):
 def _local_explanation(row, fresh: str, redacted: bool) -> str:
     if redacted:
         return "Một số nguồn đối chiếu đã bị thu hồi hoặc hết hạn nên bằng chứng và tỷ lệ tạm thời bị ẩn."
+    check_scope = row.get("check_scope") or "INTERNAL"
     eligible_sources = int(row["eligible_count"] or 0)
-    if eligible_sources == 0:
+    if check_scope == "INTERNAL" and eligible_sources == 0:
         return "Kho đối chiếu chưa có nguồn hợp lệ tại thời điểm kiểm tra; vui lòng nạp thêm nguồn vào kho."
     pct = float(row["lexical_percent"] or 0.0)
     matched = int(row["matched_tokens"] or 0)
@@ -127,8 +128,13 @@ def _local_explanation(row, fresh: str, redacted: bool) -> str:
         if pct >= 15.0
         else "Mức tương đồng từ vựng thấp."
     )
+    scope_label = {
+        "INTERNAL": f"trên {eligible_sources} nguồn nội bộ",
+        "EXTERNAL": "trên các nguồn học thuật và Internet",
+        "FULL": f"trên {eligible_sources} nguồn nội bộ và nguồn ngoài",
+    }.get(check_scope, f"trên {eligible_sources} nguồn")
     parts = [
-        f"Tỷ lệ tương đồng từ vựng {pct:.2f}% ({matched}/{eligible} token trên {eligible_sources} nguồn). {level}"
+        f"Tỷ lệ tương đồng tổng hợp {pct:.2f}% ({matched}/{eligible} token {scope_label}). {level}"
     ]
     sem_pct = row.get("semantic_only_percent")
     sem_tok = row.get("semantic_only_tokens")
@@ -198,6 +204,8 @@ def project(db, row, role):
         explanation_source="LLM" if has_llm_summary else "TEMPLATE",
         explanation_provider=exp_payload.get("provider") if has_llm_summary else None,
         disclaimer="Kết quả hỗ trợ đối chiếu, không thay kết luận học vụ.",
+        check_scope=row.get("check_scope") or "INTERNAL",
+        source_breakdown=None if redacted else row.get("source_breakdown"),
     )
     return data
 
@@ -325,7 +333,7 @@ def version_view(db, principal, version_id, page=None):
     }
 
 
-def matches(db, row, page, *, match_type=None, source_label=None):
+def matches(db, row, page, *, match_type=None, source_label=None, source_category=None):
     # Corpus revoke/publish uses the same transaction-scoped advisory lock.
     db.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:scope,41770102))"),
@@ -334,15 +342,45 @@ def matches(db, row, page, *, match_type=None, source_label=None):
     _, redacted = freshness(db, row)
     if redacted:
         return [], 0
-    args = {"report": row["id"], "kind": match_type, "label": source_label}
+    args = {
+        "report": row["id"],
+        "kind": match_type,
+        "label": source_label,
+        "category": source_category,
+    }
     sql = """
         SELECT m.id,m.match_type,m.alignment_score,m.target_span,m.positions,m.matched_tokens,
-               'Nguon-' || substr(encode(digest(m.report_id::text || ':' || m.document_id::text,'sha256'),'hex'),1,16) AS label
+               'Nguon-' || substr(encode(digest(m.report_id::text || ':' || m.document_id::text,'sha256'),'hex'),1,16) AS label,
+               'INTERNAL'::text AS source_category,
+               NULL::text AS source_title,
+               NULL::text AS source_url,
+               NULL::text AS source_doi,
+               NULL::text AS source_domain,
+               NULL::text AS source_provider,
+               NULL::text AS verification_status,
+               NULL::text AS public_source_excerpt
         FROM ai.similarity_matches m WHERE m.report_id=:report
           AND (CAST(:kind AS text) IS NULL OR m.match_type=:kind)
+        UNION ALL
+        SELECT em.id,em.match_type,em.alignment_score,em.target_span,em.positions,em.matched_tokens,
+               'Ext-' || substr(encode(digest(em.report_id::text || ':' || es.id::text,'sha256'),'hex'),1,16) AS label,
+               es.source_category,
+               es.title AS source_title,
+               es.url AS source_url,
+               es.doi AS source_doi,
+               es.domain AS source_domain,
+               es.provider AS source_provider,
+               es.verification_status,
+               em.source_excerpt AS public_source_excerpt
+        FROM ai.external_matches em
+        JOIN ai.external_sources es ON es.id=em.external_source_id
+        WHERE em.report_id=:report
+          AND (CAST(:kind AS text) IS NULL OR em.match_type=:kind)
     """
     selected = (
-        "SELECT * FROM (" + sql + ") AS evidence WHERE CAST(:label AS text) IS NULL OR label=:label"
+        "SELECT * FROM (" + sql + ") AS evidence "
+        "WHERE (CAST(:label AS text) IS NULL OR label=:label) "
+        "AND (CAST(:category AS text) IS NULL OR source_category=:category)"
     )
     total = db.scalar(text("SELECT count(*) FROM (" + selected + ") AS visible"), args)
     rows = db.execute(
@@ -355,6 +393,14 @@ def matches(db, row, page, *, match_type=None, source_label=None):
             "type": item["match_type"],
             "alignment_score": item["alignment_score"],
             "source_label": item["label"],
+            "source_category": item["source_category"],
+            "source_title": item["source_title"],
+            "source_url": item["source_url"],
+            "source_doi": item["source_doi"],
+            "source_domain": item["source_domain"],
+            "source_provider": item["source_provider"],
+            "verification_status": item["verification_status"],
+            "public_source_excerpt": item["public_source_excerpt"],
             "target_token_span": [item["target_span"].lower, item["target_span"].upper],
             "target_intervals": item["positions"].get("target_intervals", []),
             "target_locations": item["positions"].get("target_locations", []),

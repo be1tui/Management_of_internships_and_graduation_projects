@@ -1,6 +1,18 @@
 import { useRef } from 'react';
 import { useAuth } from '../auth/auth-context';
-import type { Job } from './api';
+import type { CheckScope, Job, SourceCategory } from './api';
+
+export const CHECK_SCOPE_LABEL: Record<CheckScope, string> = {
+  INTERNAL: 'Nội bộ',
+  EXTERNAL: 'Nguồn ngoài (Học thuật & Internet)',
+  FULL: 'Toàn bộ (Nội bộ + Ngoài)',
+};
+
+export const SOURCE_CATEGORY_LABEL: Record<SourceCategory, string> = {
+  INTERNAL: 'Nội bộ',
+  ACADEMIC: 'Học thuật',
+  INTERNET: 'Internet',
+};
 
 export const statusLabels: Record<string, string> = {
   NOT_RUN: 'Chưa chạy', QUEUED: 'Đang chờ', RUNNING: 'Đang kiểm tra', SUCCEEDED: 'Đã kiểm tra',

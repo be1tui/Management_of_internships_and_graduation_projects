@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 Reason = Annotated[str, Field(min_length=5, max_length=1000)]
+CheckScope = Literal["INTERNAL", "EXTERNAL", "FULL"]
 
 
 class Input(BaseModel):
@@ -22,6 +23,7 @@ class ReasonPayload(Input):
 
 class Recheck(ReasonPayload):
     version_ids: Annotated[list[UUID], Field(min_length=1, max_length=50)]
+    check_scope: CheckScope = "INTERNAL"
 
     @field_validator("version_ids")
     @classmethod
@@ -33,6 +35,7 @@ class Recheck(ReasonPayload):
 
 class Reconcile(ReasonPayload):
     offering_id: UUID
+    check_scope: CheckScope = "INTERNAL"
 
 
 class Review(Input):
@@ -113,6 +116,14 @@ class MatchView(BaseModel):
     type: Literal["EXACT", "NEAR_EXACT", "SEMANTIC"]
     alignment_score: float
     source_label: str
+    source_category: Literal["INTERNAL", "ACADEMIC", "INTERNET"] = "INTERNAL"
+    source_title: str | None = None
+    source_url: str | None = None
+    source_doi: str | None = None
+    source_domain: str | None = None
+    source_provider: str | None = None
+    verification_status: str | None = None
+    public_source_excerpt: str | None = None
     target_token_span: tuple[int, int]
     target_intervals: list[tuple[int, int]]
     target_locations: list[tuple[str, int, int]]

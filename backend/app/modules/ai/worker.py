@@ -20,8 +20,15 @@ from app.db.revision import migration_heads
 from app.db.session import get_engine
 from app.modules.ai.corpus import Corpus
 from app.modules.ai.document import ParserError
+from app.modules.ai.external_sources import (
+    align_external_sources,
+    compute_source_breakdown,
+    interval_token_count,
+    retrieve_external_sources,
+)
+from app.modules.ai.interfaces import ScoreSummary
 from app.modules.ai.jobs import Jobs, LeaseLost, profile_hash
-from app.modules.ai.lexical import REVISION, Indexed
+from app.modules.ai.lexical import REVISION, Indexed, LexicalResult
 from app.modules.ai.llm_explanation import LlmEvidenceInput, analyze_evidence_with_llm
 from app.modules.ai.ocr import SocketOcrClient, merge_ocr_into_document
 from app.modules.ai.parser import QAParserSettings
@@ -57,7 +64,8 @@ class Worker:
     def _file(self, db, job):
         policy = QAParserSettings()
         policy.require_checksum(job["checksum"])
-        if job["config_hash"] != profile_hash():
+        check_scope = job.get("check_scope") or "INTERNAL"
+        if job["config_hash"] != profile_hash(check_scope=check_scope):
             raise ParserError("CONFIG_CHANGED")
         corpus = Corpus(
             db,
@@ -316,16 +324,68 @@ class Worker:
             )
             return
         indexed = self._timed(job, "FINGERPRINTING", lambda: Indexed(parsed), progress="PARSING")
-        batch = self._timed(job, "RETRIEVING", lambda: self._retrieve(job, indexed))
-        result = self._timed(job, "ALIGNING", lambda: check_batch(batch))
+        check_scope = job.get("check_scope") or "INTERNAL"
         settings = QAParserSettings()
+        batch = None
+        if check_scope in {"INTERNAL", "FULL"}:
+            batch = self._timed(job, "RETRIEVING", lambda: self._retrieve(job, indexed))
+            snapshot_id = batch.snapshot_id
+            result = self._timed(job, "ALIGNING", lambda: check_batch(batch))
+        else:
+            snapshot_id = self._timed(
+                job, "RETRIEVING", lambda: self._retrieve_snapshot_only(job)
+            )
+            result = LexicalResult(
+                ScoreSummary(
+                    parsed.eligible_tokens,
+                    0,
+                    None,
+                    0.0 if parsed.eligible_tokens else None,
+                    None,
+                ),
+                (),
+                (),
+                "SUCCEEDED" if parsed.status == "COMPLETE" else "PARTIAL",
+                ("PARTIAL_EXTRACTION",) if parsed.status == "PARTIAL" else (),
+                0,
+                0,
+            )
+
+        external_outcome = None
+        external_matches = []
+        if check_scope in {"EXTERNAL", "FULL"} and parsed.eligible_tokens > 0:
+            external_outcome = self._timed(
+                job,
+                "EXTERNAL_RETRIEVING",
+                lambda: retrieve_external_sources(
+                    parsed, check_scope=check_scope, settings=settings
+                ),
+                progress="ALIGNING",
+            )
+            external_matches = self._timed(
+                job,
+                "EXTERNAL_ALIGNING",
+                lambda: align_external_sources(
+                    parsed,
+                    external_outcome.candidates,
+                    exclude_citations=settings.ai_exclude_quoted_citations,
+                ),
+                progress="FINALIZING",
+            )
+
         semantic_result = None
         semantic_chunks: list[dict] = []
-        if settings.ai_semantic_enabled and batch.ready and parsed.eligible_tokens > 0:
+        if (
+            settings.ai_semantic_enabled
+            and check_scope in {"INTERNAL", "FULL"}
+            and batch is not None
+            and batch.ready
+            and parsed.eligible_tokens > 0
+        ):
             semantic_chunks, sem_truncated = self._timed(
                 job,
                 "SEMANTIC_RETRIEVING",
-                lambda: self._load_semantic_chunks(job, batch.snapshot_id),
+                lambda: self._load_semantic_chunks(job, snapshot_id),
                 progress="RETRIEVING",
             )
             lexical_positions = {pos for m in result.matches for pos, _ in m.positions}
@@ -373,14 +433,23 @@ class Worker:
             lambda: self._report(
                 job,
                 parsed,
-                batch.snapshot_id,
+                snapshot_id,
                 result,
                 semantic_result=semantic_result,
                 explanation_payload=explanation_payload,
                 explanation_status=explanation_status,
+                external_outcome=external_outcome,
+                external_matches=external_matches,
             ),
         )
-        self._event("finished", job, state=result.status, coverage=parsed.coverage)
+        self._event(
+            "finished",
+            job,
+            state="PARTIAL"
+            if (result.status == "PARTIAL" or (external_outcome and external_outcome.warnings))
+            else "SUCCEEDED",
+            coverage=parsed.coverage,
+        )
 
     def _publish(self, job, parsed):
         with self.sessions.begin() as db:
@@ -396,6 +465,13 @@ class Worker:
             )
             corpus.publish(job["document_id"], revision, job["checksum"])
             jobs.finish(job, "SUCCEEDED" if parsed.status == "COMPLETE" else "PARTIAL")
+
+    def _retrieve_snapshot_only(self, job):
+        with self.sessions.begin() as db:
+            Jobs(db).fence(job)
+            corpus, _ = self._file(db, job)
+            expiry = QAParserSettings().effective_expires_at
+            return corpus.snapshot(job["target_id"], job["config_hash"], expiry)
 
     def _retrieve(self, job, indexed):
         with self.sessions.begin() as db:
@@ -489,8 +565,11 @@ class Worker:
         semantic_result=None,
         explanation_payload=None,
         explanation_status="NOT_ENABLED",
+        external_outcome=None,
+        external_matches=(),
     ):
         blocks = {block.id: block.text for block in parsed.blocks}
+        check_scope = job.get("check_scope") or "INTERNAL"
 
         def target_excerpt(intervals):
             start, end = intervals[0]
@@ -508,24 +587,79 @@ class Worker:
             corpus, _ = self._file(db, job)
             corpus.member_ids(job["target_id"], snapshot)
             summary = result.score
+            internal_intervals = [iv for m in result.matches for iv in m.target_intervals]
+            academic_intervals = [
+                iv
+                for em in external_matches
+                if em.candidate.source_category == "ACADEMIC"
+                for iv in em.target_intervals
+            ]
+            internet_intervals = [
+                iv
+                for em in external_matches
+                if em.candidate.source_category == "INTERNET"
+                for iv in em.target_intervals
+            ]
+            external_ran = external_outcome is not None
+            union_lexical_tokens = interval_token_count(
+                [*internal_intervals, *academic_intervals, *internet_intervals]
+            )
+            lexical_computed = summary.eligible > 0 and (
+                summary.lexical_percent is not None
+                or (external_ran and check_scope in {"EXTERNAL", "FULL"})
+            )
+            matched_final = min(union_lexical_tokens, summary.eligible) if lexical_computed else 0
+            lexical_percent_final = (
+                round(100.0 * matched_final / summary.eligible, 4) if lexical_computed else None
+            )
+
             sem_tokens = None
             sem_percent = None
             if (
                 semantic_result is not None
-                and summary.lexical_percent is not None
+                and lexical_percent_final is not None
                 and summary.eligible > 0
                 and semantic_result.semantic_only_tokens is not None
             ):
-                max_extra = max(0, summary.eligible - summary.lexical_matched)
+                max_extra = max(0, summary.eligible - matched_final)
                 sem_tokens = min(semantic_result.semantic_only_tokens, max_extra)
                 sem_percent = round(100.0 * sem_tokens / summary.eligible, 4)
 
+            breakdown = compute_source_breakdown(
+                summary.eligible,
+                internal_intervals=internal_intervals,
+                academic_intervals=academic_intervals,
+                internet_intervals=internet_intervals,
+                semantic_only_tokens=sem_tokens or 0,
+            )
+            if check_scope == "EXTERNAL":
+                breakdown["internal_tokens"] = None
+                breakdown["internal_percent"] = None
+            elif check_scope == "INTERNAL":
+                breakdown["academic_tokens"] = None
+                breakdown["academic_percent"] = None
+                breakdown["internet_tokens"] = None
+                breakdown["internet_percent"] = None
+                breakdown["external_tokens"] = None
+                breakdown["external_percent"] = None
+            if not lexical_computed:
+                breakdown["overall_tokens"] = None
+                breakdown["overall_percent"] = None
+                if check_scope in {"INTERNAL", "FULL"} and summary.lexical_percent is None:
+                    breakdown["internal_tokens"] = None
+                    breakdown["internal_percent"] = None
+            elif check_scope == "FULL" and summary.lexical_percent is None:
+                breakdown["internal_tokens"] = None
+                breakdown["internal_percent"] = None
+
+            ext_warnings = external_outcome.warnings if external_outcome else ()
             combined_warnings = list(
                 dict.fromkeys(
                     [
                         *parsed.warnings,
                         *result.warnings,
                         *(semantic_result.warnings if semantic_result else ()),
+                        *ext_warnings,
                     ]
                 )
             )
@@ -538,6 +672,7 @@ class Worker:
                 "algorithm": REVISION,
                 "config_hash": job["config_hash"],
                 "target_checksum": job["checksum"],
+                "check_scope": check_scope,
             }
             if semantic_result is not None:
                 revisions["semantic"] = SEMANTIC_REVISION
@@ -546,9 +681,11 @@ class Worker:
                 INSERT INTO ai.similarity_reports(job_id,target_id,generation,snapshot_id,
                     eligible_tokens,excluded_tokens,matched_tokens,semantic_only_tokens,
                     lexical_percent,semantic_only_percent,
+                    check_scope,source_breakdown,
                     coverage,warnings,revisions,stage_statuses,explanation_payload)
                 VALUES (:job,:target,:generation,:snapshot,:eligible,:excluded,:matched,:sem_tokens,
                     :percent,:sem_percent,
+                    :check_scope,CAST(:breakdown AS jsonb),
                     CAST(:coverage AS jsonb),CAST(:warnings AS jsonb),CAST(:revisions AS jsonb),
                     CAST(:stages AS jsonb),CAST(:explanation AS jsonb)) RETURNING id
             """),
@@ -559,10 +696,12 @@ class Worker:
                     "snapshot": snapshot,
                     "eligible": summary.eligible,
                     "excluded": parsed.coverage.get("excluded_tokens", 0),
-                    "matched": summary.lexical_matched,
+                    "matched": matched_final,
                     "sem_tokens": sem_tokens,
-                    "percent": summary.lexical_percent,
+                    "percent": lexical_percent_final,
                     "sem_percent": sem_percent,
+                    "check_scope": check_scope,
+                    "breakdown": json.dumps(breakdown),
                     "coverage": json.dumps(parsed.coverage),
                     "warnings": json.dumps(combined_warnings),
                     "revisions": json.dumps(revisions),
@@ -570,6 +709,11 @@ class Worker:
                         {
                             "extraction": parsed.status,
                             "lexical": result.status,
+                            "external": (
+                                "PARTIAL"
+                                if ext_warnings
+                                else ("SUCCEEDED" if external_outcome is not None else "NOT_ENABLED")
+                            ),
                             "semantic": semantic_result.status if semantic_result else "NOT_ENABLED",
                             "explanation": explanation_status,
                         }
@@ -658,7 +802,119 @@ class Worker:
                 """),
                     matches,
                 )
-            jobs.finish(job, result.status, useful=summary.lexical_percent is not None)
+
+            if external_outcome is not None and external_outcome.candidates:
+                ext_source_ids: dict[str, str] = {}
+                for cand in external_outcome.candidates:
+                    ext_source_id = db.scalar(
+                        text("""
+                        INSERT INTO ai.external_sources(report_id,source_category,provider,title,
+                            authors,published_year,doi,url,canonical_url,domain,
+                            verification_status,query_text,excerpt)
+                        VALUES (:report,:category,:provider,:title,CAST(:authors AS jsonb),
+                            :year,:doi,:url,:canonical,:domain,:status,:query,:excerpt)
+                        ON CONFLICT (report_id,canonical_url) DO NOTHING
+                        RETURNING id
+                    """),
+                        {
+                            "report": report_id,
+                            "category": cand.source_category,
+                            "provider": cand.provider,
+                            "title": cand.title[:500],
+                            "authors": json.dumps(list(cand.authors)),
+                            "year": cand.published_year,
+                            "doi": cand.doi,
+                            "url": cand.url,
+                            "canonical": cand.canonical_url,
+                            "domain": cand.domain,
+                            "status": cand.verification_status,
+                            "query": cand.query_text,
+                            "excerpt": cand.excerpt,
+                        },
+                    )
+                    if ext_source_id is None:
+                        ext_source_id = db.scalar(
+                            text("""
+                            SELECT id FROM ai.external_sources
+                            WHERE report_id=:report AND canonical_url=:canonical
+                        """),
+                            {"report": report_id, "canonical": cand.canonical_url},
+                        )
+                    if ext_source_id is not None:
+                        ext_source_ids[cand.canonical_url] = ext_source_id
+                if external_matches:
+                    ext_match_rows = []
+                    for em in external_matches:
+                        ext_id = ext_source_ids.get(em.candidate.canonical_url)
+                        if not ext_id:
+                            continue
+                        pos_data = {
+                            "target_intervals": em.target_intervals,
+                            "target_excerpt": target_excerpt(em.target_intervals),
+                            "source_intervals": em.source_intervals,
+                            "target_locations": [
+                                span
+                                for a, b in em.target_intervals
+                                for span in parsed.original_spans(a, b)
+                            ],
+                        }
+                        ext_match_rows.append(
+                            {
+                                "report": report_id,
+                                "ext_source": ext_id,
+                                "type": em.match_type,
+                                "score": em.alignment_score,
+                                "ta": em.target_span[0],
+                                "tz": em.target_span[1],
+                                "sa": em.source_span[0],
+                                "sz": em.source_span[1],
+                                "positions": json.dumps(pos_data),
+                                "count": em.matched_tokens,
+                                "src_excerpt": em.source_excerpt,
+                            }
+                        )
+                    if ext_match_rows:
+                        db.execute(
+                            text("""
+                            INSERT INTO ai.external_matches(report_id,external_source_id,match_type,
+                                alignment_score,target_span,source_span,positions,matched_tokens,source_excerpt)
+                            VALUES (:report,:ext_source,:type,:score,
+                                int4range(:ta,:tz),int4range(:sa,:sz),CAST(:positions AS jsonb),:count,:src_excerpt)
+                            ON CONFLICT DO NOTHING
+                        """),
+                            ext_match_rows,
+                        )
+
+            exclusions_by_block: dict[str, list[dict]] = {}
+            for ex in parsed.exclusions:
+                exclusions_by_block.setdefault(ex.block, []).append(
+                    {"start": ex.start, "end": ex.end, "reason": ex.reason}
+                )
+            doc_blocks = [
+                {
+                    "id": b.id,
+                    "text": b.text,
+                    "page": b.page,
+                    "kind": b.kind,
+                    "exclusions": exclusions_by_block.get(b.id, []),
+                }
+                for b in parsed.blocks
+            ]
+            db.execute(
+                text("""
+                INSERT INTO ai.report_documents(report_id,blocks,token_count,eligible_token_count)
+                VALUES (:report,CAST(:blocks AS jsonb),:total_tokens,:eligible_tokens)
+                ON CONFLICT DO NOTHING
+            """),
+                {
+                    "report": report_id,
+                    "blocks": json.dumps(doc_blocks),
+                    "total_tokens": len(parsed.tokens),
+                    "eligible_tokens": parsed.eligible_tokens,
+                },
+            )
+            final_status = "PARTIAL" if (result.status == "PARTIAL" or ext_warnings) else "SUCCEEDED"
+            jobs.finish(job, final_status, useful=lexical_percent_final is not None)
             return report_id
 
 

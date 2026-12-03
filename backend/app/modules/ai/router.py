@@ -107,11 +107,20 @@ def report_matches(
     principal: Actor,
     db: Db,
     type: Literal["EXACT", "NEAR_EXACT", "SEMANTIC"] | None = None,
-    source_label: Annotated[str | None, Query(pattern=r"^Nguon-[a-f0-9]{16}$")] = None,
+    source_label: Annotated[str | None, Query(pattern=r"^(Nguon|Ext)-[a-f0-9]{16}$")] = None,
+    source_category: Literal["INTERNAL", "ACADEMIC", "INTERNET"] | None = None,
 ):
     row, _ = reports.fetch_report(db, principal, report_id)
     return page_result(
-        page, reports.matches(db, row, page, match_type=type, source_label=source_label)
+        page,
+        reports.matches(
+            db,
+            row,
+            page,
+            match_type=type,
+            source_label=source_label,
+            source_category=source_category,
+        ),
     )
 
 
@@ -233,7 +242,14 @@ def recheck(payload: schemas.Recheck, key: Key, principal: Actor, db: Db):
     require_role(principal, "FACULTY")
 
     def perform():
-        return operations.recheck(db, principal, payload.version_ids, payload.reason, key)
+        return operations.recheck(
+            db,
+            principal,
+            payload.version_ids,
+            payload.reason,
+            key,
+            check_scope=payload.check_scope,
+        )
 
     result = replay(db, principal, "RECHECK", key, payload, perform)
     for index, item in enumerate(result["data"]["items"]):
@@ -256,7 +272,13 @@ def reconcile(payload: schemas.Reconcile, key: Key, principal: Actor, db: Db):
         "RECONCILE",
         key,
         payload,
-        lambda: operations.reconcile(db, principal, payload.offering_id, payload.reason),
+        lambda: operations.reconcile(
+            db,
+            principal,
+            payload.offering_id,
+            payload.reason,
+            check_scope=payload.check_scope,
+        ),
     )
 
 

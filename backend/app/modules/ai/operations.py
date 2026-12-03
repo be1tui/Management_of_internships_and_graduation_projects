@@ -509,7 +509,7 @@ def revoke(db, principal, doc_id, reason):
     return {"document_id": doc_id, "state": "REVOKED", "cleanup_pending": True}
 
 
-def recheck(db, principal, version_ids, reason, key):
+def recheck(db, principal, version_ids, reason, key, *, check_scope="INTERNAL"):
     policy = enabled(db)
     require_role(principal, "FACULTY")
     versions = []
@@ -533,8 +533,19 @@ def recheck(db, principal, version_ids, reason, key):
                 target = Corpus(db, principal, uuid4()).submission_target(
                     version_id, Grant("QA_ALLOWLIST", _target_expires_at(db, version_id, policy))
                 )
-                job_key = hashlib.sha256(f"{key}:{version_id}".encode()).hexdigest()
-                job = Jobs(db).enqueue_check(principal, target, job_key)
+                job_key = (
+                    hashlib.sha256(f"{key}:{version_id}:{check_scope}".encode()).hexdigest()
+                    if check_scope != "INTERNAL"
+                    else hashlib.sha256(f"{key}:{version_id}".encode()).hexdigest()
+                )
+                jobs_svc = Jobs(db)
+                job = (
+                    jobs_svc.enqueue_check(principal, target, job_key)
+                    if check_scope == "INTERNAL"
+                    else jobs_svc.enqueue_check(
+                        principal, target, job_key, check_scope=check_scope
+                    )
+                )
                 audit(db, principal, "RECHECK", job, reason)
                 results[version_id] = {"version_id": version_id, "job_id": job}
         except DomainError as exc:
@@ -549,7 +560,7 @@ def recheck(db, principal, version_ids, reason, key):
     return {"items": [results[version_id] for version_id in version_ids]}
 
 
-def reconcile(db, principal, offering_id, reason):
+def reconcile(db, principal, offering_id, reason, *, check_scope="INTERNAL"):
     policy = enabled(db)
     faculty = offering_scope(db, principal, offering_id)
     lock_actor(db, principal)
@@ -614,8 +625,19 @@ def reconcile(db, principal, offering_id, reason):
         target = corpus.submission_target(
             version_id, Grant("QA_ALLOWLIST", _target_expires_at(db, version_id, policy))
         )
-        key = f"{offering_id}:{args['active']}:{args['historical']}:{version_id}"
-        job = Jobs(db).enqueue_check(principal, target, key, trigger="RECONCILE")
+        key = (
+            f"{offering_id}:{args['active']}:{args['historical']}:{check_scope}:{version_id}"
+            if check_scope != "INTERNAL"
+            else f"{offering_id}:{args['active']}:{args['historical']}:{version_id}"
+        )
+        jobs_svc = Jobs(db)
+        job = (
+            jobs_svc.enqueue_check(principal, target, key, trigger="RECONCILE")
+            if check_scope == "INTERNAL"
+            else jobs_svc.enqueue_check(
+                principal, target, key, trigger="RECONCILE", check_scope=check_scope
+            )
+        )
         db.execute(
             text("""
             INSERT INTO ai.reconcile_items(offering_id,active_revision,historical_revision,version_id,job_id)

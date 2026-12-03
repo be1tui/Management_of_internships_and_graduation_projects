@@ -45,6 +45,14 @@ class QAParserSettings(BaseSettings):
     ai_llm_explanation_enabled: bool = False
     ai_llm_provider: Literal["auto", "gemini", "groq", "openrouter", "none"] = "auto"
     ai_llm_model: str | None = None
+    ai_default_official_scope: Literal["INTERNAL", "EXTERNAL", "FULL"] = "INTERNAL"
+    ai_external_academic_enabled: bool = True
+    ai_external_web_enabled: bool = True
+    ai_external_max_queries: int = 5
+    ai_external_timeout_seconds: float = 8.0
+    ai_external_mailto: str | None = None
+    brave_search_api_key: str | None = None
+    gemini_api_key: str | None = None
 
     @property
     def effective_expires_at(self) -> AwareDatetime | None:

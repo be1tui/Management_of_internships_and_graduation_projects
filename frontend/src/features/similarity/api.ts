@@ -5,6 +5,22 @@ import type { ApiErrorPayload, ApiResponse } from '../../types';
 export type JobStatus = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED' | 'CANCELLED';
 export type ReportState = JobStatus | 'NOT_RUN' | 'STALE';
 export type ReviewAction = 'STUDENT_EXPLANATION' | 'ADVISOR_COMMENT' | 'REVIEWER_COMMENT' | 'FACULTY_CONCLUSION';
+export type CheckScope = 'INTERNAL' | 'EXTERNAL' | 'FULL';
+export type SourceCategory = 'INTERNAL' | 'ACADEMIC' | 'INTERNET';
+
+export interface SourceBreakdown {
+  eligible_tokens: number;
+  internal_tokens: number | null;
+  internal_percent: number | null;
+  academic_tokens: number | null;
+  academic_percent: number | null;
+  internet_tokens: number | null;
+  internet_percent: number | null;
+  external_tokens: number | null;
+  external_percent: number | null;
+  overall_tokens: number | null;
+  overall_percent: number | null;
+}
 
 export interface Job {
   id: string;
@@ -42,6 +58,8 @@ export interface Report {
   explanation_summary?: string | null;
   explanation_source?: 'LLM' | 'TEMPLATE';
   explanation_provider?: string | null;
+  check_scope?: CheckScope;
+  source_breakdown?: SourceBreakdown | null;
   disclaimer: string;
   reviews?: { id: string; actor_role: string; action_type: ReviewAction; content: string; supersedes_id: string | null }[];
 }
@@ -49,10 +67,21 @@ export interface Report {
 export interface Match {
   id: string;
   type: 'EXACT' | 'NEAR_EXACT' | 'SEMANTIC';
+  alignment_score?: number;
   source_label: string;
+  source_category?: SourceCategory;
+  source_title?: string | null;
+  source_url?: string | null;
+  source_doi?: string | null;
+  source_domain?: string | null;
+  source_provider?: string | null;
+  verification_status?: string | null;
+  public_source_excerpt?: string | null;
   target_token_span: [number, number];
+  target_intervals?: [number, number][];
   target_locations: [string, number, number][];
   target_excerpt: string | null;
+  matched_tokens?: number;
   ai_classification?: string | null;
   ai_confidence?: string | null;
   ai_explanation?: string | null;
@@ -143,10 +172,10 @@ export const similarityApi = {
     pageOf<Match[]>(`${root}/similarity-reports/${id}/matches`, page, signal),
   review: (id: string, action: ReviewAction, text: string, key: string, supersedes?: string) =>
     create(`${root}/similarity-reports/${id}/reviews`, { action, text, supersedes_id: supersedes }, key),
-  recheck: (ids: string[], reason: string, key: string) =>
-    create<PoolResult>(`${root}/similarity-checks/recheck`, { version_ids: ids, reason }, key),
-  reconcile: (offering: string, reason: string, key: string) =>
-    create<PoolResult>(`${root}/similarity-checks/reconcile-offering`, { offering_id: offering, reason }, key),
+  recheck: (ids: string[], reason: string, key: string, checkScope: CheckScope = 'INTERNAL') =>
+    create<PoolResult>(`${root}/similarity-checks/recheck`, { version_ids: ids, reason, check_scope: checkScope }, key),
+  reconcile: (offering: string, reason: string, key: string, checkScope: CheckScope = 'INTERNAL') =>
+    create<PoolResult>(`${root}/similarity-checks/reconcile-offering`, { offering_id: offering, reason, check_scope: checkScope }, key),
   offerings: (page: number, signal?: AbortSignal) =>
     pageOf<Offering[]>(`${root}/faculty/offerings`, page, signal, undefined, 40),
   submissions: (offering: string, state: string, page: number, signal?: AbortSignal) =>

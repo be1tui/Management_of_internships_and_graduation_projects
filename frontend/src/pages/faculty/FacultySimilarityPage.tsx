@@ -9,9 +9,9 @@ import { Card, CardContent, CardHeader } from '../../components/ui/card';
 import { FormField, Input, Select } from '../../components/ui/input';
 import { useToast } from '../../hooks/use-toast';
 import { formatDateTimeVN } from '../../lib/format';
-import { similarityApi, similarityError, similarityMessage, type FacultySubmission, type Offering, type VersionSummary } from '../../features/similarity/api';
+import { similarityApi, similarityError, similarityMessage, type CheckScope, type FacultySubmission, type Offering, type VersionSummary } from '../../features/similarity/api';
 import { JobStatus, Pager, QueryNotice, VersionPanel } from '../../features/similarity/ReportPanel';
-import { isBusy, interval, statusLabels, useRequestKey, useSimilarityScope } from '../../features/similarity/state';
+import { CHECK_SCOPE_LABEL, isBusy, interval, statusLabels, useRequestKey, useSimilarityScope } from '../../features/similarity/state';
 
 const reportStates = ['NOT_RUN', 'QUEUED', 'RUNNING', 'SUCCEEDED', 'PARTIAL', 'STALE', 'FAILED', 'CANCELLED'];
 const indexStates = ['PENDING', 'INDEXING', 'READY', 'PARTIAL', 'FAILED', 'REVOKED'];
@@ -97,6 +97,7 @@ function Submissions({ offering }: { offering: Offering }) {
   const request = useRequestKey();
   const { toast } = useToast();
   const [state, setState] = useState('');
+  const [checkScope, setCheckScope] = useState<CheckScope>('INTERNAL');
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string[]>([]);
   const [open, setOpen] = useState<FacultySubmission | null>(null);
@@ -112,8 +113,8 @@ function Submissions({ offering }: { offering: Offering }) {
   });
   const mutate = useMutation({
     mutationFn: ({ kind, reason }: { kind: 'recheck' | 'reconcile'; reason: string }) => kind === 'recheck'
-      ? similarityApi.recheck(selected, reason, request.key({ kind, reason, selected }))
-      : similarityApi.reconcile(offering.id, reason, request.key({ kind, reason, offering: offering.id })),
+      ? similarityApi.recheck(selected, reason, request.key({ kind, reason, selected, checkScope }), checkScope)
+      : similarityApi.reconcile(offering.id, reason, request.key({ kind, reason, offering: offering.id, checkScope }), checkScope),
     onSuccess: (result) => {
       setOutcome({
         count: result.items.filter((item) => item.job_id).length,
@@ -137,6 +138,13 @@ function Submissions({ offering }: { offering: Offering }) {
       </p>}
       <div className="flex flex-wrap items-end gap-3">
         <Filter label="Trạng thái báo cáo" value={state} options={reportStates} onChange={(next) => { setState(next); setPage(1); }} />
+        <FormField label="Phạm vi kiểm tra lại">
+          <Select aria-label="Phạm vi kiểm tra lại" value={checkScope} onChange={(event) => setCheckScope(event.target.value as CheckScope)}>
+            {(Object.keys(CHECK_SCOPE_LABEL) as CheckScope[]).map((scopeKey) => (
+              <option key={scopeKey} value={scopeKey}>{CHECK_SCOPE_LABEL[scopeKey]}</option>
+            ))}
+          </Select>
+        </FormField>
         <Button variant="outline" disabled={!selected.length} onClick={() => setTask('recheck')}>Kiểm tra lại ({selected.length})</Button>
         <Button variant="outline" onClick={() => setTask('reconcile')}>Đối soát cuối đợt</Button>
       </div>
