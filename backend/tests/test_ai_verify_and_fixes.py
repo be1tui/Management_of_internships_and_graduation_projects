@@ -7,8 +7,11 @@ from uuid import uuid4
 
 from app.core.permissions import Principal
 from app.modules.ai import operations
-from app.modules.ai.document import ParserError
+from app.modules.ai.document import Block, PageCoverage, ParsedDocument, ParserError
+from app.modules.ai.normalization import prepare
+from app.modules.ai.ocr import merge_ocr_into_document
 from app.modules.ai.parser import DEV_EXPIRES_AT, QAParserSettings
+from app.modules.ai.worker import Worker
 from app.modules.files.validation import MIMES
 from app.modules.theses import submission_service
 
@@ -326,3 +329,62 @@ def test_maybe_index_verified_submission_scopes_and_idempotency(monkeypatch):
         _faculty_principal(),
         version_id,
     ) == {"state": "ALREADY_INDEXED"}
+
+
+def test_merge_ocr_on_mixed_page_deduplicates_existing_text():
+    doc = prepare(
+        ParsedDocument(
+            parser_revision="pypdf-7.1.0-v1",
+            status="PARTIAL",
+            pages=[PageCoverage(page=1, state="mixed")],
+            blocks=[Block(id="p1/b0", text="Trang 1", page=1)],
+            warnings=["PAGE_MIXED:1"],
+        )
+    )
+    merged = merge_ocr_into_document(
+        doc,
+        {
+            1: [
+                {"text": "Trang 1", "confidence": 0.99},
+                {"text": "Nội dung ảnh chụp chèn thêm trong trang mixed", "confidence": 0.93},
+            ]
+        },
+    )
+    texts = [b.text for b in merged.blocks]
+    assert texts.count("Trang 1") == 1
+    assert "Nội dung ảnh chụp chèn thêm trong trang mixed" in texts
+    assert merged.pages[0].state == "mixed"
+    assert "OCR_APPLIED:1" in merged.warnings
+    assert merged.coverage["ocr_avg_confidence_pct"] == 93
+
+
+def test_worker_cleanup_revoked_deletes_chunks_and_queue_rows():
+    doc_id = uuid4()
+    statements = []
+
+    class _CleanupScalars:
+        def all(self):
+            return [doc_id]
+
+    class _CleanupResult:
+        def __init__(self, rowcount=0):
+            self.rowcount = rowcount
+
+    class _CleanupDb:
+        def scalars(self, stmt, params=None):
+            statements.append((str(stmt), params))
+            return _CleanupScalars()
+
+        def execute(self, stmt, params=None):
+            statements.append((str(stmt), params))
+            return _CleanupResult(rowcount=12 if "document_chunks" in str(stmt) else 1)
+
+    class _SessionFactory:
+        def begin(self):
+            return nullcontext(_CleanupDb())
+
+    worker = Worker(_SessionFactory(), parser=None)
+    cleaned = worker.cleanup_revoked()
+    assert cleaned == 1
+    assert any("DELETE FROM ai.document_chunks" in sql for sql, _ in statements)
+    assert any("DELETE FROM ai.cleanup_pending" in sql for sql, _ in statements)

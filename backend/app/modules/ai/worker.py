@@ -201,23 +201,64 @@ class Worker:
             settings.ai_ocr_enabled
             and row["mime_type"] == MIMES[".pdf"]
             and parsed.pages
-            and any(p.state == "unassessed" for p in parsed.pages)
         ):
-            unassessed = [p.page for p in parsed.pages if p.state == "unassessed"]
-            try:
-                ocr_pages = SocketOcrClient().ocr_pdf_pages(content, unassessed)
-                if ocr_pages:
-                    parsed = merge_ocr_into_document(
-                        parsed,
-                        ocr_pages,
-                        exclude_quotes=settings.ai_exclude_quoted_citations,
-                    )
-                    self._event("ocr_applied", job, pages=len(ocr_pages))
-            except Exception as exc:
-                self._event("ocr_skipped", job, reason=str(exc)[:120])
+            block_pages = {b.id: b.page for b in parsed.blocks if b.page is not None}
+            page_tokens: dict[int, int] = {}
+            for tok in parsed.tokens:
+                pg = block_pages.get(tok.block)
+                if pg is not None:
+                    page_tokens[pg] = page_tokens.get(pg, 0) + 1
+            ocr_targets = [
+                p.page
+                for p in parsed.pages
+                if p.state == "unassessed"
+                or (p.state == "mixed" and page_tokens.get(p.page, 0) < 40)
+            ]
+            if ocr_targets:
+                try:
+                    ocr_pages = SocketOcrClient().ocr_pdf_pages(content, ocr_targets)
+                    if ocr_pages:
+                        parsed = merge_ocr_into_document(
+                            parsed,
+                            ocr_pages,
+                            exclude_quotes=settings.ai_exclude_quoted_citations,
+                        )
+                        self._event("ocr_applied", job, pages=len(ocr_pages))
+                except Exception as exc:
+                    self._event("ocr_skipped", job, reason=str(exc)[:120])
         return parsed
 
+    def cleanup_revoked(self, limit: int = 10) -> int:
+        """Delete document_chunks for revoked corpus sources queued in ai.cleanup_pending."""
+        with self.sessions.begin() as db:
+            doc_ids = db.scalars(
+                text("""
+                SELECT c.document_id FROM ai.cleanup_pending c
+                JOIN ai.documents d ON d.id = c.document_id
+                WHERE d.revoked_at IS NOT NULL AND d.index_status = 'REVOKED' AND NOT d.active
+                ORDER BY c.created_at, c.document_id
+                FOR UPDATE OF c SKIP LOCKED LIMIT :limit
+            """),
+                {"limit": limit},
+            ).all()
+            if not doc_ids:
+                return 0
+            deleted_chunks = 0
+            for doc_id in doc_ids:
+                res = db.execute(
+                    text("DELETE FROM ai.document_chunks WHERE document_id = :id"),
+                    {"id": doc_id},
+                )
+                deleted_chunks += res.rowcount or 0
+                db.execute(
+                    text("DELETE FROM ai.cleanup_pending WHERE document_id = :id"),
+                    {"id": doc_id},
+                )
+        self._event("cleanup_completed", documents=len(doc_ids), chunks_deleted=deleted_chunks)
+        return len(doc_ids)
+
     def run_once(self):
+        self.cleanup_revoked()
         with self.sessions.begin() as db:
             jobs = Jobs(db)
             reaped = jobs.reap()

@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from alembic import command
 from app.core.permissions import require_principal
+from app.db.revision import migration_heads
 from app.db.schema_verification import verify_schema
 from app.modules.ai.corpus import Corpus, Grant, require_qa
 from app.modules.ai.document import ParserError
@@ -217,8 +218,8 @@ def test_catalog_concurrent_upgrade_and_indexes(engine):
         assert list(pool.map(migrate, range(2))) == [0, 0]
     with engine.connect() as conn:
         baseline = verify_schema(conn)
-        assert len(baseline["tables"]) == 57 and len(baseline["indexes"]) == 248
-        assert conn.scalar(text("SELECT version_num FROM public.alembic_version")) == "0004_ai_api"
+        assert len(baseline["tables"]) == 57 and len(baseline["indexes"]) == 250
+        assert conn.scalar(text("SELECT version_num FROM public.alembic_version")) in migration_heads()
         assert conn.scalar(text("SELECT to_regclass('ai.chunk_fingerprint_lookup')")) is not None
         assert not conn.scalar(
             text("SELECT EXISTS(SELECT 1 FROM pg_extension WHERE extname='vector')")

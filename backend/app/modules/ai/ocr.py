@@ -28,21 +28,30 @@ def merge_ocr_into_document(
     *,
     exclude_quotes: bool = False,
 ) -> ParsedDocument:
-    """Merge OCR lines into unassessed pages of a ParsedDocument and recompute tokens/chunks."""
+    """Merge OCR lines into unassessed/low-text mixed PDF pages and recompute tokens/chunks."""
     if not doc.pages or not ocr_pages:
         return doc
 
     existing_ids = {b.id for b in doc.blocks}
+    existing_texts_by_page: dict[int, set[str]] = {}
+    for b in doc.blocks:
+        if b.page is not None and b.text.strip():
+            existing_texts_by_page.setdefault(b.page, set()).add(b.text.strip().casefold())
     ocr_applied_pages: set[int] = set()
     confidences: list[float] = []
 
     for page_num in sorted(ocr_pages):
         lines = ocr_pages[page_num]
+        seen_texts = existing_texts_by_page.setdefault(page_num, set())
         added_for_page = 0
         for idx, item in enumerate(lines):
             text = (item.get("text") or "").strip()
             if not text:
                 continue
+            folded = text.casefold()
+            if folded in seen_texts:
+                continue
+            seen_texts.add(folded)
             block_id = f"p{page_num}/ocr{idx}"
             while block_id in existing_ids:
                 idx += 1

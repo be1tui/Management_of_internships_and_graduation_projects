@@ -67,8 +67,8 @@ def schema_snapshot(connection):
     }
 
 
-def verify_schema(connection):
-    expected = json.loads((BASELINE_DIR / "schema-manifest.json").read_text(encoding="utf-8"))
+def verify_schema(connection, manifest_name: str = "schema-manifest.json"):
+    expected = json.loads((BASELINE_DIR / manifest_name).read_text(encoding="utf-8"))
     actual = schema_snapshot(connection)
     mismatches = [section for section in expected if expected[section] != actual[section]]
     if mismatches:
