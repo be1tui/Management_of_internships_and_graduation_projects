@@ -537,3 +537,90 @@ def test_corpus_listing_returns_original_name_evidence_and_search(client, simila
         params={"faculty_id": faculty, "offering_id": offering, "q": "khong_ton_tai"},
     )
     assert empty.status_code == 200 and empty.json()["data"] == []
+
+
+def test_only_verified_final_submission_enters_corpus_and_recheck_in_dev_mode(
+    client, db, similarity_fixture, monkeypatch
+):
+    setup, assignment, offering, faculty, file_id, path, _ = similarity_fixture
+    monkeypatch.setenv("AI_ALLOW_ALL_DEV_FILES", "true")
+    monkeypatch.delenv("AI_PARSER_QA_EXPIRES_AT", raising=False)
+    monkeypatch.setenv("AI_AUTO_INDEX_ON_VERIFY", "true")
+
+    # 1. Student draft precheck must NEVER insert into ai.documents.
+    login(client, setup["student"])
+    precheck = client.post(
+        f"{BASE}/assignments/{assignment}/similarity-precheck",
+        json={"file_id": file_id},
+        headers=KEY,
+    )
+    assert precheck.status_code == 202, precheck.text
+    assert db.scalar(text("SELECT count(*) FROM ai.documents")) == 0
+
+    # 2. Student submission (SUBMITTED) must NOT enter ai.documents before Faculty verification.
+    sub_v1 = client.post(path, json={"report_file_id": file_id})
+    assert sub_v1.status_code == 201, sub_v1.text
+    submission_id = sub_v1.json()["data"]["id"]
+    v1 = sub_v1.json()["data"]["current_version_id"]
+    assert db.scalar(text("SELECT count(*) FROM ai.documents")) == 0
+
+    # 3. Faculty recheck in dev mode (without AI_PARSER_QA_EXPIRES_AT) must succeed (202, not 500).
+    login(client, setup["faculty"])
+    recheck_res = client.post(
+        f"{AI}/similarity-checks/recheck",
+        headers=KEY,
+        json={"version_ids": [v1], "reason": "Kiểm tra lại ở chế độ dev"},
+    )
+    assert recheck_res.status_code == 202, recheck_res.text
+    assert "job_id" in recheck_res.json()["data"]["items"][0]
+
+    # 4. CHANGES_REQUESTED must NOT add the submission to ai.documents.
+    changes = client.patch(
+        f"{BASE}/submissions/{submission_id}/verify",
+        json={"decision": "CHANGES_REQUESTED", "reason": "Cần chỉnh sửa trước khi duyệt"},
+    )
+    assert changes.status_code == 200, changes.text
+    assert db.scalar(text("SELECT count(*) FROM ai.documents")) == 0
+
+    # 5. Student resubmits v2 -> Faculty VERIFIED -> only v2 enters CORPUS_HISTORICAL + INDEX_DOCUMENT queued.
+    login(client, setup["student"])
+    sub_v2 = client.post(path, json={"report_file_id": file_id})
+    assert sub_v2.status_code == 201, sub_v2.text
+    v2 = sub_v2.json()["data"]["current_version_id"]
+
+    login(client, setup["faculty"])
+    verified = client.patch(
+        f"{BASE}/submissions/{submission_id}/verify",
+        json={"decision": "VERIFIED", "reason": "Duyệt quyển cuối đưa vào kho đối chiếu"},
+    )
+    assert verified.status_code == 200, verified.text
+    corpus_index = verified.json()["data"]["corpus_index"]
+    assert corpus_index["state"] == "QUEUED"
+    assert corpus_index["scope"] == "CORPUS_HISTORICAL"
+
+    doc_row = (
+        db.execute(
+            text("""
+        SELECT d.source_type, d.evidence_ref, s.scope, t.submission_version_id
+        FROM ai.documents d
+        JOIN ai.corpus_revisions s ON s.id = d.scope_id
+        JOIN ai.targets t ON t.id = d.target_id
+        WHERE d.id = :id
+    """),
+            {"id": corpus_index["document_id"]},
+        )
+        .mappings()
+        .one()
+    )
+    assert doc_row["source_type"] == "SUBMISSION_VERSION"
+    assert doc_row["evidence_ref"] == "VERIFIED_SUBMISSION"
+    assert doc_row["scope"] == "CORPUS_HISTORICAL"
+    assert str(doc_row["submission_version_id"]) == v2
+    assert (
+        db.scalar(
+            text("SELECT job_type FROM ai.jobs WHERE id = :id"),
+            {"id": corpus_index["index_job_id"]},
+        )
+        == "INDEX_DOCUMENT"
+    )
+    assert db.scalar(text("SELECT count(*) FROM ai.documents")) == 1

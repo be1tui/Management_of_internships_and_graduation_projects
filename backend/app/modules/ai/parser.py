@@ -4,7 +4,7 @@ import hashlib
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -19,12 +19,15 @@ from app.modules.ai.document import ParsedDocument, ParserError
 from app.modules.files import service
 from app.modules.files.validation import MIMES, RULES
 
+DEV_EXPIRES_AT = datetime(2099, 12, 31, 23, 59, 59, tzinfo=UTC)
+
 
 class QAParserSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=None, frozen=True, env_parse_none_str="null")
 
     ai_plagiarism_enabled: bool = False
     ai_auto_check_on_submit: bool = True
+    ai_auto_index_on_verify: bool = True
     ai_student_precheck_enabled: bool = True
     ai_require_review_before_verify: bool = False
     ai_allow_all_dev_files: bool = False
@@ -40,7 +43,7 @@ class QAParserSettings(BaseSettings):
         if self.ai_parser_qa_expires_at is not None:
             return self.ai_parser_qa_expires_at
         if self.ai_allow_all_dev_files:
-            return datetime.now(UTC) + timedelta(days=36500)
+            return DEV_EXPIRES_AT
         return None
 
     @model_validator(mode="after")

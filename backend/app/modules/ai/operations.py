@@ -25,6 +25,7 @@ from app.modules.ai.document import ParserError
 from app.modules.ai.jobs import TRANSIENT, Jobs, profile_hash
 from app.modules.ai.parser import QAParserSettings
 from app.modules.ai.reports import fetch_report, summary_job, target_allowed
+from app.modules.files.validation import MIMES, RULES
 
 REVIEW_ROLES = {
     "STUDENT_EXPLANATION": "STUDENT",
@@ -115,6 +116,17 @@ def idempotent(db, principal, action, key, args, perform):
     return data
 
 
+def _target_expires_at(db, version_id, policy: QAParserSettings):
+    expiry = policy.effective_expires_at
+    existing = db.scalar(
+        text("SELECT expires_at FROM ai.targets WHERE submission_version_id=:version"),
+        {"version": version_id},
+    )
+    if existing is not None and expiry is not None:
+        return min(expiry, existing)
+    return expiry
+
+
 def maybe_enqueue_submission(db, principal, version_id, file_id):
     config = QAParserSettings()
     if not config.ai_plagiarism_enabled or not config.ai_auto_check_on_submit:
@@ -137,6 +149,76 @@ def maybe_enqueue_submission(db, principal, version_id, file_id):
     except ParserError as exc:
         raise domain_error(exc) from None
     return {"state": "QUEUED", "job_id": job_id}
+
+
+def maybe_index_verified_submission(db, principal, version_id):
+    """Index only final Faculty-verified thesis submissions into the plagiarism corpus."""
+    config = QAParserSettings()
+    if not config.ai_plagiarism_enabled or not config.ai_auto_index_on_verify:
+        return None
+    try:
+        enabled(db)
+    except DomainError as exc:
+        if exc.code == "POLICY_BLOCKED":
+            return {"state": "POLICY_BLOCKED"}
+        raise
+    row = (
+        db.execute(
+            text("""
+        SELECT v.id AS version_id, s.status AS submission_status, s.current_version_id,
+               o.faculty_id, o.id AS offering_id,
+               f.sha256 AS checksum, f.status AS file_status, f.scanned_at, f.mime_type, f.size_bytes
+        FROM public.thesis_submission_versions v
+        JOIN public.thesis_submissions s ON s.id = v.submission_id
+        JOIN public.thesis_assignments a ON a.id = s.assignment_id
+        JOIN public.course_offerings o ON o.id = a.offering_id
+        JOIN public.files f ON f.id = v.report_file_id
+        WHERE v.id = :id
+    """),
+            {"id": version_id},
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if (
+        row is None
+        or row["submission_status"] != "VERIFIED"
+        or row["current_version_id"] != version_id
+        or row["file_status"] != "READY"
+        or row["scanned_at"] is None
+        or row["mime_type"] not in {MIMES[".pdf"], MIMES[".docx"]}
+        or not 0 < row["size_bytes"] <= RULES["REPORT"][1]
+    ):
+        return {"state": "SKIPPED"}
+    try:
+        config.require_checksum(row["checksum"])
+    except ParserError:
+        return {"state": "POLICY_BLOCKED"}
+    historical = principal.permits("FACULTY", row["faculty_id"], None)
+    if not historical and not principal.permits("FACULTY", row["faculty_id"], row["offering_id"]):
+        return {"state": "SKIPPED"}
+    expires_at = _target_expires_at(db, version_id, config)
+    if expires_at is None:
+        return {"state": "POLICY_BLOCKED"}
+    try:
+        with db.begin_nested():
+            corpus = Corpus(db, principal, uuid4())
+            doc_id = corpus.add_submission(
+                version_id,
+                Grant("VERIFIED_SUBMISSION", expires_at),
+                historical=historical,
+            )
+            job_id = Jobs(db).enqueue_index(principal, doc_id, f"verified:{version_id}")
+    except ParserError as exc:
+        if str(exc) in {"SOURCE_EXISTS", "INDEX_ALREADY_QUEUED"}:
+            return {"state": "ALREADY_INDEXED"}
+        raise domain_error(exc) from None
+    return {
+        "state": "QUEUED",
+        "document_id": doc_id,
+        "index_job_id": job_id,
+        "scope": "CORPUS_HISTORICAL" if historical else "ACTIVE_WITHIN_OFFERING",
+    }
 
 
 def quota(db, assignment_id, principal):
@@ -449,7 +531,7 @@ def recheck(db, principal, version_ids, reason, key):
                 if faculty is None:
                     missing()
                 target = Corpus(db, principal, uuid4()).submission_target(
-                    version_id, Grant("QA_ALLOWLIST", policy.ai_parser_qa_expires_at)
+                    version_id, Grant("QA_ALLOWLIST", _target_expires_at(db, version_id, policy))
                 )
                 job_key = hashlib.sha256(f"{key}:{version_id}".encode()).hexdigest()
                 job = Jobs(db).enqueue_check(principal, target, job_key)
@@ -530,7 +612,7 @@ def reconcile(db, principal, offering_id, reason):
     jobs = []
     for version_id in versions[:50]:
         target = corpus.submission_target(
-            version_id, Grant("QA_ALLOWLIST", policy.effective_expires_at)
+            version_id, Grant("QA_ALLOWLIST", _target_expires_at(db, version_id, policy))
         )
         key = f"{offering_id}:{args['active']}:{args['historical']}:{version_id}"
         job = Jobs(db).enqueue_check(principal, target, key, trigger="RECONCILE")

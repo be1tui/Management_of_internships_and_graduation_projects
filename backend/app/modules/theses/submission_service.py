@@ -10,7 +10,7 @@ from app.core.exceptions import DomainError
 from app.core.permissions import lock_actor
 from app.modules.ai.corpus import require_qa
 from app.modules.ai.document import ParserError
-from app.modules.ai.operations import maybe_enqueue_submission
+from app.modules.ai.operations import maybe_enqueue_submission, maybe_index_verified_submission
 from app.modules.ai.parser import QAParserSettings
 from app.modules.ai.reports import require_verify
 from app.modules.internships.external_service import faculty_scope
@@ -320,7 +320,7 @@ def verify_thesis_submission(db, principal, submission_id, payload):
             """),
                 {"id": sub["current_version_id"]},
             )
-            if digest in policy.ai_parser_qa_checksums:
+            if policy.ai_allow_all_dev_files or digest in policy.ai_parser_qa_checksums:
                 ai_report = require_verify(db, principal, sub["current_version_id"], payload)
 
     db.execute(
@@ -350,7 +350,12 @@ def verify_thesis_submission(db, principal, submission_id, payload):
             ),
         },
     )
+    corpus_index = None
+    if payload.decision == "VERIFIED":
+        corpus_index = maybe_index_verified_submission(db, principal, sub["current_version_id"])
     result = get_thesis_submission(db, principal, sub["assignment_id"])
+    if corpus_index:
+        result["corpus_index"] = corpus_index
     db.commit()
     return result
 

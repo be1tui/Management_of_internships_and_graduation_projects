@@ -44,6 +44,7 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def submitted(client, db, assigned_setup, monkeypatch):  # noqa: F811
     monkeypatch.setenv("AI_AUTO_CHECK_ON_SUBMIT", "false")
+    monkeypatch.setenv("AI_AUTO_INDEX_ON_VERIFY", "false")
     require_qa(db)
     docx = Document()
     docx.add_paragraph("Tài liệu tự tạo để kiểm phiên bản và kho.")
