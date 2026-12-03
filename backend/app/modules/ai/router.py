@@ -302,6 +302,7 @@ def export(report_id: UUID, principal: Actor, db: Db, format: Literal["pdf", "cs
         if format == "pdf"
         else exporter.csv_bytes(report, evidence)
     )
+    report_hash = exporter.compute_report_hash(report, evidence)
     operations.audit(db, principal, "EXPORT", report_id, format.upper())
     db.commit()
     return Response(
@@ -310,8 +311,33 @@ def export(report_id: UUID, principal: Actor, db: Db, format: Literal["pdf", "cs
         headers={
             "Content-Disposition": f'attachment; filename="datn-similarity.{format}"',
             "Cache-Control": "no-store",
+            "X-Report-SHA256": report_hash,
         },
     )
+
+
+@router.get("/ai/similarity-reports/{report_id}/document")
+def report_document(report_id: UUID, principal: Actor, db: Db):
+    row, _ = reports.fetch_report(db, principal, report_id)
+    return {"data": reports.report_document(db, row)}
+
+
+@router.post("/ai/similarity-reports/{report_id}/recalculate")
+def recalculate_report(
+    report_id: UUID, payload: schemas.RecalculateFilter, principal: Actor, db: Db
+):
+    row, _ = reports.fetch_report(db, principal, report_id)
+    return {"data": reports.recalculate_report(db, row, payload)}
+
+
+@router.get("/thesis/submission-versions/{version_id}/compare")
+def compare_versions(
+    version_id: UUID,
+    other_version_id: UUID,
+    principal: Actor,
+    db: Db,
+):
+    return {"data": reports.compare_versions(db, principal, version_id, other_version_id)}
 
 
 @router.get("/ai/statistics")

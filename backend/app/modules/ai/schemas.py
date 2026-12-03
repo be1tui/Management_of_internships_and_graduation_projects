@@ -38,6 +38,19 @@ class Reconcile(ReasonPayload):
     check_scope: CheckScope = "INTERNAL"
 
 
+class RecalculateFilter(Input):
+    exclude_categories: list[Literal["INTERNAL", "ACADEMIC", "INTERNET"]] = Field(
+        default_factory=list, max_length=3
+    )
+    exclude_match_types: list[Literal["EXACT", "NEAR_EXACT", "SEMANTIC"]] = Field(
+        default_factory=list, max_length=3
+    )
+    min_match_tokens: Annotated[int, Field(ge=1, le=5000)] = 1
+    exclude_source_labels: list[
+        Annotated[str, Field(pattern=r"^(Nguon|Ext)-[a-f0-9]{16}$")]
+    ] = Field(default_factory=list, max_length=100)
+
+
 class Review(Input):
     action: Literal[
         "STUDENT_EXPLANATION", "ADVISOR_COMMENT", "REVIEWER_COMMENT", "FACULTY_CONCLUSION"

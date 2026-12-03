@@ -7,17 +7,8 @@ import { EntityDrawer } from '../../components/common/EntityDrawer';
 import { formatDateTimeVN } from '../../lib/format';
 import { errorCode, similarityApi, similarityError, similarityMessage, type Job, type Match, type Report,
   type ReviewAction, type VersionSummary } from './api';
-import {
-  CHECK_SCOPE_LABEL,
-  SOURCE_CATEGORY_LABEL,
-  excerptBounds,
-  interval,
-  isBusy,
-  percentage,
-  statusLabels,
-  useRequestKey,
-  useSimilarityScope,
-} from './state';
+import { CHECK_SCOPE_LABEL, SOURCE_CATEGORY_LABEL, excerptBounds, interval, isBusy, percentage, statusLabels, useRequestKey, useSimilarityScope } from './state';
+import { TurnitinViewer } from './TurnitinViewer';
 
 export function QueryNotice({ pending, error, retry }: { pending: boolean; error: unknown; retry: () => void }) {
   if (pending) return <p role="status" className="text-sm text-slate-500">Đang tải dữ liệu…</p>;
@@ -124,6 +115,7 @@ function ExportButtons({ id }: { id: string }) {
 export function ReportPanel({ id, action, exportAllowed = false }: { id: string; action?: ReviewAction; exportAllowed?: boolean }) {
   const scope = useSimilarityScope();
   const [page, setPage] = useState(1);
+  const [viewMode, setViewMode] = useState<'overview' | 'viewer'>('overview');
   const reportQuery = useQuery({
     queryKey: [...scope, 'report', id], queryFn: ({ signal }) => similarityApi.report(id, signal),
     staleTime: 0, gcTime: 0, retry: false, refetchOnWindowFocus: true,
@@ -139,6 +131,44 @@ export function ReportPanel({ id, action, exportAllowed = false }: { id: string;
     return <QueryNotice pending={reportQuery.isPending} error={reportQuery.error} retry={() => void reportQuery.refetch()} />;
   }
   return <section className="space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="inline-flex rounded-lg border border-slate-200 p-0.5 text-xs dark:border-slate-700" role="tablist" aria-label="Chế độ xem báo cáo">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={viewMode === 'overview'}
+          onClick={() => setViewMode('overview')}
+          className={`rounded-md px-2.5 py-1 font-medium transition ${viewMode === 'overview' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
+        >
+          Tổng quan
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={viewMode === 'viewer'}
+          onClick={() => setViewMode('viewer')}
+          className={`rounded-md px-2.5 py-1 font-medium transition ${viewMode === 'viewer' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
+        >
+          Xem 2 cột (Turnitin)
+        </button>
+      </div>
+      {report.report_hash && !report.redacted && (
+        <span
+          className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+          title={`SHA-256: ${report.report_hash}`}
+          data-testid="report-hash"
+        >
+          SHA-256: {report.report_hash.slice(0, 12)}…
+        </span>
+      )}
+    </div>
+    {viewMode === 'viewer' ? (
+      <>
+        {exportAllowed && <ExportButtons id={id} />}
+        <TurnitinViewer report={report} />
+      </>
+    ) : (
+      <>
     <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 dark:bg-slate-800">
       <div>
         <p className="text-xs text-slate-500 dark:text-slate-300">Tỷ lệ tương đồng văn bản</p>
@@ -264,6 +294,8 @@ export function ReportPanel({ id, action, exportAllowed = false }: { id: string;
       </li>)}
     </ul>}
     {action && report.version_id && !report.redacted && <ReviewForm report={report} action={action} />}
+      </>
+    )}
   </section>;
 }
 
@@ -323,7 +355,7 @@ export function SimilarityButton({ versionId, title, action }: { versionId: stri
     <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
       <FileSearch className="h-4 w-4" /> Xem báo cáo tương đồng
     </Button>
-    <EntityDrawer open={open} onOpenChange={setOpen} title="Báo cáo kiểm tra tương đồng" subtitle={title} widthClass="max-w-2xl">
+    <EntityDrawer open={open} onOpenChange={setOpen} title="Báo cáo kiểm tra tương đồng" subtitle={title} widthClass="max-w-2xl lg:max-w-5xl">
       {open && <VersionPanel key={versionId} versionId={versionId} action={action} />}
     </EntityDrawer>
   </>;

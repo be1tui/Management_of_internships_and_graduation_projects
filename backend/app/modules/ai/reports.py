@@ -1,5 +1,8 @@
 """Report projections with live freshness and source redaction."""
 
+import re
+from types import SimpleNamespace
+
 from sqlalchemy import text
 
 from app.core.exceptions import DomainError
@@ -13,6 +16,12 @@ from app.modules.ai.access import (
 )
 from app.modules.ai.corpus import Corpus
 from app.modules.ai.document import ParserError
+from app.modules.ai.exporter import compute_report_hash
+from app.modules.ai.external_sources import (
+    compute_source_breakdown,
+    interval_token_count,
+    merge_intervals,
+)
 
 REPORT = """
 SELECT r.*,t.assignment_id,t.owner_id,t.faculty_id,t.offering_id,t.submission_version_id,
@@ -213,6 +222,10 @@ def project(db, row, role):
 def report_view(db, principal, report_id):
     row, role = fetch_report(db, principal, report_id)
     data = project(db, row, role)
+    all_matches, _ = matches(db, row, SimpleNamespace(page=1, page_size=1000, offset=0))
+    data["report_hash"] = (
+        None if data["redacted"] else compute_report_hash(data, all_matches)
+    )
     data["reviews"] = (
         []
         if data["redacted"]
@@ -412,6 +425,261 @@ def matches(db, row, page, *, match_type=None, source_label=None, source_categor
         }
         for item in rows
     ], total
+
+
+def report_document(db, row):
+    _, redacted = freshness(db, row)
+    if redacted:
+        return {
+            "report_id": row["id"],
+            "redacted": True,
+            "blocks": [],
+            "token_count": row["eligible_tokens"],
+            "eligible_token_count": row["eligible_tokens"],
+        }
+    doc = (
+        db.execute(
+            text("""
+            SELECT blocks,token_count,eligible_token_count
+            FROM ai.report_documents WHERE report_id=:id
+        """),
+            {"id": row["id"]},
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if doc is None:
+        return {
+            "report_id": row["id"],
+            "redacted": False,
+            "blocks": [],
+            "token_count": row["eligible_tokens"],
+            "eligible_token_count": row["eligible_tokens"],
+        }
+    return {
+        "report_id": row["id"],
+        "redacted": False,
+        "blocks": doc["blocks"],
+        "token_count": doc["token_count"],
+        "eligible_token_count": doc["eligible_token_count"],
+    }
+
+
+def _semantic_diff_tokens(lexical_intervals, semantic_intervals) -> int:
+    lex_pos: set[int] = set()
+    for a, b in merge_intervals(lexical_intervals):
+        lex_pos.update(range(a, b))
+    sem_pos: set[int] = set()
+    for a, b in merge_intervals(semantic_intervals):
+        sem_pos.update(range(a, b))
+    return len(sem_pos - lex_pos)
+
+
+def recalculate_report(db, row, filters):
+    _, redacted = freshness(db, row)
+    eligible = int(row["eligible_tokens"] or 0)
+    check_scope = row.get("check_scope") or "INTERNAL"
+    if redacted or row["lexical_percent"] is None or eligible <= 0:
+        return {
+            "report_id": row["id"],
+            "redacted": redacted,
+            "recalculated": False,
+            "eligible_tokens": eligible,
+            "lexical_percent": None,
+            "semantic_only_percent": None,
+            "matched_tokens": 0,
+            "semantic_only_tokens": None,
+            "excluded_match_count": 0,
+            "kept_match_count": 0,
+            "kept_match_ids": [],
+            "source_breakdown": None,
+        }
+
+    all_matches, _ = matches(db, row, SimpleNamespace(page=1, page_size=1000, offset=0))
+    excl_cats = set(filters.exclude_categories)
+    excl_types = set(filters.exclude_match_types)
+    excl_labels = set(filters.exclude_source_labels)
+    min_tok = int(filters.min_match_tokens)
+
+    kept = []
+    for m in all_matches:
+        cat = m.get("source_category") or "INTERNAL"
+        if cat in excl_cats:
+            continue
+        if m["type"] in excl_types:
+            continue
+        if m["source_label"] in excl_labels:
+            continue
+        if int(m["matched_tokens"]) < min_tok:
+            continue
+        kept.append(m)
+
+    internal_lex = [
+        tuple(iv)
+        for m in kept
+        if (m.get("source_category") or "INTERNAL") == "INTERNAL" and m["type"] != "SEMANTIC"
+        for iv in m["target_intervals"]
+    ]
+    academic_lex = [
+        tuple(iv)
+        for m in kept
+        if m.get("source_category") == "ACADEMIC" and m["type"] != "SEMANTIC"
+        for iv in m["target_intervals"]
+    ]
+    internet_lex = [
+        tuple(iv)
+        for m in kept
+        if m.get("source_category") == "INTERNET" and m["type"] != "SEMANTIC"
+        for iv in m["target_intervals"]
+    ]
+    sem_intervals = [
+        tuple(iv)
+        for m in kept
+        if m["type"] == "SEMANTIC"
+        for iv in m["target_intervals"]
+    ]
+
+    all_lex = [*internal_lex, *academic_lex, *internet_lex]
+    matched_tokens = min(eligible, interval_token_count(all_lex))
+    sem_only_tokens = min(_semantic_diff_tokens(all_lex, sem_intervals), max(0, eligible - matched_tokens))
+    lexical_percent = round(100.0 * matched_tokens / eligible, 4)
+    semantic_only_percent = (
+        round(100.0 * sem_only_tokens / eligible, 4)
+        if row.get("semantic_only_percent") is not None or sem_intervals
+        else None
+    )
+    breakdown = compute_source_breakdown(
+        eligible,
+        internal_intervals=internal_lex,
+        academic_intervals=academic_lex,
+        internet_intervals=internet_lex,
+        semantic_only_tokens=sem_only_tokens,
+    )
+    if check_scope == "EXTERNAL":
+        breakdown["internal_tokens"] = None
+        breakdown["internal_percent"] = None
+    elif check_scope == "INTERNAL":
+        breakdown["academic_tokens"] = None
+        breakdown["academic_percent"] = None
+        breakdown["internet_tokens"] = None
+        breakdown["internet_percent"] = None
+        breakdown["external_tokens"] = None
+        breakdown["external_percent"] = None
+
+    return {
+        "report_id": row["id"],
+        "redacted": False,
+        "recalculated": True,
+        "eligible_tokens": eligible,
+        "lexical_percent": lexical_percent,
+        "semantic_only_percent": semantic_only_percent,
+        "matched_tokens": matched_tokens,
+        "semantic_only_tokens": sem_only_tokens,
+        "excluded_match_count": len(all_matches) - len(kept),
+        "kept_match_count": len(kept),
+        "kept_match_ids": [m["id"] for m in kept],
+        "source_breakdown": breakdown,
+    }
+
+
+def _match_signature(match: dict) -> tuple[str, str, str]:
+    normalized = re.sub(r"\s+", " ", (match.get("target_excerpt") or "").strip().casefold())[:160]
+    return (normalized, match["type"], match.get("source_category") or "INTERNAL")
+
+
+COMPARE_ROLES = ("STUDENT", "ADVISOR", "FACULTY")
+
+
+def compare_versions(db, principal, version_id, other_version_id):
+    policy = enabled(db)
+    require_role(principal, *COMPARE_ROLES)
+    if version_id == other_version_id:
+        raise DomainError(400, "SAME_VERSION", "Cần chọn hai phiên bản khác nhau để so sánh")
+    scope_a = version_scope(db, version_id)
+    role_a = role_for(db, principal, scope_a, version_id, roles=COMPARE_ROLES)
+    scope_b = version_scope(db, other_version_id)
+    role_for(db, principal, scope_b, other_version_id, roles=COMPARE_ROLES)
+    if scope_a["assignment_id"] != scope_b["assignment_id"]:
+        raise DomainError(
+            409, "DIFFERENT_ASSIGNMENT", "Chỉ được so sánh các phiên bản trong cùng một đồ án"
+        )
+
+    def _latest_report_for(vid):
+        target = (
+            db.execute(
+                text("SELECT id,checksum FROM ai.targets WHERE submission_version_id=:version"),
+                {"version": vid},
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if not target:
+            return None
+        target_allowed(policy, target)
+        return (
+            db.execute(
+                text(
+                    REPORT
+                    + """
+                WHERE r.target_id=:target AND r.lexical_percent IS NOT NULL
+                ORDER BY r.generation DESC LIMIT 1
+            """
+                ),
+                {"target": target["id"]},
+            )
+            .mappings()
+            .one_or_none()
+        )
+
+    rep_target = _latest_report_for(version_id)
+    rep_other = _latest_report_for(other_version_id)
+    if not rep_target or not rep_other:
+        raise DomainError(
+            409, "COMPARISON_UNAVAILABLE", "Chưa đủ báo cáo hoàn chỉnh để so sánh hai phiên bản"
+        )
+
+    proj_target = project(db, rep_target, role_a)
+    proj_other = project(db, rep_other, role_a)
+    warnings = []
+    if (rep_target.get("check_scope") or "INTERNAL") != (rep_other.get("check_scope") or "INTERNAL"):
+        warnings.append("CHECK_SCOPE_MISMATCH")
+    if (
+        rep_target["active_revision"] != rep_other["active_revision"]
+        or rep_target["historical_revision"] != rep_other["historical_revision"]
+    ):
+        warnings.append("CORPUS_REVISION_CHANGED")
+    rev_target = rep_target.get("revisions") or {}
+    rev_other = rep_other.get("revisions") or {}
+    if rev_target.get("config_hash") != rev_other.get("config_hash"):
+        warnings.append("CONFIG_CHANGED")
+
+    matches_target, _ = matches(db, rep_target, SimpleNamespace(page=1, page_size=1000, offset=0))
+    matches_other, _ = matches(db, rep_other, SimpleNamespace(page=1, page_size=1000, offset=0))
+
+    sig_target = {_match_signature(m): m for m in matches_target}
+    sig_other = {_match_signature(m): m for m in matches_other}
+
+    resolved = [sig_other[k] for k in sig_other.keys() - sig_target.keys()]
+    new = [sig_target[k] for k in sig_target.keys() - sig_other.keys()]
+    persisted = [sig_target[k] for k in sig_target.keys() & sig_other.keys()]
+
+    delta_lexical = (
+        round(float(proj_target["lexical_percent"]) - float(proj_other["lexical_percent"]), 4)
+        if proj_target["lexical_percent"] is not None and proj_other["lexical_percent"] is not None
+        else None
+    )
+    return {
+        "target_version_id": version_id,
+        "other_version_id": other_version_id,
+        "target_report": proj_target,
+        "other_report": proj_other,
+        "comparable": not proj_target["redacted"] and not proj_other["redacted"],
+        "warnings": warnings,
+        "delta_lexical_percent": delta_lexical,
+        "resolved_matches": resolved,
+        "new_matches": new,
+        "persisted_matches": persisted,
+    }
 
 
 def require_verify(db, principal, current_version, payload):

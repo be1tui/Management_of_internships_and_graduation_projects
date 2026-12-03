@@ -11,6 +11,7 @@ import { useToast } from '../../hooks/use-toast';
 import { formatDateTimeVN } from '../../lib/format';
 import { similarityApi, similarityError, similarityMessage, type CheckScope, type FacultySubmission, type Offering, type VersionSummary } from '../../features/similarity/api';
 import { JobStatus, Pager, QueryNotice, VersionPanel } from '../../features/similarity/ReportPanel';
+import { VersionComparePanel } from '../../features/similarity/VersionComparePanel';
 import { CHECK_SCOPE_LABEL, isBusy, interval, statusLabels, useRequestKey, useSimilarityScope } from '../../features/similarity/state';
 
 const reportStates = ['NOT_RUN', 'QUEUED', 'RUNNING', 'SUCCEEDED', 'PARTIAL', 'STALE', 'FAILED', 'CANCELLED'];
@@ -85,6 +86,12 @@ function FacultyReport({ offering, initial }: { offering: string; initial: Facul
         </Select>
       </FormField>
       <Pager page={page} total={versions.data.meta?.total} onChange={setPage} />
+      {rows.length >= 2 && (
+        <VersionComparePanel
+          currentVersionId={selected.version_id}
+          versions={rows.map((row) => ({ version_id: row.version_id, revision_no: row.revision_no }))}
+        />
+      )}
       <VersionPanel key={selected.version_id} versionId={selected.version_id} action="FACULTY_CONCLUSION"
         facultyControls={(summary) => <VerifyControls submission={selected} summary={summary} />} />
     </>}
@@ -173,7 +180,7 @@ function Submissions({ offering }: { offering: Offering }) {
       </article>)}
       <Pager page={page} total={rows.data?.meta?.total} onChange={setPage} />
       <EntityDrawer open={Boolean(open) && !rows.isError} onOpenChange={(value) => !value && setOpen(null)}
-        title="Báo cáo kiểm tra tương đồng" subtitle={open ? `${open.student_name} · phiên bản v${open.revision_no}` : 'Bài nộp đồ án'} widthClass="max-w-2xl">
+        title="Báo cáo kiểm tra tương đồng" subtitle={open ? `${open.student_name} · phiên bản v${open.revision_no}` : 'Bài nộp đồ án'} widthClass="max-w-2xl lg:max-w-5xl">
         {open && <FacultyReport key={open.version_id} offering={offering.id} initial={open} />}
       </EntityDrawer>
       <ApprovalModal open={Boolean(task)} onOpenChange={(value) => !value && setTask(null)}

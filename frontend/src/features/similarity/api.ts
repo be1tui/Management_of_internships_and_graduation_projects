@@ -60,8 +60,60 @@ export interface Report {
   explanation_provider?: string | null;
   check_scope?: CheckScope;
   source_breakdown?: SourceBreakdown | null;
+  report_hash?: string | null;
   disclaimer: string;
   reviews?: { id: string; actor_role: string; action_type: ReviewAction; content: string; supersedes_id: string | null }[];
+}
+
+export interface ReportBlock {
+  id: string;
+  text: string;
+  page?: number | null;
+  kind: string;
+  exclusions?: { start: number; end: number; reason: string }[];
+}
+
+export interface ReportDocument {
+  report_id: string;
+  redacted: boolean;
+  blocks: ReportBlock[];
+  token_count: number;
+  eligible_token_count: number;
+}
+
+export interface RecalculateFilter {
+  exclude_categories?: SourceCategory[];
+  exclude_match_types?: ('EXACT' | 'NEAR_EXACT' | 'SEMANTIC')[];
+  min_match_tokens?: number;
+  exclude_source_labels?: string[];
+}
+
+export interface RecalculatedResult {
+  report_id: string;
+  redacted: boolean;
+  recalculated: boolean;
+  eligible_tokens: number;
+  lexical_percent: number | null;
+  semantic_only_percent: number | null;
+  matched_tokens: number;
+  semantic_only_tokens: number | null;
+  excluded_match_count: number;
+  kept_match_count: number;
+  kept_match_ids: string[];
+  source_breakdown: SourceBreakdown | null;
+}
+
+export interface VersionComparison {
+  target_version_id: string;
+  other_version_id: string;
+  target_report: Report;
+  other_report: Report;
+  comparable: boolean;
+  warnings: string[];
+  delta_lexical_percent: number | null;
+  resolved_matches: Match[];
+  new_matches: Match[];
+  persisted_matches: Match[];
 }
 
 export interface Match {
@@ -168,8 +220,13 @@ export const similarityApi = {
   history: (id: string, page: number, signal?: AbortSignal) =>
     pageOf<Report[]>(`${versionRoot}/${id}/similarity-reports`, page, signal),
   report: (id: string, signal?: AbortSignal) => data<Report>(`${root}/similarity-reports/${id}`, signal),
-  matches: (id: string, page: number, signal?: AbortSignal) =>
-    pageOf<Match[]>(`${root}/similarity-reports/${id}/matches`, page, signal),
+  document: (id: string, signal?: AbortSignal) => data<ReportDocument>(`${root}/similarity-reports/${id}/document`, signal),
+  matches: (id: string, page: number, signal?: AbortSignal, pageSize = 20) =>
+    pageOf<Match[]>(`${root}/similarity-reports/${id}/matches`, page, signal, undefined, pageSize),
+  recalculate: async (id: string, filter: RecalculateFilter, signal?: AbortSignal) =>
+    (await apiClient.post<ApiResponse<RecalculatedResult>>(`${root}/similarity-reports/${id}/recalculate`, filter, { signal })).data.data,
+  compare: (versionId: string, otherVersionId: string, signal?: AbortSignal) =>
+    data<VersionComparison>(`${versionRoot}/${versionId}/compare`, signal, { other_version_id: otherVersionId }),
   review: (id: string, action: ReviewAction, text: string, key: string, supersedes?: string) =>
     create(`${root}/similarity-reports/${id}/reviews`, { action, text, supersedes_id: supersedes }, key),
   recheck: (ids: string[], reason: string, key: string, checkScope: CheckScope = 'INTERNAL') =>
@@ -251,6 +308,11 @@ const messages: Record<string, string> = {
   STORAGE_UNAVAILABLE: 'Kho tệp tạm thời chưa sẵn sàng.',
   DEPENDENCY_FAILED: 'Không thể lập chỉ mục nguồn cần cho lần kiểm tra.',
   DEPENDENCY_TIMEOUT: 'Quá thời hạn chờ lập chỉ mục.',
+  COMPARISON_UNAVAILABLE: 'Chưa đủ báo cáo hoàn chỉnh để so sánh hai phiên bản.',
+  DIFFERENT_ASSIGNMENT: 'Chỉ được so sánh các phiên bản trong cùng một đồ án.',
+  CHECK_SCOPE_MISMATCH: 'Hai phiên bản dùng phạm vi kiểm tra khác nhau nên chênh lệch % chỉ mang tính tham khảo.',
+  CORPUS_REVISION_CHANGED: 'Kho đối chiếu đã thay đổi giữa hai lần kiểm tra.',
+  CONFIG_CHANGED: 'Cấu hình thuật toán hoặc ngưỡng kiểm tra đã thay đổi giữa hai phiên bản.',
 };
 
 export function similarityMessage(code?: string, fallback = 'Yêu cầu chưa hoàn tất. Hãy thử lại.') {
