@@ -5,6 +5,7 @@ import json
 import logging
 import signal
 from contextlib import contextmanager
+from dataclasses import replace
 from threading import Event, Thread
 from time import monotonic
 from uuid import uuid4
@@ -21,10 +22,12 @@ from app.modules.ai.corpus import Corpus
 from app.modules.ai.document import ParserError
 from app.modules.ai.jobs import Jobs, LeaseLost, profile_hash
 from app.modules.ai.lexical import REVISION, Indexed
+from app.modules.ai.llm_explanation import LlmEvidenceInput, analyze_evidence_with_llm
 from app.modules.ai.ocr import SocketOcrClient, merge_ocr_into_document
 from app.modules.ai.parser import QAParserSettings
 from app.modules.ai.parser_socket import SOCKET, SocketParser
-from app.modules.ai.postgres_lexical import check_batch, load_candidates
+from app.modules.ai.postgres_lexical import check_batch, load_candidates, load_semantic_chunks
+from app.modules.ai.semantic import SEMANTIC_REVISION, analyze_semantic
 from app.modules.files import scanner, service
 from app.modules.files.validation import MIMES, RULES
 
@@ -315,7 +318,68 @@ class Worker:
         indexed = self._timed(job, "FINGERPRINTING", lambda: Indexed(parsed), progress="PARSING")
         batch = self._timed(job, "RETRIEVING", lambda: self._retrieve(job, indexed))
         result = self._timed(job, "ALIGNING", lambda: check_batch(batch))
-        self._timed(job, "FINALIZING", lambda: self._report(job, parsed, batch.snapshot_id, result))
+        settings = QAParserSettings()
+        semantic_result = None
+        semantic_chunks: list[dict] = []
+        if settings.ai_semantic_enabled and batch.ready and parsed.eligible_tokens > 0:
+            semantic_chunks, sem_truncated = self._timed(
+                job,
+                "SEMANTIC_RETRIEVING",
+                lambda: self._load_semantic_chunks(job, batch.snapshot_id),
+                progress="RETRIEVING",
+            )
+            lexical_positions = {pos for m in result.matches for pos, _ in m.positions}
+            semantic_result = self._timed(
+                job,
+                "SEMANTIC",
+                lambda: analyze_semantic(
+                    parsed,
+                    semantic_chunks,
+                    lexical_positions,
+                    provider_name=settings.ai_semantic_provider,
+                    local_threshold=settings.ai_semantic_threshold,
+                    api_threshold=settings.ai_semantic_api_threshold,
+                ),
+                progress="ALIGNING",
+            )
+            if sem_truncated and "SEMANTIC_BUDGET" not in semantic_result.warnings:
+                semantic_result = replace(
+                    semantic_result, warnings=(*semantic_result.warnings, "SEMANTIC_BUDGET")
+                )
+        explanation_payload = None
+        explanation_status = "NOT_ENABLED"
+        if settings.ai_llm_explanation_enabled:
+            blocks = {block.id: block.text for block in parsed.blocks}
+            evidence_inputs = self._build_llm_inputs(
+                parsed, blocks, result.matches, semantic_result, semantic_chunks
+            )
+            explanation_payload, explanation_status = self._timed(
+                job,
+                "EXPLAINING",
+                lambda: analyze_evidence_with_llm(
+                    evidence_inputs,
+                    lexical_percent=result.score.lexical_percent,
+                    semantic_only_percent=(
+                        semantic_result.semantic_only_percent if semantic_result else None
+                    ),
+                    preferred_provider=settings.ai_llm_provider,
+                    model_override=settings.ai_llm_model,
+                ),
+                progress="FINALIZING",
+            )
+        self._timed(
+            job,
+            "FINALIZING",
+            lambda: self._report(
+                job,
+                parsed,
+                batch.snapshot_id,
+                result,
+                semantic_result=semantic_result,
+                explanation_payload=explanation_payload,
+                explanation_status=explanation_status,
+            ),
+        )
         self._event("finished", job, state=result.status, coverage=parsed.coverage)
 
     def _publish(self, job, parsed):
@@ -351,7 +415,81 @@ class Worker:
                 raise ParserError("SNAPSHOT_STALE")
             return load_candidates(corpus, job["target_id"], snapshot, indexed)
 
-    def _report(self, job, parsed, snapshot, result):
+    def _load_semantic_chunks(self, job, snapshot_id):
+        with self.sessions.begin() as db:
+            Jobs(db).fence(job)
+            corpus, _ = self._file(db, job)
+            return load_semantic_chunks(corpus, job["target_id"], snapshot_id)
+
+    @staticmethod
+    def _build_llm_inputs(parsed, blocks, lexical_matches, semantic_result, semantic_chunks):
+        chunk_text_by_doc: dict = {}
+        for row in semantic_chunks:
+            chunk_text_by_doc.setdefault(row["document_id"], []).append(
+                (int(row["token_start"]), int(row["token_end"]), row.get("original_text") or "")
+            )
+
+        def source_excerpt_for(doc_id, span):
+            for start, end, txt in chunk_text_by_doc.get(doc_id, ()):
+                if min(span[1], end) > max(span[0], start):
+                    return txt[:300]
+            return ""
+
+        def span_excerpt(start, end):
+            block_id, lo, hi = parsed.original_spans(start, end)[0]
+            return blocks[block_id][lo : min(hi, lo + 300)]
+
+        all_pairs = []
+        idx = 0
+        for m in lexical_matches:
+            start, end = m.target_intervals[0]
+            score_val = 1.0 - m.edits / max(
+                m.target_span[1] - m.target_span[0], m.source_span[1] - m.source_span[0]
+            )
+            all_pairs.append(
+                (
+                    1 if m.kind == "NEAR_EXACT" else 2,
+                    -score_val,
+                    LlmEvidenceInput(
+                        evidence_index=idx,
+                        match_type=m.kind,
+                        alignment_score=score_val,
+                        target_excerpt=span_excerpt(start, end),
+                        source_excerpt=source_excerpt_for(m.document_id, m.source_span),
+                    ),
+                )
+            )
+            idx += 1
+        if semantic_result:
+            for sm in semantic_result.matches:
+                all_pairs.append(
+                    (
+                        0,
+                        -sm.score,
+                        LlmEvidenceInput(
+                            evidence_index=idx,
+                            match_type="SEMANTIC",
+                            alignment_score=sm.score,
+                            target_excerpt=span_excerpt(*sm.target_span),
+                            source_excerpt=sm.source_excerpt,
+                        ),
+                    )
+                )
+                idx += 1
+        all_pairs.sort(key=lambda item: (item[0], item[1], item[2].evidence_index))
+        return [item[2] for item in all_pairs[:5]]
+
+    def _report(
+        self,
+        job,
+        parsed,
+        snapshot,
+        result,
+        *,
+        semantic_result=None,
+        explanation_payload=None,
+        explanation_status="NOT_ENABLED",
+    ):
         blocks = {block.id: block.text for block in parsed.blocks}
 
         def target_excerpt(intervals):
@@ -359,20 +497,60 @@ class Worker:
             block, lo, hi = parsed.original_spans(start, end)[0]
             return blocks[block][lo : min(hi, lo + 256)]
 
+        llm_by_index = {
+            item["evidence_index"]: item
+            for item in (explanation_payload or {}).get("items", [])
+        }
+
         with self.sessions.begin() as db:
             jobs = Jobs(db)
             jobs.fence(job)
             corpus, _ = self._file(db, job)
             corpus.member_ids(job["target_id"], snapshot)
             summary = result.score
+            sem_tokens = None
+            sem_percent = None
+            if (
+                semantic_result is not None
+                and summary.lexical_percent is not None
+                and summary.eligible > 0
+                and semantic_result.semantic_only_tokens is not None
+            ):
+                max_extra = max(0, summary.eligible - summary.lexical_matched)
+                sem_tokens = min(semantic_result.semantic_only_tokens, max_extra)
+                sem_percent = round(100.0 * sem_tokens / summary.eligible, 4)
+
+            combined_warnings = list(
+                dict.fromkeys(
+                    [
+                        *parsed.warnings,
+                        *result.warnings,
+                        *(semantic_result.warnings if semantic_result else ()),
+                    ]
+                )
+            )
+            revisions = {
+                "parser": parsed.parser_revision,
+                "tokenizer": parsed.tokenizer_revision,
+                "normalizer": parsed.normalization_revision,
+                "chunker": parsed.chunk_revision,
+                "exclusion": parsed.policy_revision,
+                "algorithm": REVISION,
+                "config_hash": job["config_hash"],
+                "target_checksum": job["checksum"],
+            }
+            if semantic_result is not None:
+                revisions["semantic"] = SEMANTIC_REVISION
             report_id = db.scalar(
                 text("""
                 INSERT INTO ai.similarity_reports(job_id,target_id,generation,snapshot_id,
-                    eligible_tokens,excluded_tokens,matched_tokens,lexical_percent,
-                    coverage,warnings,revisions,stage_statuses)
-                VALUES (:job,:target,:generation,:snapshot,:eligible,:excluded,:matched,:percent,
+                    eligible_tokens,excluded_tokens,matched_tokens,semantic_only_tokens,
+                    lexical_percent,semantic_only_percent,
+                    coverage,warnings,revisions,stage_statuses,explanation_payload)
+                VALUES (:job,:target,:generation,:snapshot,:eligible,:excluded,:matched,:sem_tokens,
+                    :percent,:sem_percent,
                     CAST(:coverage AS jsonb),CAST(:warnings AS jsonb),CAST(:revisions AS jsonb),
-                    CAST(:stages AS jsonb)) RETURNING id
+                    CAST(:stages AS jsonb),CAST(:explanation AS jsonb)) RETURNING id
             """),
                 {
                     "job": job["id"],
@@ -382,63 +560,93 @@ class Worker:
                     "eligible": summary.eligible,
                     "excluded": parsed.coverage.get("excluded_tokens", 0),
                     "matched": summary.lexical_matched,
+                    "sem_tokens": sem_tokens,
                     "percent": summary.lexical_percent,
+                    "sem_percent": sem_percent,
                     "coverage": json.dumps(parsed.coverage),
-                    "warnings": json.dumps(
-                        list(dict.fromkeys([*parsed.warnings, *result.warnings]))
-                    ),
-                    "revisions": json.dumps(
-                        {
-                            "parser": parsed.parser_revision,
-                            "tokenizer": parsed.tokenizer_revision,
-                            "normalizer": parsed.normalization_revision,
-                            "chunker": parsed.chunk_revision,
-                            "exclusion": parsed.policy_revision,
-                            "algorithm": REVISION,
-                            "config_hash": job["config_hash"],
-                            "target_checksum": job["checksum"],
-                        }
-                    ),
+                    "warnings": json.dumps(combined_warnings),
+                    "revisions": json.dumps(revisions),
                     "stages": json.dumps(
                         {
                             "extraction": parsed.status,
                             "lexical": result.status,
-                            "semantic": "NOT_ENABLED",
-                            "explanation": "NOT_ENABLED",
+                            "semantic": semantic_result.status if semantic_result else "NOT_ENABLED",
+                            "explanation": explanation_status,
                         }
                     ),
+                    "explanation": json.dumps(explanation_payload) if explanation_payload else None,
                 },
             )
-            matches = [
-                {
-                    "report": report_id,
-                    "snapshot": snapshot,
-                    "document": m.document_id,
-                    "revision": m.index_revision,
-                    "type": m.kind,
-                    "score": 1
-                    - m.edits
-                    / max(m.target_span[1] - m.target_span[0], m.source_span[1] - m.source_span[0]),
-                    "ta": m.target_span[0],
-                    "tz": m.target_span[1],
-                    "sa": m.source_span[0],
-                    "sz": m.source_span[1],
-                    "positions": json.dumps(
-                        {
-                            "target_intervals": m.target_intervals,
-                            "target_excerpt": target_excerpt(m.target_intervals),
-                            "source_intervals": m.source_intervals,
-                            "target_locations": [
-                                span
-                                for a, b in m.target_intervals
-                                for span in parsed.original_spans(a, b)
-                            ],
-                        }
-                    ),
-                    "count": len(m.positions),
+            matches = []
+            match_idx = 0
+            for m in result.matches:
+                pos_data = {
+                    "target_intervals": m.target_intervals,
+                    "target_excerpt": target_excerpt(m.target_intervals),
+                    "source_intervals": m.source_intervals,
+                    "target_locations": [
+                        span
+                        for a, b in m.target_intervals
+                        for span in parsed.original_spans(a, b)
+                    ],
                 }
-                for m in result.matches
-            ]
+                if llm_item := llm_by_index.get(match_idx):
+                    pos_data["ai_classification"] = llm_item["classification"]
+                    pos_data["ai_confidence"] = llm_item["confidence"]
+                    pos_data["ai_explanation"] = llm_item["explanation"]
+                matches.append(
+                    {
+                        "report": report_id,
+                        "snapshot": snapshot,
+                        "document": m.document_id,
+                        "revision": m.index_revision,
+                        "type": m.kind,
+                        "score": 1
+                        - m.edits
+                        / max(m.target_span[1] - m.target_span[0], m.source_span[1] - m.source_span[0]),
+                        "ta": m.target_span[0],
+                        "tz": m.target_span[1],
+                        "sa": m.source_span[0],
+                        "sz": m.source_span[1],
+                        "positions": json.dumps(pos_data),
+                        "count": len(m.positions),
+                    }
+                )
+                match_idx += 1
+
+            if semantic_result and sem_percent is not None:
+                for sm in semantic_result.matches:
+                    pos_data = {
+                        "target_intervals": [sm.target_span],
+                        "target_excerpt": target_excerpt([sm.target_span]),
+                        "source_intervals": [sm.source_span],
+                        "target_locations": [
+                            span for span in parsed.original_spans(*sm.target_span)
+                        ],
+                        "semantic_method": sm.method,
+                    }
+                    if llm_item := llm_by_index.get(match_idx):
+                        pos_data["ai_classification"] = llm_item["classification"]
+                        pos_data["ai_confidence"] = llm_item["confidence"]
+                        pos_data["ai_explanation"] = llm_item["explanation"]
+                    matches.append(
+                        {
+                            "report": report_id,
+                            "snapshot": snapshot,
+                            "document": sm.document_id,
+                            "revision": sm.index_revision,
+                            "type": "SEMANTIC",
+                            "score": sm.score,
+                            "ta": sm.target_span[0],
+                            "tz": sm.target_span[1],
+                            "sa": sm.source_span[0],
+                            "sz": sm.source_span[1],
+                            "positions": json.dumps(pos_data),
+                            "count": max(1, min(sm.matched_tokens, sm.target_span[1] - sm.target_span[0])),
+                        }
+                    )
+                    match_idx += 1
+
             if matches:
                 db.execute(
                     text("""

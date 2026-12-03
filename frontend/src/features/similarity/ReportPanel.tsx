@@ -140,11 +140,20 @@ export function ReportPanel({ id, action, exportAllowed = false }: { id: string;
         {report.version_id && <p>{statusLabels[report.review_state]}</p>}
       </div>
     </div>
-    {report.semantic_only_percent != null && <p className="text-sm">Tương đồng ngữ nghĩa bổ sung {percentage(report.semantic_only_percent)}</p>}
-    {report.explanation_summary && (
-      <p className="rounded-lg border border-indigo-200 bg-indigo-50/70 p-3 text-sm text-indigo-950 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-100">
-        {report.explanation_summary}
+    {report.semantic_only_percent != null && report.semantic_only_percent > 0 && (
+      <p className="text-sm text-amber-800 dark:text-amber-200">
+        Tương đồng ngữ nghĩa bổ sung (nghi vấn diễn đạt lại): <strong>{percentage(report.semantic_only_percent)}</strong>
       </p>
+    )}
+    {report.explanation_summary && (
+      <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 p-3 text-sm text-indigo-950 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-100">
+        {report.explanation_source === 'LLM' && (
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
+            Phân tích minh chứng AI{report.explanation_provider ? ` (${report.explanation_provider})` : ''}
+          </p>
+        )}
+        <p>{report.explanation_summary}</p>
+      </div>
     )}
     <p className="text-sm text-slate-600 dark:text-slate-300">{report.disclaimer}</p>
     <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
@@ -166,8 +175,20 @@ export function ReportPanel({ id, action, exportAllowed = false }: { id: string;
       <QueryNotice pending={reportQuery.isFetching || matches.isFetching || matches.isPending} error={matches.error} retry={() => void matches.refetch()} />
       {!reportQuery.isFetching && !matches.isFetching && !matches.isError && matches.data?.data.length === 0 && <p className="text-sm text-slate-500">Chưa có đoạn trùng hiển thị.</p>}
       {!reportQuery.isFetching && !matches.isFetching && !matches.isError && matches.data?.data.map((m) => <article key={m.id} className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
-        <p className="text-xs font-semibold">{m.source_label.replace(/^Nguon-/, 'Nguồn ')} · {m.type === 'EXACT' ? 'Trùng nguyên văn' : m.type === 'NEAR_EXACT' ? 'Gần trùng' : 'Gần về ngữ nghĩa'}</p>
+        <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+          <span>{m.source_label.replace(/^Nguon-/, 'Nguồn ')} · {m.type === 'EXACT' ? 'Trùng nguyên văn' : m.type === 'NEAR_EXACT' ? 'Gần trùng' : 'Gần về ngữ nghĩa'}</span>
+          {m.ai_classification && (
+            <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[11px] font-medium text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">
+              {m.ai_classification}
+            </span>
+          )}
+        </div>
         <Highlight match={m} />
+        {m.ai_explanation && (
+          <p className="rounded bg-slate-50 p-2 text-xs text-slate-700 dark:bg-slate-800/80 dark:text-slate-200">
+            {m.ai_explanation}
+          </p>
+        )}
         <p className="text-xs text-slate-500">Vị trí token {m.target_token_span[0] + 1}–{m.target_token_span[1]}</p>
       </article>)}
       <Pager page={page} total={matches.data?.meta?.total} onChange={setPage} />

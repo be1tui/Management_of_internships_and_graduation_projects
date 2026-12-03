@@ -150,6 +150,41 @@ def load_candidates(corpus: Corpus, target_id: UUID, snapshot_id: UUID, indexed:
     )
 
 
+def load_semantic_chunks(
+    corpus: Corpus, target_id: UUID, snapshot_id: UUID, limit: int = 400
+) -> tuple[list[dict], bool]:
+    """Load bounded source chunks in snapshot_id for semantic retrieval (no 5-gram overlap needed)."""
+    corpus.member_ids(target_id, snapshot_id)
+    try:
+        with corpus.db.begin_nested():
+            corpus.db.execute(
+                text("SELECT set_config('statement_timeout', :timeout, true)"),
+                {"timeout": "3000ms"},
+            )
+            rows = (
+                corpus.db.execute(
+                    text("""
+                    SELECT c.document_id, c.index_revision, c.chunk_index, c.token_start,
+                           c.token_end, c.original_text, c.normalized_text, c.unaccented_text
+                    FROM ai.snapshot_members m
+                    JOIN ai.document_chunks c USING (document_id, index_revision)
+                    WHERE m.snapshot_id = :id
+                    ORDER BY c.document_id, c.chunk_index
+                    LIMIT :limit
+                """),
+                    {"id": snapshot_id, "limit": limit + 1},
+                )
+                .mappings()
+                .all()
+            )
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) != "57014":
+            raise
+        return [], True
+    truncated = len(rows) > limit
+    return [dict(r) for r in rows[:limit]], truncated
+
+
 def check_batch(batch: Batch) -> LexicalResult:
     target = batch.target
     if not target.doc.eligible_tokens or not batch.ready:

@@ -624,3 +624,94 @@ def test_only_verified_final_submission_enters_corpus_and_recheck_in_dev_mode(
         == "INDEX_DOCUMENT"
     )
     assert db.scalar(text("SELECT count(*) FROM ai.documents")) == 1
+
+
+@pytest.mark.skipif(os.environ.get("DATN_AI_PARSER_QA") != "1", reason="requires real parser image")
+def test_hybrid_semantic_paraphrase_and_llm_report_end_to_end(
+    client, db, similarity_fixture, monkeypatch
+):
+    setup, assignment, offering, faculty, _, path, _ = similarity_fixture
+    source_doc = Document()
+    source_doc.add_paragraph(
+        "Nhằm nâng cao hiệu quả quản lý hồ sơ, chúng tôi xây dựng hệ thống phần mềm tự động "
+        "phát hiện nội dung tương đồng trong quyển đồ án của sinh viên trước khi giảng viên hướng dẫn đánh giá."
+    )
+    target_doc = Document()
+    target_doc.add_paragraph(
+        "Để cải thiện hiệu năng lưu trữ thông tin, nhóm phát triển nền tảng công cụ tự động hóa "
+        "việc nhận diện văn bản trùng lặp đối với luận văn của người học trước lúc cán bộ hướng dẫn kiểm chứng."
+    )
+    src_bytes = saved(source_doc)
+    tgt_bytes = saved(target_doc)
+    monkeypatch.setenv("AI_ALLOW_ALL_DEV_FILES", "true")
+    monkeypatch.setenv("AI_SEMANTIC_ENABLED", "true")
+    monkeypatch.setenv("AI_SEMANTIC_PROVIDER", "local")
+    monkeypatch.setenv("AI_LLM_EXPLANATION_ENABLED", "true")
+
+    import app.modules.ai.worker as worker_mod
+
+    monkeypatch.setattr(
+        worker_mod,
+        "analyze_evidence_with_llm",
+        lambda *_args, **_kwargs: (
+            {
+                "provider": "gemini",
+                "model": "gemini-2.5-flash",
+                "summary_vi": "Phát hiện đoạn nghi vấn diễn đạt lại cần giảng viên đối chiếu.",
+                "items": [
+                    {
+                        "evidence_index": 0,
+                        "classification": "POSSIBLE_PARAPHRASE",
+                        "confidence": "medium",
+                        "explanation": "Đoạn văn sử dụng từ đồng nghĩa cho quy trình phát hiện trùng lặp.",
+                        "requires_human_review": True,
+                    }
+                ],
+            },
+            "SUCCEEDED",
+        ),
+    )
+
+    login(client, setup["faculty"])
+    src_up = upload(client, content=src_bytes, name="hybrid_src.docx", mime=DOCX, category="REPORT")
+    assert src_up.status_code == 201
+    seed = client.post(
+        AI + "/corpus/seed",
+        headers={"Idempotency-Key": "hybrid-seed-1"},
+        json={
+            "file_id": src_up.json()["data"]["id"],
+            "offering_id": offering,
+            "faculty_id": faculty,
+            "evidence_ref": "HYBRID_QA",
+        },
+    )
+    assert seed.status_code == 202
+    worker = worker_for(db)
+    assert worker.run_once()
+
+    login(client, setup["student"])
+    tgt_up = upload(client, content=tgt_bytes, name="hybrid_tgt.docx", mime=DOCX, category="REPORT")
+    assert tgt_up.status_code == 201
+    sub = client.post(path, json={"report_file_id": tgt_up.json()["data"]["id"]})
+    assert sub.status_code == 201
+    version = sub.json()["data"]["current_version_id"]
+    assert worker.run_once()
+
+    view = client.get(f"{VERSION}/{version}/similarity-report").json()["data"]
+    report = view["latest_usable_report"]
+    assert report["lexical_percent"] == 0
+    assert report["semantic_only_percent"] is not None and report["semantic_only_percent"] > 50
+    assert report["stages"]["semantic"] == "SUCCEEDED"
+    assert report["stages"]["explanation"] == "SUCCEEDED"
+    assert report["explanation_source"] == "LLM"
+    assert "diễn đạt lại" in report["explanation_summary"]
+
+    matches = client.get(f"{AI}/similarity-reports/{report['report_id']}/matches").json()["data"]
+    assert len(matches) >= 1
+    assert matches[0]["type"] == "SEMANTIC"
+    assert matches[0]["ai_classification"] == "POSSIBLE_PARAPHRASE"
+    assert "từ đồng nghĩa" in matches[0]["ai_explanation"]
+    assert (
+        not {"document_id", "file_id", "source_excerpt", "source_locations", "checksum"}
+        & matches[0].keys()
+    )

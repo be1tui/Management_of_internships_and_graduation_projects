@@ -118,6 +118,9 @@ class MatchView(BaseModel):
     target_locations: list[tuple[str, int, int]]
     target_excerpt: str | None
     matched_tokens: int
+    ai_classification: str | None = None
+    ai_confidence: str | None = None
+    ai_explanation: str | None = None
 
 
 ReportState = Literal[

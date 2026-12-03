@@ -31,11 +31,14 @@ CLEAR_LEASE = (
 
 
 def profile_hash():
+    settings = QAParserSettings()
     options = {
         "engine": REVISION,
         "tokenizer": "unicode-orthographic-v1",
         "normalization": "vi-nfc-v1",
-        "exclude_citations": QAParserSettings().ai_exclude_quoted_citations,
+        "exclude_citations": settings.ai_exclude_quoted_citations,
+        "semantic": settings.ai_semantic_enabled,
+        "semantic_provider": settings.ai_semantic_provider if settings.ai_semantic_enabled else None,
     }
     return hashlib.sha256(json.dumps(options, sort_keys=True).encode()).hexdigest()
 

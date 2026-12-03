@@ -37,8 +37,11 @@ export interface Report {
   failed_sources: number | null;
   eligible_tokens: number | null;
   matched_tokens: number | null;
+  semantic_only_tokens?: number | null;
   excluded_tokens: number | null;
   explanation_summary?: string | null;
+  explanation_source?: 'LLM' | 'TEMPLATE';
+  explanation_provider?: string | null;
   disclaimer: string;
   reviews?: { id: string; actor_role: string; action_type: ReviewAction; content: string; supersedes_id: string | null }[];
 }
@@ -50,6 +53,9 @@ export interface Match {
   target_token_span: [number, number];
   target_locations: [string, number, number][];
   target_excerpt: string | null;
+  ai_classification?: string | null;
+  ai_confidence?: string | null;
+  ai_explanation?: string | null;
 }
 
 export interface VersionSummary {

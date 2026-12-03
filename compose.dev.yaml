@@ -25,6 +25,8 @@ services:
       AI_ALLOW_ALL_DEV_FILES: "true"
       AI_ALLOW_APP_DATABASE: "true"
       AI_OCR_ENABLED: "true"
+      AI_SEMANTIC_ENABLED: "true"
+      AI_LLM_EXPLANATION_ENABLED: "true"
     depends_on:
       ai-ocr:
         condition: service_healthy

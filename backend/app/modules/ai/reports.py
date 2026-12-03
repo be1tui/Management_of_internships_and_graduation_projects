@@ -130,6 +130,12 @@ def _local_explanation(row, fresh: str, redacted: bool) -> str:
     parts = [
         f"Tỷ lệ tương đồng từ vựng {pct:.2f}% ({matched}/{eligible} token trên {eligible_sources} nguồn). {level}"
     ]
+    sem_pct = row.get("semantic_only_percent")
+    sem_tok = row.get("semantic_only_tokens")
+    if sem_pct is not None and float(sem_pct) > 0:
+        parts.append(
+            f"Phát hiện thêm {float(sem_pct):.2f}% ({int(sem_tok or 0)} token) nghi vấn diễn đạt lại về mặt ngữ nghĩa."
+        )
     warnings = row["warnings"] or []
     if any(str(w).startswith("OCR_APPLIED:") for w in warnings):
         parts.append("Đã áp dụng PaddleOCR để trích xuất trang PDF scan.")
@@ -160,7 +166,7 @@ def project(db, row, role):
         "version_id": row["submission_version_id"],
         "generation": row["generation"],
         "lexical_percent": None if redacted else row["lexical_percent"],
-        "semantic_only_percent": None,
+        "semantic_only_percent": None if redacted else row.get("semantic_only_percent"),
         "freshness": fresh,
         "redacted": redacted,
         "lexical_status": row["stage_statuses"].get("lexical"),
@@ -168,6 +174,8 @@ def project(db, row, role):
     }
     if role == "PANEL":
         return {key: value for key, value in data.items() if key not in {"report_id", "generation"}}
+    exp_payload = row.get("explanation_payload") if not redacted else None
+    has_llm_summary = isinstance(exp_payload, dict) and bool(exp_payload.get("summary_vi"))
     data.update(
         coverage={} if redacted else row["coverage"],
         warnings=["SOURCE_RESTRICTED"] if redacted else row["warnings"],
@@ -179,9 +187,16 @@ def project(db, row, role):
         failed_sources=None if redacted else row["failed_count"],
         eligible_tokens=None if redacted else row["eligible_tokens"],
         matched_tokens=None if redacted else row["matched_tokens"],
+        semantic_only_tokens=None if redacted else row.get("semantic_only_tokens"),
         excluded_tokens=None if redacted else row["excluded_tokens"],
         conclusion=dict(conclusion) if conclusion and not redacted else None,
-        explanation_summary=_local_explanation(row, fresh, redacted),
+        explanation_summary=(
+            exp_payload["summary_vi"]
+            if has_llm_summary
+            else _local_explanation(row, fresh, redacted)
+        ),
+        explanation_source="LLM" if has_llm_summary else "TEMPLATE",
+        explanation_provider=exp_payload.get("provider") if has_llm_summary else None,
         disclaimer="Kết quả hỗ trợ đối chiếu, không thay kết luận học vụ.",
     )
     return data
@@ -345,6 +360,9 @@ def matches(db, row, page, *, match_type=None, source_label=None):
             "target_locations": item["positions"].get("target_locations", []),
             "target_excerpt": item["positions"].get("target_excerpt"),
             "matched_tokens": item["matched_tokens"],
+            "ai_classification": item["positions"].get("ai_classification"),
+            "ai_confidence": item["positions"].get("ai_confidence"),
+            "ai_explanation": item["positions"].get("ai_explanation"),
         }
         for item in rows
     ], total

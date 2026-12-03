@@ -6,6 +6,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, Field, ValidationError, model_validator
@@ -37,6 +38,13 @@ class QAParserSettings(BaseSettings):
     ai_parser_qa_expires_at: AwareDatetime | None = None
     ai_exclude_quoted_citations: bool = False
     ai_ocr_enabled: bool = False
+    ai_semantic_enabled: bool = False
+    ai_semantic_provider: Literal["local", "gemini", "openai_compatible"] = "local"
+    ai_semantic_threshold: float = 0.50
+    ai_semantic_api_threshold: float = 0.84
+    ai_llm_explanation_enabled: bool = False
+    ai_llm_provider: Literal["auto", "gemini", "groq", "openrouter", "none"] = "auto"
+    ai_llm_model: str | None = None
 
     @property
     def effective_expires_at(self) -> AwareDatetime | None:

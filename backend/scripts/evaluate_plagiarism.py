@@ -15,6 +15,7 @@ from uuid import UUID
 from app.modules.ai.document import Block, ParsedDocument
 from app.modules.ai.lexical import REVISION, CorpusIndex, Source
 from app.modules.ai.normalization import prepare
+from app.modules.ai.semantic import SEMANTIC_REVISION, analyze_semantic
 
 FIXTURE_REVISION = "vi-synthetic-groups-v1"
 SEED = 1701
@@ -254,15 +255,222 @@ def perf(size, repeats):
     )
 
 
+def _paraphrase_fixtures():
+    """Deterministic Vietnamese academic dataset comparing Lexical vs Hybrid on paraphrases."""
+    items = [
+        (
+            1,
+            "exact",
+            "Hệ thống quản lý đồ án tốt nghiệp giúp sinh viên nộp quyển báo cáo trực tuyến và hỗ trợ giảng viên hướng dẫn theo dõi tiến độ hàng tuần một cách minh bạch và chính xác.",
+            "Hệ thống quản lý đồ án tốt nghiệp giúp sinh viên nộp quyển báo cáo trực tuyến và hỗ trợ giảng viên hướng dẫn theo dõi tiến độ hàng tuần một cách minh bạch và chính xác.",
+            True,
+        ),
+        (
+            2,
+            "exact",
+            "Kho lưu trữ tài liệu cho phép hội đồng bảo vệ xem tóm tắt tỷ lệ tương đồng sau khi khoa gắn phiên bản bài nộp chính thức vào lịch bảo vệ.",
+            "Kho lưu trữ tài liệu cho phép hội đồng bảo vệ xem tóm tắt tỷ lệ tương đồng sau khi khoa gắn phiên bản bài nộp chính thức vào lịch bảo vệ.",
+            True,
+        ),
+        (
+            3,
+            "exact",
+            "Quy trình kiểm tra bản nháp giới hạn tối đa hai lượt mỗi đề tài và tự động hoàn lại lượt nếu tệp PDF không trích xuất được văn bản.",
+            "Quy trình kiểm tra bản nháp giới hạn tối đa hai lượt mỗi đề tài và tự động hoàn lại lượt nếu tệp PDF không trích xuất được văn bản.",
+            True,
+        ),
+        (
+            4,
+            "near",
+            "Nền tảng lưu trữ dữ liệu bảo mật cho phép cán bộ khoa kiểm tra tài liệu nguồn đối chiếu, đánh giá độ tin cậy của văn bản và phê duyệt hồ sơ trước khi bảo vệ.",
+            "Nen tang luu tru du lieu an toan cho phep can bo khoa kiem tra tai lieu nguon doi chieu danh gia do tin cay cua van ban va phe duyet ho so truoc khi bao ve.",
+            True,
+        ),
+        (
+            5,
+            "near",
+            "Khi nguồn đối chiếu bị thu hồi khỏi kho lưu trữ, mọi báo cáo từng tham chiếu tới nguồn đó lập tức chuyển sang trạng thái cần kiểm tra lại.",
+            "Khi nguon doi chieu bi thu hoi khoi kho luu tru thi moi bao cao tung tham chieu toi nguon do lap tuc chuyen sang trang thai can kiem tra lai.",
+            True,
+        ),
+        (
+            6,
+            "near",
+            "Cơ chế hàng đợi sử dụng khóa cập nhật từng dòng trong PostgreSQL để nhiều worker xử lý song song mà không nhận trùng cùng một tác vụ.",
+            "Co che hang doi su dung khoa cap nhat tung dong trong PostgreSQL de nhieu worker xu ly song song ma khong nhan trung cung mot tac vu nay.",
+            True,
+        ),
+        (
+            7,
+            "paraphrase",
+            "Nhằm nâng cao hiệu quả quản lý hồ sơ, chúng tôi xây dựng hệ thống phần mềm tự động phát hiện nội dung tương đồng trong quyển đồ án của sinh viên trước khi giảng viên hướng dẫn đánh giá.",
+            "Để cải thiện hiệu năng lưu trữ thông tin, nhóm phát triển nền tảng công cụ tự động hóa việc nhận diện văn bản trùng lặp đối với luận văn của người học trước lúc cán bộ hướng dẫn kiểm chứng.",
+            True,
+        ),
+        (
+            8,
+            "paraphrase",
+            "Thuật toán đối chiếu sử dụng cơ chế trích xuất dữ liệu từ tài liệu báo cáo và so sánh với kho dữ liệu lịch sử của nhà trường để tìm ra các đoạn sao chép có chỉnh sửa.",
+            "Phương pháp kiểm tra áp dụng kỹ thuật bóc tách thông tin trong văn bản luận văn rồi rà soát cùng cơ sở dữ liệu khóa trước của trường đại học nhằm truy vết những phần diễn đạt lại.",
+            True,
+        ),
+        (
+            9,
+            "paraphrase",
+            "Quy trình phân quyền chặt chẽ bảo vệ quyền riêng tư người dùng, không lưu giữ bản nháp vào kho đối chiếu và chỉ cập nhật báo cáo đã được khoa phê duyệt vào cơ sở dữ liệu.",
+            "Luồng xử lý kiểm soát truy cập nghiêm ngặt giúp an toàn thông tin tài khoản, tuyệt đối không ghi nhận thử nghiệm trước vào kho lưu trữ và chỉ bổ sung tài liệu sau khi khoa chấp thuận.",
+            True,
+        ),
+        (
+            10,
+            "paraphrase",
+            "Giao diện hiển thị kết quả đối chiếu rõ ràng cho phép cán bộ hướng dẫn và hội đồng xem chi tiết từng đoạn trùng lặp kèm giải trình của sinh viên để đưa ra kết luận chính xác.",
+            "Màn hình trình bày đầu ra so sánh minh bạch hỗ trợ giáo viên và ban chấm điểm rà soát cụ thể từng vùng giống nhau cùng báo cáo của người học nhằm thẩm định mức độ tin cậy.",
+            True,
+        ),
+        (
+            11,
+            "paraphrase",
+            "Mô hình học máy trích xuất đặc trưng từ hình ảnh trang scan nhằm hỗ trợ phần mềm nhận diện văn bản tiếng Việt nhanh chóng và giảm thiểu sai sót khi phân tích tài liệu.",
+            "Kiến trúc tự động bóc tách dữ liệu trong ảnh chụp giúp nền tảng phát hiện nội dung văn bản một cách kịp thời đồng thời hạn chế nhầm lẫn lúc đánh giá hồ sơ.",
+            True,
+        ),
+        (
+            12,
+            "paraphrase",
+            "Giải pháp tối ưu bộ nhớ giúp công cụ xử lý hàng loạt báo cáo với chi phí tài nguyên thấp mà vẫn bảo đảm tốc độ phản hồi và độ tin cậy cao cho người dùng.",
+            "Phương pháp cải thiện tài nguyên hỗ trợ phần mềm vận hành nhiều tài liệu bằng ngân sách nhỏ nhưng giữ vững hiệu năng cùng chất lượng đầu ra đối với tài khoản.",
+            True,
+        ),
+        (
+            13,
+            "same_topic_negative",
+            "Trong chương trình đào tạo đại học, sinh viên năm cuối phải hoàn thành thực tập doanh nghiệp ít nhất tám tuần và nộp nhật ký công việc có xác nhận của người hướng dẫn tại công ty.",
+            "Khi bảo vệ khóa luận trước hội đồng, mỗi thí sinh trình bày slide trong mười lăm phút và trả lời câu hỏi chuyên môn từ giảng viên phản biện về kiến trúc cơ sở dữ liệu.",
+            False,
+        ),
+        (
+            14,
+            "same_topic_negative",
+            "Hệ thống sử dụng Docker Compose để tách biệt máy chủ cơ sở dữ liệu PostgreSQL, kho lưu trữ đối tượng MinIO và dịch vụ quét mã độc ClamAV trên các mạng nội bộ riêng biệt.",
+            "Giao diện người dùng được thiết kế bằng React và Tailwind CSS với chế độ tối, phân trang danh sách người dùng và biểu đồ thống kê số lượng sinh viên theo từng học kỳ.",
+            False,
+        ),
+        (
+            15,
+            "same_topic_negative",
+            "Mỗi đợt học phần mở đăng ký đề tài trong hai tuần đầu học kỳ và giới hạn số lượng sinh viên tối đa mà một giảng viên được phép hướng dẫn đồng thời.",
+            "Bản xuất báo cáo định dạng CSV luôn chèn ký tự bảo vệ ở đầu ô bắt đầu bằng dấu bằng hoặc dấu cộng nhằm phòng tránh tấn công công thức Excel.",
+            False,
+        ),
+        (
+            16,
+            "same_topic_negative",
+            "Dịch vụ gửi thư điện tử sử dụng giao thức SMTP kết hợp hàng đợi bất đồng bộ để gửi mã xác thực đặt lại mật khẩu cho tài khoản bị khóa.",
+            "Phòng đào tạo tổng hợp điểm phản biện, điểm hướng dẫn và điểm hội đồng theo trọng số cấu hình riêng của từng đợt tốt nghiệp trước khi khóa bảng điểm.",
+            False,
+        ),
+    ]
+    return items
+
+
+def evaluate_paraphrase():
+    items = _paraphrase_fixtures()
+    sources = [Source(UUID(int=idx), 1, document(src.split())) for idx, _, src, _, _ in items]
+    index = CorpusIndex(UUID(int=0), sources)
+    source_chunks = []
+    for idx, _, src, _, _ in items:
+        doc = document(src.split())
+        doc_id = UUID(int=idx)
+        for c_idx, ch in enumerate(doc.chunks):
+            toks = doc.tokens[ch.start : ch.end]
+            source_chunks.append(
+                {
+                    "document_id": doc_id,
+                    "index_revision": 1,
+                    "chunk_index": c_idx,
+                    "token_start": ch.start,
+                    "token_end": ch.end,
+                    "original_text": src,
+                    "normalized_text": " ".join(t.normalized for t in toks),
+                    "unaccented_text": " ".join(t.unaccented for t in toks),
+                }
+            )
+
+    def summarize(mode: str):
+        stats = {
+            g: Counter() for g in ("exact", "near", "paraphrase", "same_topic_negative")
+        }
+        t0 = time.perf_counter()
+        for _idx, group, _, tgt, expected in items:
+            target_doc = document(tgt.split())
+            lex = index.check(target_doc)
+            lex_hit = bool(lex.matches)
+            if mode == "lexical":
+                hit = lex_hit
+            else:
+                lex_pos = {pos for m in lex.matches for pos, _ in m.positions}
+                sem = analyze_semantic(target_doc, source_chunks, lex_pos, provider_name="local")
+                hit = lex_hit or bool(sem.matches)
+            stats[group].update(
+                samples=1,
+                tp=int(expected and hit),
+                fp=int((not expected) and hit),
+                fn=int(expected and (not hit)),
+                tn=int((not expected) and (not hit)),
+            )
+        elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+        tp = sum(s["tp"] for s in stats.values())
+        fp = sum(s["fp"] for s in stats.values())
+        fn = sum(s["fn"] for s in stats.values())
+        prec = ratio(tp, tp + fp)
+        rec = ratio(tp, tp + fn)
+        f1 = ratio(2 * tp, 2 * tp + fp + fn)
+        para = stats["paraphrase"]
+        neg = stats["same_topic_negative"]
+        return {
+            "precision": prec,
+            "recall": rec,
+            "f1": f1,
+            "paraphrase_recall": ratio(para["tp"], para["tp"] + para["fn"]),
+            "same_topic_fpr": ratio(neg["fp"], neg["samples"]),
+            "elapsed_ms": elapsed_ms,
+            "per_group": {k: dict(v) for k, v in stats.items()},
+        }
+
+    baseline = summarize("lexical")
+    hybrid = summarize("hybrid")
+    gates = {
+        "hybrid_improves_paraphrase_recall": (
+            (hybrid["paraphrase_recall"] or 0) > (baseline["paraphrase_recall"] or 0)
+        ),
+        "hybrid_same_topic_fpr_bounded": (hybrid["same_topic_fpr"] or 0) <= 0.15,
+    }
+    return {
+        "split": "paraphrase",
+        "samples": len(items),
+        "baseline_engine": REVISION,
+        "hybrid_engine": f"{REVISION}+{SEMANTIC_REVISION}",
+        "baseline_lexical": baseline,
+        "hybrid_semantic": hybrid,
+        "gates": gates,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--split", choices=("tuning", "held-out"), default="tuning")
+    parser.add_argument("--split", choices=("tuning", "held-out", "paraphrase"), default="tuning")
     parser.add_argument("--performance", type=int, choices=(100, 1000, 10000))
     parser.add_argument("--repeats", type=int, default=20)
     args = parser.parse_args()
     if args.repeats < 1:
         parser.error("--repeats must be positive")
-    report = perf(args.performance, args.repeats) if args.performance else evaluate(args.split)
+    if args.performance:
+        report = perf(args.performance, args.repeats)
+    elif args.split == "paraphrase":
+        report = evaluate_paraphrase()
+    else:
+        report = evaluate(args.split)
     print(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2))
     return int(not all(report.get("gates", {}).values()))
 
