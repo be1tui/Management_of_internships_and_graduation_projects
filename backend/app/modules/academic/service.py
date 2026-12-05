@@ -525,13 +525,14 @@ def create_student(db, principal, payload):
     )
     db.execute(
         text(
-            "INSERT INTO student_profiles(user_id,student_code,class_id,full_name) VALUES (:uid,:code,:class,:name)"
+            "INSERT INTO student_profiles(user_id,student_code,class_id,full_name,gpa) VALUES (:uid,:code,:class,:name,:gpa)"
         ),
         {
             "uid": uid,
             "code": payload.student_code,
             "class": payload.class_id,
             "name": payload.full_name,
+            "gpa": payload.gpa,
         },
     )
     db.execute(
@@ -554,8 +555,11 @@ def create_student(db, principal, payload):
         .mappings()
         .one()
     )
+    data = dict(result)
+    if data.get("gpa") is not None:
+        data["gpa"] = float(data["gpa"])
     db.commit()
-    return dict(result)
+    return data
 
 
 def create_staff(db, principal, payload):

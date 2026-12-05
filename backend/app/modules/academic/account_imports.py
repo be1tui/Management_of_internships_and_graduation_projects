@@ -4,12 +4,15 @@ No password generation, profile inference or implicit eligibility/enrollment. An
 existing identity is preserved; an ambiguous/cross-scope identity is never overwritten.
 """
 
+import json
 import re
+from decimal import Decimal
 
 from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy import text
 
 from app.core.exceptions import DomainError
+from app.modules.academic.import_files import parse_gpa_cell
 from app.modules.academic.service import (
     make_preview_token,
     state_digest,
@@ -59,6 +62,9 @@ def inspect_accounts(db, principal, payload, lock=False):
             values["email"] = str(EMAIL.validate_python(values["email"]))
         except ValidationError:
             errors.append("Email không hợp lệ")
+        parsed_gpa, gpa_error = parse_gpa_cell(values.get("gpa", ""))
+        if gpa_error:
+            errors.append(gpa_error)
         for key in seen:
             value = values[key] if key == "student_code" else values[key].casefold()
             if value in seen[key]:
@@ -72,7 +78,7 @@ def inspect_accounts(db, principal, payload, lock=False):
             db.execute(
                 text(
                     """SELECT u.id,u.username,u.email,u.status,u.updated_at,
-            sp.student_code,sp.full_name,sp.class_id,sp.updated_at profile_updated_at,
+            sp.student_code,sp.full_name,sp.class_id,sp.gpa,sp.updated_at profile_updated_at,
             EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id
                 AND r.code='STUDENT' AND (ur.faculty_id IS NULL OR ur.faculty_id=:faculty)
                 AND ur.offering_id IS NULL AND (ur.valid_from IS NULL OR ur.valid_from<=now())
@@ -100,10 +106,18 @@ def inspect_accounts(db, principal, payload, lock=False):
                 "Mã SV, email hoặc tên đăng nhập đã được sử dụng; cần kiểm duyệt hồ sơ riêng"
             )
         action = "INVALID" if errors else "SKIP_EXISTING" if exact else "CREATE"
+        existing_gpa = (
+            float(matches[0]["gpa"])
+            if exact and matches[0]["gpa"] is not None
+            else None
+        )
+        next_gpa = float(parsed_gpa) if parsed_gpa is not None else None
         results.append(
             {
                 "line": index,
                 **values,
+                "gpa": next_gpa,
+                "existing_gpa": existing_gpa,
                 "errors": errors,
                 "action": action,
                 "user_id": matches[0]["id"] if exact else None,
@@ -147,6 +161,23 @@ def import_accounts(db, principal, payload):
     created = []
     for row in rows:
         if row["action"] == "SKIP_EXISTING":
+            if row["gpa"] is not None and row["gpa"] != row["existing_gpa"]:
+                db.execute(
+                    text("UPDATE student_profiles SET gpa=:gpa WHERE user_id=:uid"),
+                    {"gpa": Decimal(f"{row['gpa']:.2f}"), "uid": row["user_id"]},
+                )
+                db.execute(
+                    text(
+                        """INSERT INTO audit_logs(actor_id,entity,entity_id,action,before_json,after_json)
+                        VALUES (:actor,'student_profiles',:id,'STUDENT_GPA_UPDATED',CAST(:before AS jsonb),CAST(:after AS jsonb))"""
+                    ),
+                    {
+                        "actor": principal.user_id,
+                        "id": row["user_id"],
+                        "before": json.dumps({"gpa": row["existing_gpa"]}),
+                        "after": json.dumps({"gpa": row["gpa"]}),
+                    },
+                )
             continue
         uid = db.scalar(
             text(
@@ -156,9 +187,15 @@ def import_accounts(db, principal, payload):
         )
         db.execute(
             text(
-                "INSERT INTO student_profiles(user_id,student_code,class_id,full_name) VALUES (:uid,:student_code,:class_id,:full_name)"
+                "INSERT INTO student_profiles(user_id,student_code,class_id,full_name,gpa) VALUES (:uid,:student_code,:class_id,:full_name,:gpa)"
             ),
-            {**row, "uid": uid, "class_id": payload.class_id},
+            {
+                "uid": uid,
+                "student_code": row["student_code"],
+                "class_id": payload.class_id,
+                "full_name": row["full_name"],
+                "gpa": Decimal(f"{row['gpa']:.2f}") if row["gpa"] is not None else None,
+            },
         )
         db.execute(
             text(

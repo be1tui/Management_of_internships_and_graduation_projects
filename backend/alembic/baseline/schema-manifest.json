@@ -5106,6 +5106,17 @@
       null
     ],
     [
+      "student_profiles",
+      "gpa",
+      11,
+      "numeric(3,2)",
+      false,
+      null,
+      "",
+      "",
+      null
+    ],
+    [
       "thesis_assignments",
       "id",
       1,
@@ -9214,6 +9225,15 @@
       false,
       true,
       "FOREIGN KEY (class_id) REFERENCES student_classes(id)"
+    ],
+    [
+      "student_profiles",
+      "student_profiles_gpa_check",
+      "c",
+      false,
+      false,
+      true,
+      "CHECK (gpa IS NULL OR gpa >= 0::numeric AND gpa <= 4::numeric)"
     ],
     [
       "student_profiles",

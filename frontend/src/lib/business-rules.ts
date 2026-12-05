@@ -389,3 +389,23 @@ export function evaluatePasswordStrength(password: string): PasswordStrengthResu
     checks,
   };
 }
+
+export type GpaTierLabel = 'Xuất sắc' | 'Giỏi' | 'Khá' | 'Trung bình' | 'Yếu' | 'Chưa cập nhật';
+
+export function classifyGpaTier(gpa: number | null | undefined): GpaTierLabel {
+  if (gpa === null || gpa === undefined || !Number.isFinite(gpa)) {
+    return 'Chưa cập nhật';
+  }
+  if (gpa >= 3.6) return 'Xuất sắc';
+  if (gpa >= 3.2) return 'Giỏi';
+  if (gpa >= 2.5) return 'Khá';
+  if (gpa >= 2.0) return 'Trung bình';
+  return 'Yếu';
+}
+
+export function formatGpa(gpa: number | null | undefined): string {
+  if (gpa === null || gpa === undefined || !Number.isFinite(gpa)) {
+    return '—';
+  }
+  return gpa.toFixed(2);
+}

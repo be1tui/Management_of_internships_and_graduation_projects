@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   canTransitionGradeStatus,
+  classifyGpaTier,
   computeFinalGrades,
   computeRubricScore,
   evaluatePasswordStrength,
   findDefenseScheduleConflicts,
+  formatGpa,
   roundHalfUp,
   validateFileUpload,
 } from './business-rules';
@@ -157,4 +159,15 @@ test('Password strength requires >= 12 characters', () => {
   const strong = evaluatePasswordStrength('DaiHocBachKhoa@2026');
   assert.equal(strong.checks.minLength, true);
   assert.equal(strong.score >= 3, true);
+});
+
+test('GPA formatting and academic tier classification on scale 4.0', () => {
+  assert.equal(formatGpa(null), '—');
+  assert.equal(formatGpa(3.5), '3.50');
+  assert.equal(classifyGpaTier(null), 'Chưa cập nhật');
+  assert.equal(classifyGpaTier(3.75), 'Xuất sắc');
+  assert.equal(classifyGpaTier(3.2), 'Giỏi');
+  assert.equal(classifyGpaTier(2.85), 'Khá');
+  assert.equal(classifyGpaTier(2.1), 'Trung bình');
+  assert.equal(classifyGpaTier(1.85), 'Yếu');
 });

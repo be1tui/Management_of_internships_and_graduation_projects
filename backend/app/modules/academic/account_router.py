@@ -1,18 +1,32 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import DomainError
 from app.core.permissions import Principal, require_role
 from app.db.session import get_db
 from app.modules.academic.account_imports import import_accounts, send_student_invitation
-from app.modules.academic.import_files import parse_student_accounts_file
+from app.modules.academic.import_files import (
+    build_student_accounts_template_xlsx,
+    parse_student_accounts_file,
+)
 from app.modules.academic.schemas import StudentAccountsImport
 
 router = APIRouter(prefix="/api/v1/academic/student-accounts", tags=["academic-accounts"])
 training = require_role("TRAINING")
+
+
+@router.get("/template")
+def download_accounts_template(principal: Principal = Depends(training)):
+    return Response(
+        content=build_student_accounts_template_xlsx(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": 'attachment; filename="mau_tai_khoan_sinh_vien.xlsx"'
+        },
+    )
 
 
 @router.post("/import")
