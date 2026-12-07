@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import {
   thesesApi,
-  type AutoAssignMode,
   type AutoAssignPreviewResponse,
   type FacultyEnrollmentRow,
   type GpaTierCode,
@@ -90,7 +89,6 @@ export function AdvisorAutoAssignDrawer({
   const [tab, setTab] = useState<DrawerStep>(1);
   const [autoOfferingId, setAutoOfferingId] = useState<string>('');
   const [maxPerAdvisor, setMaxPerAdvisor] = useState<number>(DEFAULT_MAX_SUPERVISIONS);
-  const [autoMode, setAutoMode] = useState<AutoAssignMode>('UNASSIGNED_ONLY');
   const [excludedAdvisorIds, setExcludedAdvisorIds] = useState<string[]>([]);
   const [previewData, setPreviewData] = useState<AutoAssignPreviewResponse | null>(null);
   const [previewOverrides, setPreviewOverrides] = useState<Record<string, string>>({});
@@ -118,12 +116,10 @@ export function AdvisorAutoAssignDrawer({
     enabled: open && Boolean(autoOfferingId),
   });
 
-  // Tính sức chứa trực tiếp cho bước 1
+  // Tính sức chứa trực tiếp cho bước 1 (chỉ phân công SV chưa có GVHD)
   const liveCapacity = useMemo(() => {
     const offeringEnrollments = allEnrollments.filter((e) => e.offering_id === autoOfferingId);
-    const targetCount = offeringEnrollments.filter((e) =>
-      autoMode === 'UNASSIGNED_ONLY' ? !e.assigned_advisor_id : !e.assignment_id,
-    ).length;
+    const targetCount = offeringEnrollments.filter((e) => !e.assigned_advisor_id).length;
 
     let activeAdvisorsCount = 0;
     let availableSlots = 0;
@@ -131,9 +127,7 @@ export function AdvisorAutoAssignDrawer({
       if (excludedAdvisorIds.includes(adv.user_id)) continue;
       activeAdvisorsCount += 1;
       const inOfferingFixed = offeringEnrollments.filter(
-        (e) =>
-          e.assigned_advisor_id === adv.user_id &&
-          (autoMode === 'UNASSIGNED_ONLY' ? true : Boolean(e.assignment_id)),
+        (e) => e.assigned_advisor_id === adv.user_id,
       ).length;
       const otherOfferings = Math.max(
         0,
@@ -151,7 +145,7 @@ export function AdvisorAutoAssignDrawer({
       enough: availableSlots >= targetCount,
       shortage: Math.max(0, targetCount - availableSlots),
     };
-  }, [allEnrollments, autoOfferingId, autoMode, autoOfferingAdvisors, excludedAdvisorIds, maxPerAdvisor]);
+  }, [allEnrollments, autoOfferingId, autoOfferingAdvisors, excludedAdvisorIds, maxPerAdvisor]);
 
   const previewAutoMutation = useMutation({
     mutationFn: () => {
@@ -164,7 +158,7 @@ export function AdvisorAutoAssignDrawer({
       return thesesApi.previewAutoAssign({
         offering_id: autoOfferingId,
         max_students_per_advisor: maxPerAdvisor,
-        mode: autoMode,
+        mode: 'UNASSIGNED_ONLY',
         excluded_advisor_ids: excludedAdvisorIds,
       });
     },
@@ -422,55 +416,36 @@ export function AdvisorAutoAssignDrawer({
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2.5">
-                    <p className="font-medium text-slate-800 dark:text-slate-100">Phạm vi áp dụng</p>
-                    <label
-                      className={`flex items-start gap-2.5 rounded-lg border p-3 cursor-pointer transition-colors ${
-                        autoMode === 'UNASSIGNED_ONLY'
-                          ? 'border-slate-900 bg-slate-50/70 dark:border-indigo-500 dark:bg-slate-800/50'
-                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50/50 dark:hover:bg-slate-800/30'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="autoMode"
-                        checked={autoMode === 'UNASSIGNED_ONLY'}
-                        onChange={() => setAutoMode('UNASSIGNED_ONLY')}
-                        className="mt-0.5 accent-slate-900 dark:accent-indigo-500"
-                      />
-                      <div>
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+                    <p className="font-medium text-slate-800 dark:text-slate-100">
+                      Nguyên tắc phân bổ tự động
+                    </p>
+                    <div className="space-y-2.5 text-slate-600 dark:text-slate-300 leading-relaxed">
+                      <div className="rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3">
                         <p className="font-medium text-slate-900 dark:text-slate-100">
-                          Chỉ phân công SV chưa có GVHD
+                          1. Chỉ phân công SV chưa có GVHD
                         </p>
-                        <p className="text-slate-500 mt-0.5 leading-relaxed">
-                          Giữ nguyên các SV đã phân công trước đó và chia đều số SV còn lại.
+                        <p className="mt-0.5 text-slate-500">
+                          Giữ nguyên toàn bộ sinh viên đã phân công trước đó. Nếu cần đổi hoặc gỡ GVHD, Khoa thao tác trực tiếp trên bảng và nhập lý do.
                         </p>
                       </div>
-                    </label>
-
-                    <label
-                      className={`flex items-start gap-2.5 rounded-lg border p-3 cursor-pointer transition-colors ${
-                        autoMode === 'REBALANCE_WITHOUT_ASSIGNMENT'
-                          ? 'border-slate-900 bg-slate-50/70 dark:border-indigo-500 dark:bg-slate-800/50'
-                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50/50 dark:hover:bg-slate-800/30'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="autoMode"
-                        checked={autoMode === 'REBALANCE_WITHOUT_ASSIGNMENT'}
-                        onChange={() => setAutoMode('REBALANCE_WITHOUT_ASSIGNMENT')}
-                        className="mt-0.5 accent-slate-900 dark:accent-indigo-500"
-                      />
-                      <div>
+                      <div className="rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3">
                         <p className="font-medium text-slate-900 dark:text-slate-100">
-                          Chia lại toàn bộ SV chưa duyệt đề tài
+                          2. Cân bằng học lực &amp; khớp chuyên môn
                         </p>
-                        <p className="text-slate-500 mt-0.5 leading-relaxed">
-                          Cố định các SV đã có đề tài ĐATN chính thức; cân bằng lại phần còn lại.
+                        <p className="mt-0.5 text-slate-500">
+                          Chia đều sinh viên Xuất sắc, Giỏi, Khá theo GPA chính thức; ưu tiên khớp kỹ năng từ CV/hồ sơ với chuyên môn GVHD.
                         </p>
                       </div>
-                    </label>
+                      <div className="rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3">
+                        <p className="font-medium text-slate-900 dark:text-slate-100">
+                          3. Tôn trọng định mức hướng dẫn
+                        </p>
+                        <p className="mt-0.5 text-slate-500">
+                          Áp dụng trần min(giới hạn đợt, định mức riêng GV; mặc định {DEFAULT_MAX_SUPERVISIONS} SV/GV) và bỏ qua GV đã loại trừ.
+                        </p>
+                      </div>
+                    </div>
                   </div>
                 </div>
 

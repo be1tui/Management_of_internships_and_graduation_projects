@@ -455,11 +455,12 @@ def _load_faculty_advisors(db: Session, faculty_id: UUID, offering_id: UUID) -> 
     return [dict(r) for r in rows]
 
 
-def _load_offering_enrollments(db: Session, offering_id: UUID) -> list[dict]:
+def _load_offering_enrollments(db: Session, offering_id: UUID, lock: bool = False) -> list[dict]:
+    lock_sql = " FOR UPDATE OF ce" if lock else ""
     rows = (
         db.execute(
             text(
-                """SELECT ce.id AS enrollment_id, ce.offering_id, ce.student_id,
+                f"""SELECT ce.id AS enrollment_id, ce.offering_id, ce.student_id,
                           ce.assigned_advisor_id,
                           sp.student_code, sp.full_name AS student_name,
                           sp.gpa, sp.skills,
@@ -487,7 +488,7 @@ def _load_offering_enrollments(db: Session, offering_id: UUID) -> list[dict]:
                        LIMIT 1
                    ) lcv ON TRUE
                    WHERE ce.offering_id = :oid AND ce.status = 'ACTIVE'
-                   ORDER BY sp.student_code ASC"""
+                   ORDER BY sp.student_code ASC{lock_sql}"""
             ),
             {"oid": offering_id},
         )
@@ -577,13 +578,7 @@ def preview_auto_assign(db: Session, principal: Principal, payload) -> dict:
         ce["gpa_tier"] = tier
         ce["gpa_tier_label"] = tier_label
 
-        has_advisor = ce["assigned_advisor_id"] is not None
-        has_active_thesis = ce["active_assignment_id"] is not None
-
-        if payload.mode == "UNASSIGNED_ONLY":
-            is_fixed = has_advisor
-        else:
-            is_fixed = has_advisor and has_active_thesis
+        is_fixed = ce["assigned_advisor_id"] is not None
 
         if is_fixed:
             fixed_enrollments.append(ce)
@@ -773,7 +768,7 @@ def commit_auto_assign(db: Session, principal: Principal, payload) -> dict:
     adv_by_id = {str(a["user_id"]): a for a in advisors}
     excluded_set = {str(x) for x in payload.excluded_advisor_ids}
 
-    enrollments = _load_offering_enrollments(db, offering["id"])
+    enrollments = _load_offering_enrollments(db, offering["id"], lock=True)
     ce_by_id = {str(ce["enrollment_id"]): ce for ce in enrollments}
 
     seen_eids: set[str] = set()
@@ -792,11 +787,17 @@ def commit_auto_assign(db: Session, principal: Principal, payload) -> dict:
                 "ENROLLMENT_NOT_FOUND",
                 "Sinh viên ghi danh không tồn tại hoặc không thuộc đợt học phần đã chọn",
             )
-        if ce["active_assignment_id"] is not None and str(ce["assigned_advisor_id"] or "") != aid_str:
+        if ce["assigned_advisor_id"] is not None:
+            raise DomainError(
+                409,
+                "ENROLLMENT_ALREADY_ASSIGNED",
+                f"Sinh viên {ce['student_name']} ({ce['student_code']}) đã có GVHD; phân công tự động chỉ áp dụng cho sinh viên chưa có GVHD",
+            )
+        if ce["active_assignment_id"] is not None:
             raise DomainError(
                 409,
                 "ACTIVE_THESIS_LOCKED",
-                f"Sinh viên {ce['student_name']} ({ce['student_code']}) đã có đề tài ĐATN được duyệt, không thể đổi tự động",
+                f"Sinh viên {ce['student_name']} ({ce['student_code']}) đã có đề tài ĐATN được duyệt, không thể phân công tự động",
             )
 
         adv = adv_by_id.get(aid_str)
@@ -848,48 +849,12 @@ def commit_auto_assign(db: Session, principal: Principal, payload) -> dict:
                 f"GVHD {adv['full_name']} vượt quá hạn mức tối đa {staff_max} SV toàn hệ thống",
             )
 
-    old_adv_lookup: dict[str, dict] = {
-        str(k): {"full_name": v["full_name"], "staff_code": v["staff_code"]}
-        for k, v in adv_by_id.items()
-    }
-    missing_old_ids = {
-        ce["assigned_advisor_id"]
-        for eid_str in planned_by_eid
-        if (ce := ce_by_id.get(eid_str))
-        and ce["assigned_advisor_id"]
-        and str(ce["assigned_advisor_id"]) not in old_adv_lookup
-    }
-    if missing_old_ids:
-        extra_rows = (
-            db.execute(
-                text(
-                    """SELECT sp.user_id, sp.staff_code, COALESCE(sp.full_name, u.username::text) AS full_name
-                       FROM staff_profiles sp JOIN users u ON u.id = sp.user_id
-                       WHERE sp.user_id = ANY(:ids)"""
-                ),
-                {"ids": list(missing_old_ids)},
-            )
-            .mappings()
-            .all()
-        )
-        for er in extra_rows:
-            old_adv_lookup[str(er["user_id"])] = {
-                "full_name": er["full_name"],
-                "staff_code": er["staff_code"],
-            }
-
     updated_count = 0
     advisor_added_students: dict[str, list[dict]] = {}
-    advisor_removed_students: dict[str, list[dict]] = {}
 
     for eid_str, aid_str in planned_by_eid.items():
         ce = ce_by_id[eid_str]
-        old_aid_str = str(ce["assigned_advisor_id"]) if ce["assigned_advisor_id"] else None
-        if old_aid_str == aid_str:
-            continue
-
         adv = adv_by_id[aid_str]
-        old_adv_info = old_adv_lookup.get(old_aid_str, {}) if old_aid_str else {}
         eid_uuid = UUID(eid_str)
         aid_uuid = UUID(aid_str)
 
@@ -899,29 +864,28 @@ def commit_auto_assign(db: Session, principal: Principal, payload) -> dict:
         )
         db.execute(
             text(
-                """UPDATE topic_proposals SET advisor_id = :aid, updated_at = now()
-                   WHERE enrollment_id = :eid AND status NOT IN ('FACULTY_APPROVED', 'APPROVED', 'REJECTED', 'WITHDRAWN')"""
+                """UPDATE topic_proposals
+                   SET advisor_id = :aid,
+                       status = CASE WHEN status = 'ADVISOR_APPROVED' THEN 'SUBMITTED' ELSE status END,
+                       updated_at = now()
+                   WHERE enrollment_id = :eid AND status NOT IN ('APPROVED', 'REJECTED', 'WITHDRAWN')"""
             ),
             {"aid": aid_uuid, "eid": eid_uuid},
-        )
-        audit_action = (
-            "ENROLLMENT_ADVISOR_REASSIGNED" if old_aid_str else "ENROLLMENT_ADVISOR_ASSIGNED"
         )
         db.execute(
             text(
                 """INSERT INTO audit_logs(actor_id, entity, entity_id, action, before_json, after_json, created_at)
-                   VALUES (:actor, 'course_enrollments', :eid, :action,
+                   VALUES (:actor, 'course_enrollments', :eid, 'ENROLLMENT_ADVISOR_ASSIGNED',
                            CAST(:before AS jsonb), CAST(:after AS jsonb), clock_timestamp())"""
             ),
             {
                 "actor": principal.user_id,
                 "eid": eid_uuid,
-                "action": audit_action,
                 "before": json.dumps(
                     {
-                        "assigned_advisor_id": old_aid_str,
-                        "advisor_name": old_adv_info.get("full_name"),
-                        "advisor_staff_code": old_adv_info.get("staff_code"),
+                        "assigned_advisor_id": None,
+                        "advisor_name": None,
+                        "advisor_staff_code": None,
                     }
                 ),
                 "after": json.dumps(
@@ -935,80 +899,27 @@ def commit_auto_assign(db: Session, principal: Principal, payload) -> dict:
                 ),
             },
         )
-        if old_aid_str:
-            old_name = old_adv_info.get("full_name") or "GVHD trước"
-            db.execute(
-                text(
-                    """INSERT INTO notifications(recipient_id, type, subject, payload_json)
-                       VALUES (:uid, 'ENROLLMENT_ADVISOR_REASSIGNED', :subject, CAST(:payload AS jsonb))"""
-                ),
-                {
-                    "uid": ce["student_id"],
-                    "subject": f"Khoa đã đổi Giảng viên hướng dẫn từ {old_name} sang {adv['full_name']}. Lý do: {payload.reason}",
-                    "payload": json.dumps(
-                        {
-                            "enrollment_id": eid_str,
-                            "offering_id": str(offering["id"]),
-                            "previous_advisor_id": old_aid_str,
-                            "advisor_id": aid_str,
-                            "reason": payload.reason,
-                        }
-                    ),
-                },
-            )
-            advisor_removed_students.setdefault(old_aid_str, []).append(
-                {
-                    "student_code": ce["student_code"],
-                    "student_name": ce["student_name"],
-                    "new_advisor_name": adv["full_name"],
-                }
-            )
-        else:
-            db.execute(
-                text(
-                    """INSERT INTO notifications(recipient_id, type, subject, payload_json)
-                       VALUES (:uid, 'ENROLLMENT_ADVISOR_ASSIGNED', :subject, CAST(:payload AS jsonb))"""
-                ),
-                {
-                    "uid": ce["student_id"],
-                    "subject": f"Khoa đã phân công Giảng viên hướng dẫn: {adv['full_name']}",
-                    "payload": json.dumps(
-                        {
-                            "enrollment_id": eid_str,
-                            "offering_id": str(offering["id"]),
-                            "advisor_id": aid_str,
-                        }
-                    ),
-                },
-            )
-        advisor_added_students.setdefault(aid_str, []).append(
-            {"student_code": ce["student_code"], "student_name": ce["student_name"]}
-        )
-        updated_count += 1
-
-    for old_aid_str, removed_students in advisor_removed_students.items():
-        preview_names = ", ".join(
-            f"{s['student_name']} ({s['student_code']})" for s in removed_students[:3]
-        )
-        if len(removed_students) > 3:
-            preview_names += f" và {len(removed_students) - 3} SV khác"
         db.execute(
             text(
                 """INSERT INTO notifications(recipient_id, type, subject, payload_json)
-                   VALUES (:uid, 'ADVISOR_UNASSIGNED', :subject, CAST(:payload AS jsonb))"""
+                   VALUES (:uid, 'ENROLLMENT_ADVISOR_ASSIGNED', :subject, CAST(:payload AS jsonb))"""
             ),
             {
-                "uid": UUID(old_aid_str),
-                "subject": f"Khoa đã điều chuyển {len(removed_students)} sinh viên ({offering['name']}) sang GVHD khác: {preview_names}. Lý do: {payload.reason}",
+                "uid": ce["student_id"],
+                "subject": f"Khoa đã phân công Giảng viên hướng dẫn: {adv['full_name']}",
                 "payload": json.dumps(
                     {
+                        "enrollment_id": eid_str,
                         "offering_id": str(offering["id"]),
-                        "removed_count": len(removed_students),
-                        "reason": payload.reason,
+                        "advisor_id": aid_str,
                     }
                 ),
             },
         )
+        advisor_added_students.setdefault(aid_str, []).append(
+            {"student_code": ce["student_code"], "student_name": ce["student_name"]}
+        )
+        updated_count += 1
 
     for aid_str, students in advisor_added_students.items():
         preview_names = ", ".join(f"{s['student_name']} ({s['student_code']})" for s in students[:3])

@@ -189,6 +189,15 @@ def list_faculty_advisor_history(
         "ENROLLMENT_ADVISOR_UNASSIGNED",
     ]
     | None = None,
+    source: Literal[
+        "MANUAL",
+        "BULK",
+        "EXCEL",
+        "AUTO_ASSIGN",
+        "ASSIGNMENT_REASSIGN",
+    ]
+    | None = None,
+    advisor_id: UUID | None = None,
     limit: int = Query(default=100, ge=1, le=500),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
@@ -200,6 +209,8 @@ def list_faculty_advisor_history(
             offering_id=offering_id,
             enrollment_id=enrollment_id,
             action=action,
+            source=source,
+            advisor_id=advisor_id,
             limit=limit,
         )
     }

@@ -140,7 +140,7 @@ class AutoAssignPreviewInput(Input):
 
     offering_id: UUID
     max_students_per_advisor: int = Field(default=15, ge=1, le=100)
-    mode: Literal["UNASSIGNED_ONLY", "REBALANCE_WITHOUT_ASSIGNMENT"] = "UNASSIGNED_ONLY"
+    mode: Literal["UNASSIGNED_ONLY"] = "UNASSIGNED_ONLY"
     excluded_advisor_ids: list[UUID] = Field(default_factory=list, max_length=200)
 
 
@@ -156,7 +156,7 @@ class AutoAssignCommitInput(Input):
 
     offering_id: UUID
     max_students_per_advisor: int = Field(default=15, ge=1, le=100)
-    mode: Literal["UNASSIGNED_ONLY", "REBALANCE_WITHOUT_ASSIGNMENT"] = "UNASSIGNED_ONLY"
+    mode: Literal["UNASSIGNED_ONLY"] = "UNASSIGNED_ONLY"
     excluded_advisor_ids: list[UUID] = Field(default_factory=list, max_length=200)
     assignments: list[AutoAssignCommitItem] = Field(min_length=1, max_length=500)
     reason: str = Field(

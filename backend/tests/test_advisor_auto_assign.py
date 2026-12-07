@@ -441,8 +441,8 @@ def test_auto_assign_caps_exclusion_shortage_and_rebalance(client, db, smtp, sch
     )
     db.commit()
 
-    # Rebalance mode keeps s1 fixed (has active thesis), rebalances s2 + 2 unassigned across adv1 & adv2
-    rebal = client.post(
+    # Bỏ chế độ REBALANCE_WITHOUT_ASSIGNMENT: gửi mode này phải trả về 422
+    rejected_rebal = client.post(
         f"{BASE}/faculty/enrollments/auto-assign/preview",
         json={
             "offering_id": school["offering"]["id"],
@@ -450,11 +450,37 @@ def test_auto_assign_caps_exclusion_shortage_and_rebalance(client, db, smtp, sch
             "mode": "REBALANCE_WITHOUT_ASSIGNMENT",
             "excluded_advisor_ids": [],
         },
+    )
+    assert rejected_rebal.status_code == 422
+
+    # UNASSIGNED_ONLY giữ nguyên toàn bộ SV đã có GVHD (s1 và s2), chỉ phân công 2 SV chưa có GVHD
+    only_unassigned = client.post(
+        f"{BASE}/faculty/enrollments/auto-assign/preview",
+        json={
+            "offering_id": school["offering"]["id"],
+            "max_students_per_advisor": 3,
+            "mode": "UNASSIGNED_ONLY",
+            "excluded_advisor_ids": [],
+        },
     ).json()["data"]
-    assert rebal["summary"]["fixed_count"] == 1
-    assert rebal["summary"]["target_count"] == 3
-    assert rebal["summary"]["assigned_count"] == 3
-    assert all(p["enrollment_id"] != s1["enrollment_id"] for p in rebal["proposals"])
+    assert only_unassigned["summary"]["fixed_count"] == 2
+    assert only_unassigned["summary"]["target_count"] == 2
+    assert only_unassigned["summary"]["assigned_count"] == 2
+    assert all(p["enrollment_id"] not in {s1["enrollment_id"], s2["enrollment_id"]} for p in only_unassigned["proposals"])
+
+    # Commit cố chèn s2 (đã có GVHD) qua auto-assign/commit -> 409 ENROLLMENT_ALREADY_ASSIGNED
+    bad_auto_assigned = client.post(
+        f"{BASE}/faculty/enrollments/auto-assign/commit",
+        json={
+            "offering_id": school["offering"]["id"],
+            "max_students_per_advisor": 5,
+            "mode": "UNASSIGNED_ONLY",
+            "excluded_advisor_ids": [],
+            "assignments": [{"enrollment_id": s2["enrollment_id"], "advisor_id": str(adv2["id"])}],
+        },
+    )
+    assert bad_auto_assigned.status_code == 409
+    assert bad_auto_assigned.json()["error"]["code"] == "ENROLLMENT_ALREADY_ASSIGNED"
 
 
 def test_bulk_assign_excel_export_import_and_submission_no_reviewer(
@@ -823,39 +849,57 @@ def test_mandatory_reason_split_audit_old_advisor_notif_and_history(
     assert xl_fail.status_code == 422
     assert xl_fail.json()["error"]["code"] == "IMPORT_VALIDATION_FAILED"
 
-    # 7. Auto-assign REBALANCE chuyển SV từ adv2 -> adv1 -> ghi log REASSIGNED và báo GV cũ
-    prev_adv2_unassign = db.scalar(
-        text(
-            "SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='ADVISOR_UNASSIGNED'"
-        ),
-        {"uid": adv2["id"]},
-    )
-    rebal_res = client.post(
-        f"{BASE}/faculty/enrollments/auto-assign/commit",
+    # 7. Siết chặt nghiệp vụ: không cho chọn GVHD khác Khoa, kiểm tra ADVISOR_APPROVED proposal, và auto-assign chỉ gán SV chưa có GVHD
+    other_adv = _create_advisor(client, school, create_user, fac1, "GV_FAC1", "TS. Khoa Khác", "AI", 10)
+    login(client, faculty_user)
+    cross_fac = client.patch(
+        f"{BASE}/faculty/enrollments/{s2['enrollment_id']}/staff",
         json={
-            "offering_id": school["offering"]["id"],
-            "max_students_per_advisor": 5,
-            "mode": "REBALANCE_WITHOUT_ASSIGNMENT",
-            "excluded_advisor_ids": [],
-            "assignments": [
-                {"enrollment_id": test_sv_eid, "advisor_id": str(adv1["id"])},
-                {"enrollment_id": s2["enrollment_id"], "advisor_id": str(adv2["id"])},
-            ],
-            "reason": "Chạy phân bổ tự động cân bằng lại tải đầu học kỳ",
+            "advisor_id": str(other_adv["id"]),
+            "reason": "Thử gán giảng viên thuộc khoa khác",
         },
     )
-    assert rebal_res.status_code == 200, rebal_res.text
-    assert (
-        db.scalar(
-            text(
-                "SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='ADVISOR_UNASSIGNED'"
-            ),
-            {"uid": adv2["id"]},
-        )
-        == prev_adv2_unassign + 1
-    )
+    assert cross_fac.status_code == 409
+    assert cross_fac.json()["error"]["code"] == "ADVISOR_WRONG_FACULTY"
 
-    # 8. Lịch sử phân công của Khoa + phân quyền theo Khoa + bộ lọc
+    # Đề xuất đang ADVISOR_APPROVED -> cấm gỡ GVHD; cho phép đổi GVHD khác nhưng phải reset proposal về SUBMITTED
+    prop_id = uuid4()
+    db.execute(
+        text(
+            """INSERT INTO topic_proposals(id, enrollment_id, advisor_id, status)
+               VALUES (:pid, :eid, :aid, 'ADVISOR_APPROVED')"""
+        ),
+        {"pid": prop_id, "eid": s2["enrollment_id"], "aid": adv2["id"]},
+    )
+    db.commit()
+
+    locked_unassign = client.patch(
+        f"{BASE}/faculty/enrollments/{s2['enrollment_id']}/staff",
+        json={"unassign_advisor": True, "reason": "Thử gỡ khi đề xuất đã được GV duyệt"},
+    )
+    assert locked_unassign.status_code == 409
+    assert locked_unassign.json()["error"]["code"] == "PROPOSAL_ADVISOR_APPROVED_LOCKED"
+
+    reassign_prop = client.patch(
+        f"{BASE}/faculty/enrollments/{s2['enrollment_id']}/staff",
+        json={
+            "advisor_id": str(adv1["id"]),
+            "reason": "Chuyển GVHD mới để xem xét lại đề xuất đã nộp",
+        },
+    )
+    assert reassign_prop.status_code == 200, reassign_prop.text
+    prop_after = (
+        db.execute(
+            text("SELECT advisor_id, status FROM topic_proposals WHERE id=:pid"),
+            {"pid": prop_id},
+        )
+        .mappings()
+        .first()
+    )
+    assert str(prop_after["advisor_id"]) == str(adv1["id"])
+    assert prop_after["status"] == "SUBMITTED"
+
+    # 8. Lịch sử phân công của Khoa + phân quyền theo Khoa + bộ lọc (action, source, advisor_id)
     hist_all = client.get(
         f"{BASE}/faculty/advisor-history",
         params={"offering_id": school["offering"]["id"]},
@@ -878,9 +922,18 @@ def test_mandatory_reason_split_audit_old_advisor_notif_and_history(
     )
     assert hist_reassigned.status_code == 200
     re_items = hist_reassigned.json()["data"]
-    assert len(re_items) >= 2
-    assert any(it["source"] == "AUTO_ASSIGN" and it["from_advisor_name"] == "ThS. Lịch Sử 2" for it in re_items)
+    assert len(re_items) >= 1
     assert all(it["reason"] and len(it["reason"]) >= 5 for it in re_items)
+
+    hist_by_advisor = client.get(
+        f"{BASE}/faculty/advisor-history",
+        params={"advisor_id": str(adv1["id"])},
+    )
+    assert hist_by_advisor.status_code == 200
+    assert all(
+        it["from_advisor_id"] == str(adv1["id"]) or it["to_advisor_id"] == str(adv1["id"])
+        for it in hist_by_advisor.json()["data"]
+    )
 
     # Khoa khác không được thấy lịch sử của Khoa này
     login(client, other_faculty_user)
@@ -888,7 +941,7 @@ def test_mandatory_reason_split_audit_old_advisor_notif_and_history(
     assert other_hist.status_code == 200
     assert other_hist.json()["data"] == []
 
-    # 9. Đổi GVHD trên thesis_assignments bắt buộc reason & đồng bộ lịch sử
+    # 9. Đổi GVHD trên thesis_assignments bắt buộc reason, đồng bộ lịch sử + khóa khi có evaluation / lịch BV / READY
     tid = uuid4()
     aid = uuid4()
     db.execute(
@@ -923,7 +976,62 @@ def test_mandatory_reason_split_audit_old_advisor_notif_and_history(
     assert ta_ok.status_code == 200, ta_ok.text
     hist_after_ta = client.get(
         f"{BASE}/faculty/advisor-history",
-        params={"enrollment_id": test_sv_eid},
+        params={"enrollment_id": test_sv_eid, "source": "ASSIGNMENT_REASSIGN"},
     ).json()["data"]
-    assert hist_after_ta[0]["source"] == "ASSIGNMENT_REASSIGN"
+    assert len(hist_after_ta) == 1
     assert hist_after_ta[0]["action"] == "ENROLLMENT_ADVISOR_REASSIGNED"
+
+    # Khóa đổi GVHD khi đã nộp advisor_evaluations (SUBMITTED)
+    eval_id = uuid4()
+    db.execute(
+        text(
+            """INSERT INTO advisor_evaluations(id, assignment_id, evaluator_id, score, defense_recommendation, status, submitted_at)
+               VALUES (:id, :aid, :eid, 8.5, 'READY', 'SUBMITTED', now())"""
+        ),
+        {"id": eval_id, "aid": aid, "eid": adv2["id"]},
+    )
+    db.commit()
+    locked_eval = client.patch(
+        f"{BASE}/faculty/enrollments/{test_sv_eid}/staff",
+        json={"advisor_id": str(adv1["id"]), "reason": "Thử đổi GVHD sau khi đã có đánh giá"},
+    )
+    assert locked_eval.status_code == 409
+    assert locked_eval.json()["error"]["code"] == "ADVISOR_EVALUATION_LOCKED"
+
+    # Xóa đánh giá tạm để kiểm tra khóa DEFENSE_ALREADY_READY và DEFENSE_SCHEDULED_LOCKED
+    db.execute(text("DELETE FROM advisor_evaluations WHERE id=:id"), {"id": eval_id})
+    db.execute(
+        text("UPDATE thesis_assignments SET defense_eligibility='READY' WHERE id=:aid"),
+        {"aid": aid},
+    )
+    db.commit()
+    locked_ready = client.patch(
+        f"{BASE}/faculty/enrollments/{test_sv_eid}/staff",
+        json={"advisor_id": str(adv1["id"]), "reason": "Thử đổi GVHD khi đã chốt đủ điều kiện bảo vệ"},
+    )
+    assert locked_ready.status_code == 409
+    assert locked_ready.json()["error"]["code"] == "DEFENSE_ALREADY_READY"
+
+    panel_id = uuid4()
+    sched_id = uuid4()
+    db.execute(
+        text(
+            """INSERT INTO defense_panels(id, offering_id, name, session_at, status)
+               VALUES (:pid, :oid, 'Hội đồng Test', now() + interval '3 days', 'DRAFT')"""
+        ),
+        {"pid": panel_id, "oid": school["offering"]["id"]},
+    )
+    db.execute(
+        text(
+            """INSERT INTO defense_schedules(id, panel_id, assignment_id, start_at, end_at, room, status)
+               VALUES (:sid, :pid, :aid, now() + interval '3 days', now() + interval '3 days 1 hour', 'P.101', 'SCHEDULED')"""
+        ),
+        {"sid": sched_id, "pid": panel_id, "aid": aid},
+    )
+    db.commit()
+    locked_sched = client.patch(
+        f"{BASE}/assignments/{aid}/advisor",
+        json={"advisor_id": str(adv1["id"]), "reason": "Thử đổi GVHD khi đã xếp lịch hội đồng"},
+    )
+    assert locked_sched.status_code == 409
+    assert locked_sched.json()["error"]["code"] == "DEFENSE_SCHEDULED_LOCKED"

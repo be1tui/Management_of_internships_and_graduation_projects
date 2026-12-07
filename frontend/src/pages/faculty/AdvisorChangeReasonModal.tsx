@@ -12,6 +12,7 @@ export interface AdvisorChangeReasonModalProps {
   studentLabel: string;
   fromAdvisorLabel?: string;
   toAdvisorLabel?: string;
+  warningNote?: string;
   affectedCount?: number;
   loading?: boolean;
   onCancel: () => void;
@@ -31,6 +32,7 @@ export function AdvisorChangeReasonModal({
   studentLabel,
   fromAdvisorLabel,
   toAdvisorLabel,
+  warningNote,
   affectedCount = 1,
   loading = false,
   onCancel,
@@ -98,6 +100,11 @@ export function AdvisorChangeReasonModal({
                 <strong>GVHD cũ</strong>, sinh viên và GVHD mới (nếu có).
               </span>
             </p>
+            {warningNote && (
+              <p className="rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 px-2.5 py-1.5 text-amber-800 dark:text-amber-300">
+                {warningNote}
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">

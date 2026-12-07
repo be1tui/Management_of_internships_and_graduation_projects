@@ -10,6 +10,7 @@ import {
   Filter,
   GraduationCap,
   History,
+  RefreshCw,
   SlidersHorizontal,
   UserCheck,
   UserMinus,
@@ -19,6 +20,7 @@ import {
   thesesApi,
   type AdvisorHistoryAction,
   type AdvisorHistoryRow,
+  type AdvisorHistorySource,
   type FacultyEnrollmentRow,
 } from '../../features/theses/api';
 import { extractApiErrorMessage } from '../../lib/api-client';
@@ -66,6 +68,7 @@ interface PendingReasonRequest {
   studentLabel: string;
   fromAdvisorLabel?: string;
   toAdvisorLabel?: string;
+  warningNote?: string;
   affectedCount?: number;
   enrollmentId?: string;
   nextAdvisorId?: string;
@@ -104,6 +107,8 @@ export function FacultyAdvisorsPage() {
   const [advisorFilter, setAdvisorFilter] = useState<string>('ALL');
   const [advisorLoadFilter, setAdvisorLoadFilter] = useState<AdvisorLoadFilter>('ALL');
   const [historyActionFilter, setHistoryActionFilter] = useState<'ALL' | AdvisorHistoryAction>('ALL');
+  const [historySourceFilter, setHistorySourceFilter] = useState<'ALL' | AdvisorHistorySource>('ALL');
+  const [historyAdvisorFilter, setHistoryAdvisorFilter] = useState<string>('ALL');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkAdvisorId, setBulkAdvisorId] = useState<string>('');
   const [aiDrawerOpen, setAiDrawerOpen] = useState<boolean>(false);
@@ -138,12 +143,24 @@ export function FacultyAdvisorsPage() {
     queryFn: () => thesesApi.listAdvisors(offeringFilter === 'ALL' ? undefined : offeringFilter),
   });
 
-  const { data: advisorHistory = [] } = useQuery({
-    queryKey: ['faculty-advisor-history', offeringFilter, historyActionFilter],
+  const {
+    data: advisorHistory = [],
+    isFetching: isFetchingHistory,
+    refetch: refetchHistory,
+  } = useQuery({
+    queryKey: [
+      'faculty-advisor-history',
+      offeringFilter,
+      historyActionFilter,
+      historySourceFilter,
+      historyAdvisorFilter,
+    ],
     queryFn: () =>
       thesesApi.listAdvisorHistory({
         offering_id: offeringFilter === 'ALL' ? undefined : offeringFilter,
         action: historyActionFilter === 'ALL' ? undefined : historyActionFilter,
+        source: historySourceFilter === 'ALL' ? undefined : historySourceFilter,
+        advisor_id: historyAdvisorFilter === 'ALL' ? undefined : historyAdvisorFilter,
         limit: 200,
       }),
   });
@@ -435,51 +452,83 @@ export function FacultyAdvisorsPage() {
       key: 'advisor_name',
       header: 'GVHD (chọn nhanh)',
       sortable: true,
-      render: (r) => (
-        <select
-          aria-label={`Chọn nhanh GVHD cho ${r.student_name}`}
-          disabled={inlineSavingId === r.enrollment_id}
-          value={r.assigned_advisor_id ?? ''}
-          onChange={(e) => {
-            const val = e.target.value;
-            if (!val && r.assignment_id) {
-              toast({
-                title: 'Không thể gỡ trực tiếp',
-                description: 'Sinh viên đã có đề tài ĐATN chính thức; vui lòng chuyển sang GVHD khác.',
-                variant: 'warning',
-              });
-              return;
-            }
-            if (val === (r.assigned_advisor_id ?? '')) return;
-            if (r.assigned_advisor_id) {
-              const targetAdv = advisors.find((a) => a.user_id === val);
-              setPendingReason({
-                mode: val ? 'REASSIGN_SINGLE' : 'UNASSIGN_SINGLE',
-                studentLabel: `Sinh viên: ${r.student_name} (${r.student_code}) · ${r.offering_name}`,
-                fromAdvisorLabel: `${r.advisor_title ? `${r.advisor_title} ` : ''}${r.advisor_name ?? 'GVHD hiện tại'}`,
-                toAdvisorLabel: targetAdv
-                  ? `${targetAdv.title ? `${targetAdv.title} ` : ''}${targetAdv.full_name}`
-                  : undefined,
-                enrollmentId: r.enrollment_id,
-                nextAdvisorId: val,
-              });
-              return;
-            }
-            inlineAssignMutation.mutate({ enrollmentId: r.enrollment_id, advisorId: val });
-          }}
-          className="max-w-[210px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-        >
-          {(!r.assigned_advisor_id || !r.assignment_id) && (
-            <option value="">-- Chưa phân công --</option>
-          )}
-          {advisors.map((a) => (
-            <option key={a.user_id} value={a.user_id}>
-              {a.title ? `${a.title} ` : ''}
-              {a.full_name} ({a.current_supervisions ?? 0}/{a.max_supervisions ?? DEFAULT_MAX_SUPERVISIONS})
-            </option>
-          ))}
-        </select>
-      ),
+      render: (r) => {
+        const defenseReadyLocked = r.defense_eligibility === 'READY';
+        return (
+          <div className="space-y-1">
+            <select
+              aria-label={`Chọn nhanh GVHD cho ${r.student_name}`}
+              disabled={inlineSavingId === r.enrollment_id || defenseReadyLocked}
+              title={
+                defenseReadyLocked
+                  ? 'Sinh viên đã chốt đủ điều kiện bảo vệ — không thể đổi GVHD'
+                  : undefined
+              }
+              value={r.assigned_advisor_id ?? ''}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!val && r.assignment_id) {
+                  toast({
+                    title: 'Không thể gỡ trực tiếp',
+                    description: 'Sinh viên đã có đề tài ĐATN chính thức; vui lòng chuyển sang GVHD khác.',
+                    variant: 'warning',
+                  });
+                  return;
+                }
+                if (!val && r.proposal_status === 'ADVISOR_APPROVED') {
+                  toast({
+                    title: 'Không thể gỡ GVHD lúc này',
+                    description:
+                      'Đề xuất đề tài đã được GVHD duyệt chờ Khoa phê duyệt; hãy chuyển sang GVHD khác nếu cần điều chỉnh.',
+                    variant: 'warning',
+                  });
+                  return;
+                }
+                if (val === (r.assigned_advisor_id ?? '')) return;
+                if (r.assigned_advisor_id) {
+                  const targetAdv = advisors.find((a) => a.user_id === val);
+                  const warningNote = r.assignment_id
+                    ? 'Sinh viên đã có đề tài ĐATN chính thức; hệ thống chỉ cho phép đổi khi chưa có đánh giá/lịch hội đồng.'
+                    : r.proposal_status === 'ADVISOR_APPROVED'
+                      ? 'Đề xuất đề tài đang ở trạng thái GVHD đã duyệt sẽ tự động chuyển về Chờ GVHD mới duyệt.'
+                      : undefined;
+                  setPendingReason({
+                    mode: val ? 'REASSIGN_SINGLE' : 'UNASSIGN_SINGLE',
+                    studentLabel: `Sinh viên: ${r.student_name} (${r.student_code}) · ${r.offering_name}`,
+                    fromAdvisorLabel: `${r.advisor_title ? `${r.advisor_title} ` : ''}${r.advisor_name ?? 'GVHD hiện tại'}`,
+                    toAdvisorLabel: targetAdv
+                      ? `${targetAdv.title ? `${targetAdv.title} ` : ''}${targetAdv.full_name}`
+                      : undefined,
+                    warningNote,
+                    enrollmentId: r.enrollment_id,
+                    nextAdvisorId: val,
+                  });
+                  return;
+                }
+                inlineAssignMutation.mutate({ enrollmentId: r.enrollment_id, advisorId: val });
+              }}
+              className="max-w-[210px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {(!r.assigned_advisor_id ||
+                (!r.assignment_id && r.proposal_status !== 'ADVISOR_APPROVED')) && (
+                <option value="">-- Chưa phân công --</option>
+              )}
+              {advisors.map((a) => (
+                <option key={a.user_id} value={a.user_id}>
+                  {a.title ? `${a.title} ` : ''}
+                  {a.full_name} ({a.current_supervisions ?? 0}/
+                  {a.max_supervisions ?? DEFAULT_MAX_SUPERVISIONS})
+                </option>
+              ))}
+            </select>
+            {defenseReadyLocked && (
+              <p className="text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                Đã chốt ĐK bảo vệ (khóa đổi GV)
+              </p>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: 'topic_title',
@@ -752,6 +801,18 @@ export function FacultyAdvisorsPage() {
               <Eye className="h-3.5 w-3.5" />
               Xem SV ({inViewCount})
             </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setHistoryAdvisorFilter(a.user_id);
+                setActiveView('HISTORY');
+              }}
+            >
+              <History className="h-3.5 w-3.5" />
+              Lịch sử
+            </Button>
           </div>
         );
       },
@@ -772,6 +833,7 @@ export function FacultyAdvisorsPage() {
                 setOfferingFilter(e.target.value);
                 setSelectedIds([]);
                 setAdvisorFilter('ALL');
+                setHistoryAdvisorFilter('ALL');
               }}
               className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100"
             >
@@ -1139,23 +1201,80 @@ export function FacultyAdvisorsPage() {
         ) : (
           <div className="p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <Select
-                aria-label="Lọc loại thao tác lịch sử"
-                value={historyActionFilter}
-                onChange={(e) =>
-                  setHistoryActionFilter(e.target.value as 'ALL' | AdvisorHistoryAction)
-                }
-                className="w-auto min-w-[210px]"
-              >
-                <option value="ALL">Tất cả thao tác</option>
-                <option value="ENROLLMENT_ADVISOR_ASSIGNED">Phân công mới</option>
-                <option value="ENROLLMENT_ADVISOR_REASSIGNED">Đổi GVHD</option>
-                <option value="ENROLLMENT_ADVISOR_UNASSIGNED">Gỡ GVHD</option>
-              </Select>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Select
+                  aria-label="Lọc loại thao tác lịch sử"
+                  value={historyActionFilter}
+                  onChange={(e) =>
+                    setHistoryActionFilter(e.target.value as 'ALL' | AdvisorHistoryAction)
+                  }
+                  className="w-auto min-w-[165px]"
+                >
+                  <option value="ALL">Tất cả thao tác</option>
+                  <option value="ENROLLMENT_ADVISOR_ASSIGNED">Phân công mới</option>
+                  <option value="ENROLLMENT_ADVISOR_REASSIGNED">Đổi GVHD</option>
+                  <option value="ENROLLMENT_ADVISOR_UNASSIGNED">Gỡ GVHD</option>
+                </Select>
 
-              <span className="text-xs text-slate-500">
-                Ghi nhận toàn bộ lịch sử gán mới, điều chuyển và gỡ GVHD kèm lý do của Khoa.
-              </span>
+                <Select
+                  aria-label="Lọc nguồn thao tác lịch sử"
+                  value={historySourceFilter}
+                  onChange={(e) =>
+                    setHistorySourceFilter(e.target.value as 'ALL' | AdvisorHistorySource)
+                  }
+                  className="w-auto min-w-[165px]"
+                >
+                  <option value="ALL">Tất cả nguồn</option>
+                  <option value="MANUAL">Thủ công</option>
+                  <option value="BULK">Hàng loạt</option>
+                  <option value="EXCEL">Excel</option>
+                  <option value="AUTO_ASSIGN">Tự động</option>
+                  <option value="ASSIGNMENT_REASSIGN">Điều chỉnh ĐATN</option>
+                </Select>
+
+                <Select
+                  aria-label="Lọc lịch sử theo giảng viên"
+                  value={historyAdvisorFilter}
+                  onChange={(e) => setHistoryAdvisorFilter(e.target.value)}
+                  className="w-auto min-w-[190px]"
+                >
+                  <option value="ALL">Tất cả GVHD ({advisors.length})</option>
+                  {advisors.map((a) => (
+                    <option key={a.user_id} value={a.user_id}>
+                      {a.title ? `${a.title} ` : ''}
+                      {a.full_name} ({a.staff_code})
+                    </option>
+                  ))}
+                </Select>
+
+                {(historyActionFilter !== 'ALL' ||
+                  historySourceFilter !== 'ALL' ||
+                  historyAdvisorFilter !== 'ALL') && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setHistoryActionFilter('ALL');
+                      setHistorySourceFilter('ALL');
+                      setHistoryAdvisorFilter('ALL');
+                    }}
+                  >
+                    Xóa bộ lọc
+                  </Button>
+                )}
+              </div>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                loading={isFetchingHistory}
+                onClick={() => void refetchHistory()}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Làm mới
+              </Button>
             </div>
 
             <DataTable
@@ -1287,6 +1406,7 @@ export function FacultyAdvisorsPage() {
               <h3 className="text-sm font-semibold">Phân công Giảng viên hướng dẫn (GVHD)</h3>
               <FormField label="Chọn GVHD">
                 <Select
+                  disabled={selected.defense_eligibility === 'READY'}
                   value={nextAdvisorId}
                   onChange={(e) => setNextAdvisorId(e.target.value)}
                 >
@@ -1299,7 +1419,13 @@ export function FacultyAdvisorsPage() {
                 </Select>
               </FormField>
 
-              {selected.assigned_advisor_id && (
+              {selected.defense_eligibility === 'READY' && (
+                <p className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-2.5 text-[11px] text-amber-800 dark:text-amber-300">
+                  Sinh viên đã được chốt đủ điều kiện bảo vệ (READY) nên không thể thay đổi hoặc gỡ GVHD.
+                </p>
+              )}
+
+              {selected.assigned_advisor_id && selected.defense_eligibility !== 'READY' && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <label
@@ -1328,6 +1454,7 @@ export function FacultyAdvisorsPage() {
                 <Button
                   size="sm"
                   disabled={
+                    selected.defense_eligibility === 'READY' ||
                     !nextAdvisorId ||
                     nextAdvisorId === (selected.assigned_advisor_id ?? '') ||
                     (requiresChangeReasonForSingle(
@@ -1347,7 +1474,10 @@ export function FacultyAdvisorsPage() {
                 >
                   Lưu GVHD
                 </Button>
-                {selected.assigned_advisor_id && !selected.assignment_id && (
+                {selected.assigned_advisor_id &&
+                  !selected.assignment_id &&
+                  selected.proposal_status !== 'ADVISOR_APPROVED' &&
+                  selected.defense_eligibility !== 'READY' && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -1365,9 +1495,14 @@ export function FacultyAdvisorsPage() {
                   </Button>
                 )}
               </div>
-              {selected.assignment_id && (
+              {selected.assignment_id && selected.defense_eligibility !== 'READY' && (
                 <p className="text-[11px] text-slate-500">
-                  Sinh viên đã có đề tài ĐATN chính thức nên chỉ có thể chuyển sang GVHD khác.
+                  Sinh viên đã có đề tài ĐATN chính thức nên không thể gỡ GVHD (chỉ chuyển sang GVHD khác khi chưa có đánh giá hoặc lịch hội đồng).
+                </p>
+              )}
+              {!selected.assignment_id && selected.proposal_status === 'ADVISOR_APPROVED' && (
+                <p className="text-[11px] text-slate-500">
+                  Đề xuất đề tài đang ở trạng thái GVHD đã duyệt; nếu đổi GVHD, đề xuất sẽ chuyển về Chờ GVHD mới duyệt.
                 </p>
               )}
             </div>
@@ -1488,6 +1623,7 @@ export function FacultyAdvisorsPage() {
         studentLabel={pendingReason?.studentLabel ?? ''}
         fromAdvisorLabel={pendingReason?.fromAdvisorLabel}
         toAdvisorLabel={pendingReason?.toAdvisorLabel}
+        warningNote={pendingReason?.warningNote}
         affectedCount={pendingReason?.affectedCount}
         loading={inlineAssignMutation.isPending || bulkAssignMutation.isPending}
         onCancel={() => setPendingReason(null)}

@@ -87,7 +87,7 @@ export interface AdvisorStudentRow {
   eligibility_reason?: string | null;
 }
 
-export type AutoAssignMode = 'UNASSIGNED_ONLY' | 'REBALANCE_WITHOUT_ASSIGNMENT';
+export type AutoAssignMode = 'UNASSIGNED_ONLY';
 
 export interface AutoAssignAdvisorSummary {
   advisor_id: string;
@@ -178,6 +178,13 @@ export type AdvisorHistoryAction =
   | 'ENROLLMENT_ADVISOR_REASSIGNED'
   | 'ENROLLMENT_ADVISOR_UNASSIGNED';
 
+export type AdvisorHistorySource =
+  | 'MANUAL'
+  | 'BULK'
+  | 'EXCEL'
+  | 'AUTO_ASSIGN'
+  | 'ASSIGNMENT_REASSIGN';
+
 export interface AdvisorHistoryRow {
   id: string;
   created_at: string | null;
@@ -235,6 +242,8 @@ export const thesesApi = {
     offering_id?: string;
     enrollment_id?: string;
     action?: AdvisorHistoryAction;
+    source?: AdvisorHistorySource;
+    advisor_id?: string;
     limit?: number;
   }) {
     const res = await apiClient.get<ApiResponse<AdvisorHistoryRow[]>>(
