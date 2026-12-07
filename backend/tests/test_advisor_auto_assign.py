@@ -597,3 +597,63 @@ def test_bulk_assign_excel_export_import_and_submission_no_reviewer(
         )
         == 0
     )
+
+
+def test_default_max_supervisions_15_when_unset(client, db, school, create_user):
+    fac0 = school["faculties"][0]["id"]
+    faculty_user = create_user("FACULTY", faculty=fac0)
+    adv_unset = _create_advisor(
+        client,
+        school,
+        create_user,
+        fac0,
+        "GV_DEFAULT15",
+        "ThS. Mặc Định 15",
+        "Backend, Cloud",
+        None,
+    )
+
+    login(client, faculty_user)
+    advisors_res = client.get(f"{BASE}/advisors", params={"offering_id": school["offering"]["id"]})
+    assert advisors_res.status_code == 200, advisors_res.text
+    matched = [a for a in advisors_res.json()["data"] if a["user_id"] == str(adv_unset["id"])]
+    assert len(matched) == 1
+    assert matched[0]["max_supervisions"] == 15
+
+    # Khi trần đợt = 20 nhưng GV chưa được Khoa phân giới hạn riêng -> trần hiệu lực phải lấy mặc định 15
+    preview_20 = client.post(
+        f"{BASE}/faculty/enrollments/auto-assign/preview",
+        json={
+            "offering_id": school["offering"]["id"],
+            "max_students_per_advisor": 20,
+            "mode": "UNASSIGNED_ONLY",
+            "excluded_advisor_ids": [],
+        },
+    )
+    assert preview_20.status_code == 200, preview_20.text
+    summary_20 = [
+        a
+        for a in preview_20.json()["data"]["advisor_summaries"]
+        if a["advisor_id"] == str(adv_unset["id"])
+    ][0]
+    assert summary_20["max_supervisions"] == 15
+    assert summary_20["effective_cap"] == 15
+
+    # Khi trần đợt = 8 < mặc định 15 -> trần hiệu lực lấy min(8, 15) = 8
+    preview_8 = client.post(
+        f"{BASE}/faculty/enrollments/auto-assign/preview",
+        json={
+            "offering_id": school["offering"]["id"],
+            "max_students_per_advisor": 8,
+            "mode": "UNASSIGNED_ONLY",
+            "excluded_advisor_ids": [],
+        },
+    )
+    assert preview_8.status_code == 200, preview_8.text
+    summary_8 = [
+        a
+        for a in preview_8.json()["data"]["advisor_summaries"]
+        if a["advisor_id"] == str(adv_unset["id"])
+    ][0]
+    assert summary_8["max_supervisions"] == 15
+    assert summary_8["effective_cap"] == 8

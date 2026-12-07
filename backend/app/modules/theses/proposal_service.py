@@ -10,6 +10,10 @@ from app.core.permissions import lock_actor
 from app.modules.academic.catalog_changes import with_revision
 from app.modules.internships.external_service import faculty_scope
 from app.modules.theses.assignment_service import _notify
+from app.modules.theses.auto_assign_service import (
+    DEFAULT_MAX_SUPERVISIONS,
+    resolve_staff_max_supervisions,
+)
 
 SELECT_PROPOSAL = """
 SELECT tp.*,
@@ -205,11 +209,13 @@ def list_advisors(db, principal, offering_id=None, faculty_id=None):
     )
     if offering_id is not None:
         params["oid"] = offering_id
+    params["default_max"] = DEFAULT_MAX_SUPERVISIONS
 
     rows = db.execute(
         text(
             f"""SELECT sp.user_id, sp.staff_code, sp.full_name, sp.faculty_id, sp.title,
-                      sp.expertise, sp.max_supervisions, f.name faculty_name,
+                      sp.expertise, COALESCE(sp.max_supervisions, :default_max)::int AS max_supervisions,
+                      f.name faculty_name,
                       (SELECT count(*) FROM course_enrollments ce
                        WHERE ce.assigned_advisor_id = sp.user_id AND ce.status = 'ACTIVE')::int active_supervisions,
                       (SELECT count(*) FROM course_enrollments ce
@@ -365,17 +371,17 @@ def create_proposal(db, principal, payload):
         raise DomainError(
             409, "ADVISOR_ROLE_INVALID", "Cán bộ được chọn không có vai trò GVHD còn hiệu lực"
         )
-    if advisor["max_supervisions"] is not None:
-        active_cnt = db.scalar(
-            text(
-                "SELECT count(*) FROM thesis_assignments WHERE advisor_id=:aid AND status='ACTIVE'"
-            ),
-            {"aid": assigned_advisor_id},
+    staff_max = resolve_staff_max_supervisions(advisor["max_supervisions"])
+    active_cnt = db.scalar(
+        text(
+            "SELECT count(*) FROM thesis_assignments WHERE advisor_id=:aid AND status='ACTIVE'"
+        ),
+        {"aid": assigned_advisor_id},
+    )
+    if active_cnt >= staff_max:
+        raise DomainError(
+            409, "ADVISOR_CAPACITY_FULL", "Giảng viên đã đủ số lượng hướng dẫn tối đa"
         )
-        if active_cnt >= advisor["max_supervisions"]:
-            raise DomainError(
-                409, "ADVISOR_CAPACITY_FULL", "Giảng viên đã đủ số lượng hướng dẫn tối đa"
-            )
 
     # Kiểm tra file DOCX chính chủ và READY
     docx = (

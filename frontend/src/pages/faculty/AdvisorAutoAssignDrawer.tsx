@@ -7,7 +7,6 @@ import {
   ArrowRight,
   CheckCircle2,
   SlidersHorizontal,
-  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -23,13 +22,21 @@ import { useToast } from '../../hooks/use-toast';
 import { Button } from '../../components/ui/button';
 import { FormField, Input } from '../../components/ui/input';
 
+export const DEFAULT_MAX_SUPERVISIONS = 15;
+
 export const TIER_BADGE_STYLE: Record<GpaTierCode, string> = {
-  EXCELLENT: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
-  GOOD: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300',
-  FAIR: 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300',
-  AVERAGE: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
-  WEAK: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300',
-  UNKNOWN: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+  EXCELLENT:
+    'border-emerald-200 bg-emerald-50/70 text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300',
+  GOOD:
+    'border-indigo-200 bg-indigo-50/70 text-indigo-700 dark:border-indigo-900/70 dark:bg-indigo-950/40 dark:text-indigo-300',
+  FAIR:
+    'border-sky-200 bg-sky-50/70 text-sky-700 dark:border-sky-900/70 dark:bg-sky-950/40 dark:text-sky-300',
+  AVERAGE:
+    'border-amber-200 bg-amber-50/70 text-amber-700 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-300',
+  WEAK:
+    'border-rose-200 bg-rose-50/70 text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300',
+  UNKNOWN:
+    'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300',
 };
 
 export const TIER_LABEL: Record<GpaTierCode, string> = {
@@ -45,38 +52,10 @@ export function TierPill({ tier, label }: { tier?: GpaTierCode; label?: string }
   const code = tier ?? 'UNKNOWN';
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${TIER_BADGE_STYLE[code]}`}
+      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${TIER_BADGE_STYLE[code]}`}
     >
       {label ?? TIER_LABEL[code]}
     </span>
-  );
-}
-
-export function AiSparkleIcon({ className = 'h-6 w-6' }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 36 36"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      aria-hidden="true"
-    >
-      <rect width="36" height="36" rx="10" className="fill-indigo-600 dark:fill-indigo-500" />
-      <circle
-        cx="18"
-        cy="18"
-        r="13"
-        stroke="white"
-        strokeOpacity="0.25"
-        strokeDasharray="3 3"
-        strokeWidth="1.2"
-      />
-      <path
-        d="M18 8.5L20.4 15.6L27.5 18L20.4 20.4L18 27.5L15.6 20.4L8.5 18L15.6 15.6L18 8.5Z"
-        fill="white"
-      />
-      <circle cx="26.5" cy="9.5" r="2" fill="#FDE047" />
-    </svg>
   );
 }
 
@@ -95,7 +74,7 @@ interface AdvisorAutoAssignDrawerProps {
   onCommitted: (assignedEnrollmentIds: string[]) => void;
 }
 
-type AiTab = 1 | 2 | 3;
+type DrawerStep = 1 | 2 | 3;
 
 export function AdvisorAutoAssignDrawer({
   open,
@@ -107,9 +86,9 @@ export function AdvisorAutoAssignDrawer({
 }: AdvisorAutoAssignDrawerProps) {
   const { toast } = useToast();
 
-  const [tab, setTab] = useState<AiTab>(1);
+  const [tab, setTab] = useState<DrawerStep>(1);
   const [autoOfferingId, setAutoOfferingId] = useState<string>('');
-  const [maxPerAdvisor, setMaxPerAdvisor] = useState<number>(10);
+  const [maxPerAdvisor, setMaxPerAdvisor] = useState<number>(DEFAULT_MAX_SUPERVISIONS);
   const [autoMode, setAutoMode] = useState<AutoAssignMode>('UNASSIGNED_ONLY');
   const [excludedAdvisorIds, setExcludedAdvisorIds] = useState<string[]>([]);
   const [previewData, setPreviewData] = useState<AutoAssignPreviewResponse | null>(null);
@@ -118,7 +97,7 @@ export function AdvisorAutoAssignDrawer({
     'Khoa phân công GVHD tự động theo GPA, CV và hồ sơ',
   );
 
-  // Sync offering when opening drawer
+  // Đồng bộ đợt học phần khi mở ngăn kéo
   useEffect(() => {
     if (!open) return;
     const preferred =
@@ -130,7 +109,7 @@ export function AdvisorAutoAssignDrawer({
       setPreviewOverrides({});
     }
     setTab(1);
-  }, [open, activeOfferingFilter, offerings]);
+  }, [open, activeOfferingFilter, offerings, autoOfferingId]);
 
   const { data: autoOfferingAdvisors = [] } = useQuery({
     queryKey: ['thesis-advisors', 'auto', autoOfferingId],
@@ -138,7 +117,7 @@ export function AdvisorAutoAssignDrawer({
     enabled: open && Boolean(autoOfferingId),
   });
 
-  // Live capacity meter calculation for Tab 1
+  // Tính sức chứa trực tiếp cho bước 1
   const liveCapacity = useMemo(() => {
     const offeringEnrollments = allEnrollments.filter((e) => e.offering_id === autoOfferingId);
     const targetCount = offeringEnrollments.filter((e) =>
@@ -159,10 +138,8 @@ export function AdvisorAutoAssignDrawer({
         0,
         (adv.current_supervisions ?? 0) - (adv.offering_supervisions ?? 0),
       );
-      const effCap =
-        adv.max_supervisions !== null && adv.max_supervisions !== undefined
-          ? Math.min(maxPerAdvisor, Math.max(0, adv.max_supervisions - otherOfferings))
-          : maxPerAdvisor;
+      const staffMax = adv.max_supervisions ?? DEFAULT_MAX_SUPERVISIONS;
+      const effCap = Math.min(maxPerAdvisor, Math.max(0, staffMax - otherOfferings));
       availableSlots += Math.max(0, effCap - inOfferingFixed);
     }
 
@@ -171,6 +148,7 @@ export function AdvisorAutoAssignDrawer({
       activeAdvisorsCount,
       availableSlots,
       enough: availableSlots >= targetCount,
+      shortage: Math.max(0, targetCount - availableSlots),
     };
   }, [allEnrollments, autoOfferingId, autoMode, autoOfferingAdvisors, excludedAdvisorIds, maxPerAdvisor]);
 
@@ -200,7 +178,7 @@ export function AdvisorAutoAssignDrawer({
     },
     onError: (err) => {
       toast({
-        title: 'Không thể chạy AI phân công tự động',
+        title: 'Không thể tính toán phương án phân công',
         description: extractApiErrorMessage(err),
         variant: 'error',
       });
@@ -243,7 +221,7 @@ export function AdvisorAutoAssignDrawer({
     },
   });
 
-  // Live recomputed advisor distribution inside Tab 2 & 3
+  // Cập nhật lại ma trận phân bổ trực tiếp khi Trưởng khoa chỉnh tay ở bước 2
   const livePreviewAdvisors = useMemo(() => {
     if (!previewData) return [];
     const baseMap = new Map(
@@ -309,102 +287,81 @@ export function AdvisorAutoAssignDrawer({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-[1px]" />
         <Dialog.Content className="fixed right-0 top-0 z-50 flex h-full w-[95vw] max-w-4xl flex-col border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl focus:outline-none">
-          {/* Header + 3-Tab Strip */}
-          <div className="border-b border-slate-200 dark:border-slate-800 px-5 py-4 space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <AiSparkleIcon className="h-9 w-9 shrink-0" />
+          {/* Header + Classic Enterprise Underline Tabs */}
+          <div className="border-b border-slate-200 dark:border-slate-800 px-6 pt-5 pb-0">
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                  <SlidersHorizontal className="h-4 w-4" />
+                </div>
                 <div>
                   <Dialog.Title className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                    AI Studio · Phân công GVHD tự động
+                    Phân công GVHD tự động
                   </Dialog.Title>
-                  <Dialog.Description className="text-xs text-slate-500 dark:text-slate-400">
-                    Đọc GPA chính thức, CV (PDF/DOCX) và hồ sơ sinh viên để chia đều từng nhóm học lực &amp; khớp chuyên môn.
+                  <Dialog.Description className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Phân bổ cân bằng theo GPA chính thức, hồ sơ CV và định hướng chuyên môn của giảng viên.
                   </Dialog.Description>
                 </div>
               </div>
               <Dialog.Close asChild>
                 <button
                   type="button"
-                  aria-label="Đóng AI Studio"
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  aria-label="Đóng hộp thoại phân công tự động"
+                  className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </Dialog.Close>
             </div>
 
-            <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Các bước AI phân công">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 1}
-                onClick={() => setTab(1)}
-                className={`rounded-lg border px-3 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                  tab === 1
-                    ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-500 dark:bg-indigo-950/60 dark:text-indigo-200'
-                    : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                }`}
-              >
-                ① Cấu hình &amp; GV tham gia
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 2}
-                disabled={!canEnterTab2}
-                onClick={() => canEnterTab2 && setTab(2)}
-                className={`rounded-lg border px-3 py-2 text-left text-xs font-semibold transition-colors ${
-                  !canEnterTab2
-                    ? 'border-slate-200 dark:border-slate-800 text-slate-400 opacity-60 cursor-not-allowed'
-                    : tab === 2
-                      ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-500 dark:bg-indigo-950/60 dark:text-indigo-200 cursor-pointer'
-                      : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer'
-                }`}
-              >
-                ② Xem trước &amp; Tinh chỉnh
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 3}
-                disabled={!canEnterTab3}
-                onClick={() => canEnterTab3 && setTab(3)}
-                className={`rounded-lg border px-3 py-2 text-left text-xs font-semibold transition-colors ${
-                  !canEnterTab3
-                    ? 'border-slate-200 dark:border-slate-800 text-slate-400 opacity-60 cursor-not-allowed'
-                    : tab === 3
-                      ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-500 dark:bg-indigo-950/60 dark:text-indigo-200 cursor-pointer'
-                      : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer'
-                }`}
-              >
-                ③ Xác nhận &amp; Thông báo
-              </button>
+            <div className="mt-4 -mb-px flex items-center gap-6" role="tablist" aria-label="Quy trình phân công tự động">
+              {[
+                { step: 1 as const, label: 'Cấu hình phân bổ', enabled: true },
+                { step: 2 as const, label: 'Xem trước & Điều chỉnh', enabled: canEnterTab2 },
+                { step: 3 as const, label: 'Xác nhận áp dụng', enabled: canEnterTab3 },
+              ].map((item) => {
+                const isActive = tab === item.step;
+                return (
+                  <button
+                    key={item.step}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    disabled={!item.enabled}
+                    onClick={() => item.enabled && setTab(item.step)}
+                    className={`inline-flex items-center gap-2 border-b-2 py-2.5 text-xs font-medium transition-colors ${
+                      !item.enabled
+                        ? 'border-transparent text-slate-400 opacity-50 cursor-not-allowed'
+                        : isActive
+                          ? 'border-slate-900 text-slate-900 dark:border-indigo-400 dark:text-slate-100 cursor-pointer'
+                          : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer'
+                    }`}
+                  >
+                    <span
+                      className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums ${
+                        isActive
+                          ? 'bg-slate-900 text-white dark:bg-indigo-500'
+                          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {item.step}
+                    </span>
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {/* Body */}
-          <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
-            {/* TAB 1 */}
+          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5 text-xs">
+            {/* TAB 1: Cấu hình phân bổ */}
             {tab === 1 && (
               <div className="space-y-5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-950/50 px-2.5 py-1 font-medium text-indigo-700 dark:text-indigo-300">
-                    <Sparkles className="h-3 w-3" />
-                    GPA chính thức (Phân tầng đều)
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 px-2.5 py-1 font-medium text-emerald-700 dark:text-emerald-300">
-                    Đọc CV PDF/DOCX
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 dark:bg-sky-950/50 px-2.5 py-1 font-medium text-sky-700 dark:text-sky-300">
-                    Khớp chuyên môn GVHD
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
                     <FormField label="Đợt học phần áp dụng" required>
                       <select
                         value={autoOfferingId}
@@ -413,7 +370,7 @@ export function AdvisorAutoAssignDrawer({
                           setExcludedAdvisorIds([]);
                           setPreviewData(null);
                         }}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100"
                       >
                         <option value="">-- Chọn đợt học phần --</option>
                         {offerings.map((o) => (
@@ -426,8 +383,8 @@ export function AdvisorAutoAssignDrawer({
 
                     <div className="space-y-2 pt-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-800 dark:text-slate-100">
-                          Số SV tối đa / 1 GVHD
+                        <span className="font-medium text-slate-800 dark:text-slate-100">
+                          Giới hạn sinh viên / 1 GVHD
                         </span>
                         <Input
                           type="number"
@@ -444,37 +401,33 @@ export function AdvisorAutoAssignDrawer({
                       <input
                         type="range"
                         min={1}
-                        max={30}
-                        value={Math.min(30, maxPerAdvisor)}
+                        max={20}
+                        value={Math.min(20, maxPerAdvisor)}
                         onChange={(e) => setMaxPerAdvisor(Number(e.target.value))}
-                        className="w-full accent-indigo-600 cursor-pointer"
+                        className="w-full accent-slate-900 dark:accent-indigo-500 cursor-pointer"
                       />
-                    </div>
-
-                    <div
-                      className={`rounded-lg border px-3 py-2 flex items-center justify-between gap-2 ${
-                        liveCapacity.enough
-                          ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300'
-                          : 'border-amber-300 bg-amber-50/80 text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300'
-                      }`}
-                    >
-                      <span>Sức chứa dự kiến:</span>
-                      <span className="font-semibold tabular-nums">
-                        {liveCapacity.targetCount} SV cần chia / {liveCapacity.availableSlots} slot trống ({liveCapacity.activeAdvisorsCount} GV)
-                      </span>
+                      <div className="flex justify-between text-[11px] text-slate-400 tabular-nums">
+                        <span>1</span>
+                        <span>5</span>
+                        <span>10</span>
+                        <span className="font-medium text-slate-600 dark:text-slate-300">
+                          15 (mặc định)
+                        </span>
+                        <span>20</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Mặc định tối đa {DEFAULT_MAX_SUPERVISIONS} SV/GV nếu Khoa chưa thiết lập hạn mức riêng.
+                      </p>
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 space-y-2.5">
-                    <p className="font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-                      <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-500" />
-                      Phạm vi phân công
-                    </p>
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2.5">
+                    <p className="font-medium text-slate-800 dark:text-slate-100">Phạm vi áp dụng</p>
                     <label
                       className={`flex items-start gap-2.5 rounded-lg border p-3 cursor-pointer transition-colors ${
                         autoMode === 'UNASSIGNED_ONLY'
-                          ? 'border-indigo-500 bg-white dark:bg-slate-900'
-                          : 'border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/40'
+                          ? 'border-slate-900 bg-slate-50/70 dark:border-indigo-500 dark:bg-slate-800/50'
+                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50/50 dark:hover:bg-slate-800/30'
                       }`}
                     >
                       <input
@@ -482,14 +435,14 @@ export function AdvisorAutoAssignDrawer({
                         name="autoMode"
                         checked={autoMode === 'UNASSIGNED_ONLY'}
                         onChange={() => setAutoMode('UNASSIGNED_ONLY')}
-                        className="mt-0.5"
+                        className="mt-0.5 accent-slate-900 dark:accent-indigo-500"
                       />
                       <div>
-                        <p className="font-semibold text-slate-900 dark:text-slate-100">
+                        <p className="font-medium text-slate-900 dark:text-slate-100">
                           Chỉ phân công SV chưa có GVHD
                         </p>
-                        <p className="text-slate-500 mt-0.5">
-                          Giữ nguyên các SV đã phân công thủ công và tính bù tải để các GVHD đều nhau.
+                        <p className="text-slate-500 mt-0.5 leading-relaxed">
+                          Giữ nguyên các SV đã phân công trước đó và chia đều số SV còn lại.
                         </p>
                       </div>
                     </label>
@@ -497,8 +450,8 @@ export function AdvisorAutoAssignDrawer({
                     <label
                       className={`flex items-start gap-2.5 rounded-lg border p-3 cursor-pointer transition-colors ${
                         autoMode === 'REBALANCE_WITHOUT_ASSIGNMENT'
-                          ? 'border-indigo-500 bg-white dark:bg-slate-900'
-                          : 'border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/40'
+                          ? 'border-slate-900 bg-slate-50/70 dark:border-indigo-500 dark:bg-slate-800/50'
+                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50/50 dark:hover:bg-slate-800/30'
                       }`}
                     >
                       <input
@@ -506,112 +459,160 @@ export function AdvisorAutoAssignDrawer({
                         name="autoMode"
                         checked={autoMode === 'REBALANCE_WITHOUT_ASSIGNMENT'}
                         onChange={() => setAutoMode('REBALANCE_WITHOUT_ASSIGNMENT')}
-                        className="mt-0.5"
+                        className="mt-0.5 accent-slate-900 dark:accent-indigo-500"
                       />
                       <div>
-                        <p className="font-semibold text-slate-900 dark:text-slate-100">
+                        <p className="font-medium text-slate-900 dark:text-slate-100">
                           Chia lại toàn bộ SV chưa duyệt đề tài
                         </p>
-                        <p className="text-slate-500 mt-0.5">
-                          Khóa các SV đã có đề tài ĐATN chính thức; phân bổ lại phần còn lại cho đều nhất.
+                        <p className="text-slate-500 mt-0.5 leading-relaxed">
+                          Cố định các SV đã có đề tài ĐATN chính thức; cân bằng lại phần còn lại.
                         </p>
                       </div>
                     </label>
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-800 dark:text-slate-100">
-                      Giảng viên hướng dẫn tham gia đợt ({autoOfferingAdvisors.length - excludedAdvisorIds.length}/
-                      {autoOfferingAdvisors.length} GVHD)
+                {/* Compact Capacity Summary Bar */}
+                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-4 text-slate-600 dark:text-slate-300 tabular-nums">
+                    <span>
+                      Cần phân công:{' '}
+                      <strong className="text-slate-900 dark:text-slate-100">
+                        {liveCapacity.targetCount} SV
+                      </strong>
                     </span>
-                    <div className="flex gap-3">
+                    <span>
+                      GVHD tham gia:{' '}
+                      <strong className="text-slate-900 dark:text-slate-100">
+                        {liveCapacity.activeAdvisorsCount}
+                      </strong>
+                    </span>
+                    <span>
+                      Chỗ trống khả dụng:{' '}
+                      <strong className="text-slate-900 dark:text-slate-100">
+                        {liveCapacity.availableSlots}
+                      </strong>
+                    </span>
+                  </div>
+                  <span
+                    className={`font-semibold tabular-nums ${
+                      liveCapacity.enough
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-amber-700 dark:text-amber-400'
+                    }`}
+                  >
+                    {liveCapacity.enough ? 'Đủ chỉ tiêu' : `Thiếu ${liveCapacity.shortage} chỗ`}
+                  </span>
+                </div>
+
+                {/* Advisor Participation Table */}
+                <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/80 dark:bg-slate-800/50 px-4 py-2.5 border-b border-slate-200 dark:border-slate-800">
+                    <span className="font-medium text-slate-800 dark:text-slate-100">
+                      Danh sách GVHD tham gia đợt ({autoOfferingAdvisors.length - excludedAdvisorIds.length}/
+                      {autoOfferingAdvisors.length})
+                    </span>
+                    <div className="flex items-center gap-3">
                       <button
                         type="button"
-                        className="text-indigo-600 hover:underline dark:text-indigo-400 cursor-pointer"
+                        className="font-medium text-indigo-600 hover:underline dark:text-indigo-400 cursor-pointer"
                         onClick={() => setExcludedAdvisorIds([])}
                       >
                         Chọn tất cả
                       </button>
                       <button
                         type="button"
-                        className="text-slate-500 hover:underline cursor-pointer"
+                        className="font-medium text-slate-500 hover:underline cursor-pointer"
                         onClick={() =>
                           setExcludedAdvisorIds(autoOfferingAdvisors.map((a) => a.user_id))
                         }
                       >
-                        Bỏ chọn tất cả
+                        Bỏ chọn
                       </button>
                     </div>
                   </div>
 
                   {autoOfferingAdvisors.length === 0 ? (
-                    <p className="text-amber-600">
+                    <p className="p-4 text-amber-700 dark:text-amber-400">
                       Chưa có GVHD nào thuộc Khoa của đợt học phần này.
                     </p>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {autoOfferingAdvisors.map((adv) => {
-                        const included = !excludedAdvisorIds.includes(adv.user_id);
-                        const otherOfferings = Math.max(
-                          0,
-                          (adv.current_supervisions ?? 0) - (adv.offering_supervisions ?? 0),
-                        );
-                        const effCap =
-                          adv.max_supervisions !== null && adv.max_supervisions !== undefined
-                            ? Math.min(maxPerAdvisor, Math.max(0, adv.max_supervisions - otherOfferings))
-                            : maxPerAdvisor;
-                        return (
-                          <label
-                            key={adv.user_id}
-                            className={`flex items-center justify-between gap-2 rounded-lg border p-2.5 cursor-pointer transition-colors ${
-                              included
-                                ? 'border-indigo-300 bg-white text-slate-900 dark:border-indigo-800 dark:bg-slate-900 dark:text-slate-100'
-                                : 'border-slate-200 bg-slate-100 text-slate-400 line-through dark:border-slate-800 dark:bg-slate-900/40'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <input
-                                type="checkbox"
-                                checked={included}
-                                onChange={() => toggleExcludedAdvisor(adv.user_id)}
-                                className="h-3.5 w-3.5 rounded shrink-0"
-                              />
-                              <div className="min-w-0">
-                                <p className="font-semibold truncate">
+                    <div className="max-h-64 overflow-y-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead className="sticky top-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
+                          <tr>
+                            <th className="w-10 px-4 py-2">Chọn</th>
+                            <th className="px-3 py-2">Giảng viên</th>
+                            <th className="px-3 py-2">Chuyên môn</th>
+                            <th className="px-4 py-2 text-right">Tải đợt / Trần</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {autoOfferingAdvisors.map((adv) => {
+                            const included = !excludedAdvisorIds.includes(adv.user_id);
+                            const otherOfferings = Math.max(
+                              0,
+                              (adv.current_supervisions ?? 0) - (adv.offering_supervisions ?? 0),
+                            );
+                            const staffMax = adv.max_supervisions ?? DEFAULT_MAX_SUPERVISIONS;
+                            const effCap = Math.min(
+                              maxPerAdvisor,
+                              Math.max(0, staffMax - otherOfferings),
+                            );
+                            return (
+                              <tr
+                                key={adv.user_id}
+                                onClick={() => toggleExcludedAdvisor(adv.user_id)}
+                                className={`cursor-pointer transition-colors ${
+                                  included
+                                    ? 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                                    : 'opacity-50 bg-slate-50/70 dark:bg-slate-900/40'
+                                }`}
+                              >
+                                <td className="px-4 py-2.5">
+                                  <input
+                                    type="checkbox"
+                                    checked={included}
+                                    onChange={() => toggleExcludedAdvisor(adv.user_id)}
+                                    onClick={(e) => e.stopPropagation()}
+                                    aria-label={`Chọn ${adv.full_name}`}
+                                    className="h-3.5 w-3.5 rounded border-slate-300 accent-slate-900 dark:accent-indigo-500"
+                                  />
+                                </td>
+                                <td className="px-3 py-2.5 font-medium text-slate-900 dark:text-slate-100">
                                   {adv.title ? `${adv.title} ` : ''}
                                   {adv.full_name}
-                                </p>
-                                <p className="text-[11px] text-slate-500 truncate">
+                                </td>
+                                <td className="px-3 py-2.5 text-slate-500 dark:text-slate-400">
                                   {adv.expertise || 'Chưa cập nhật chuyên môn'}
-                                </p>
-                              </div>
-                            </div>
-                            <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
-                              {adv.offering_supervisions ?? 0} / {effCap}
-                            </span>
-                          </label>
-                        );
-                      })}
+                                </td>
+                                <td className="px-4 py-2.5 text-right tabular-nums text-slate-700 dark:text-slate-300">
+                                  {adv.offering_supervisions ?? 0} / {effCap} SV
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
                   )}
                 </div>
               </div>
             )}
 
-            {/* TAB 2 */}
+            {/* TAB 2: Xem trước & Điều chỉnh */}
             {tab === 2 && previewData && (
               <div className="space-y-5">
                 {previewData.unassigned.length > 0 && (
-                  <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-3.5 space-y-1.5 text-amber-900 dark:text-amber-200">
+                  <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-3.5 space-y-1.5 text-amber-900 dark:text-amber-200">
                     <div className="flex items-center justify-between gap-2">
                       <p className="font-semibold flex items-center gap-1.5">
                         <AlertTriangle className="h-4 w-4 shrink-0" />
                         Còn {previewData.unassigned.length} sinh viên chưa đủ chỉ tiêu:
                       </p>
                       <Button size="sm" variant="outline" onClick={() => setTab(1)}>
-                        Tăng trần ở Tab ①
+                        Điều chỉnh cấu hình
                       </Button>
                     </div>
                     <p>
@@ -623,85 +624,92 @@ export function AdvisorAutoAssignDrawer({
                 )}
 
                 {hasOverCapacityOverride && (
-                  <div className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50/80 dark:bg-rose-950/30 p-3 text-rose-700 dark:text-rose-300 font-medium">
-                    Có giảng viên vượt quá trần hiệu lực sau khi bạn chỉnh tay. Vui lòng cân đối lại trước khi sang Tab ③.
+                  <div className="rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50/80 dark:bg-rose-950/30 p-3 text-rose-700 dark:text-rose-300 font-medium">
+                    Có giảng viên vượt quá trần hiệu lực sau khi bạn chỉnh tay. Vui lòng cân đối lại trước khi sang bước 3.
                   </div>
                 )}
 
-                {/* Balance Matrix with Stacked Bars */}
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Ma trận cân bằng học lực theo từng GVHD
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-                      <span className="inline-flex items-center gap-1">
-                        <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /> Xuất sắc
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <span className="h-2.5 w-2.5 rounded-sm bg-indigo-500" /> Giỏi
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <span className="h-2.5 w-2.5 rounded-sm bg-sky-500" /> Khá
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <span className="h-2.5 w-2.5 rounded-sm bg-slate-400" /> TB / Yếu / N/A
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {livePreviewAdvisors.map((a) => {
-                      const total = a.total_in_offering;
-                      const otherCnt =
-                        a.tier_counts.AVERAGE + a.tier_counts.WEAK + a.tier_counts.UNKNOWN;
-                      const denom = Math.max(total, 1);
-                      const over = !a.excluded && total > a.effective_cap;
-                      return (
-                        <div
-                          key={a.advisor_id}
-                          className={`space-y-1 ${a.excluded ? 'opacity-50' : ''}`}
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-semibold text-slate-900 dark:text-slate-100">
-                              {a.title ? `${a.title} ` : ''}
-                              {a.full_name}{' '}
-                              <span className="font-normal text-indigo-600 dark:text-indigo-400">
-                                (+{a.assigned_new_count} mới)
-                              </span>
-                            </span>
-                            <span
-                              className={`tabular-nums font-medium ${
-                                over
-                                  ? 'text-rose-600 dark:text-rose-400 font-bold'
-                                  : 'text-slate-600 dark:text-slate-300'
-                              }`}
+                {/* Balance Matrix Table */}
+                <div className="space-y-2">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Bảng cân bằng tải &amp; học lực theo GVHD
+                  </h3>
+                  <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                    <table className="w-full text-left border-collapse">
+                      <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
+                        <tr>
+                          <th className="px-3 py-2">Giảng viên</th>
+                          <th className="px-2.5 py-2 text-right">Hiện có</th>
+                          <th className="px-2.5 py-2 text-right">Thêm</th>
+                          <th className="px-2.5 py-2 text-right">Tổng / Trần</th>
+                          <th className="px-2 py-2 text-center">XS</th>
+                          <th className="px-2 py-2 text-center">Giỏi</th>
+                          <th className="px-2 py-2 text-center">Khá</th>
+                          <th className="px-2 py-2 text-center">Khác</th>
+                          <th className="px-3 py-2 w-28">Tỷ lệ tải</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
+                        {livePreviewAdvisors.map((a) => {
+                          const total = a.total_in_offering;
+                          const otherCnt =
+                            a.tier_counts.AVERAGE + a.tier_counts.WEAK + a.tier_counts.UNKNOWN;
+                          const capDenom = Math.max(a.effective_cap, 1);
+                          const pct = Math.min(100, Math.round((total / capDenom) * 100));
+                          const over = !a.excluded && total > a.effective_cap;
+                          return (
+                            <tr
+                              key={a.advisor_id}
+                              className={a.excluded ? 'opacity-45 bg-slate-50/50 dark:bg-slate-900/40' : ''}
                             >
-                              Tổng {total}/{a.effective_cap} · XS:{a.tier_counts.EXCELLENT} | G:
-                              {a.tier_counts.GOOD} | K:{a.tier_counts.FAIR} | Khác:{otherCnt}
-                            </span>
-                          </div>
-                          <div className="h-2.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden flex">
-                            <div
-                              className="bg-emerald-500 transition-all"
-                              style={{ width: `${(a.tier_counts.EXCELLENT / denom) * 100}%` }}
-                            />
-                            <div
-                              className="bg-indigo-500 transition-all"
-                              style={{ width: `${(a.tier_counts.GOOD / denom) * 100}%` }}
-                            />
-                            <div
-                              className="bg-sky-500 transition-all"
-                              style={{ width: `${(a.tier_counts.FAIR / denom) * 100}%` }}
-                            />
-                            <div
-                              className="bg-slate-400 transition-all"
-                              style={{ width: `${(otherCnt / denom) * 100}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
+                              <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100">
+                                {a.title ? `${a.title} ` : ''}
+                                {a.full_name}
+                              </td>
+                              <td className="px-2.5 py-2 text-right text-slate-500">
+                                {a.existing_count}
+                              </td>
+                              <td className="px-2.5 py-2 text-right font-medium text-indigo-600 dark:text-indigo-400">
+                                +{a.assigned_new_count}
+                              </td>
+                              <td
+                                className={`px-2.5 py-2 text-right font-semibold ${
+                                  over
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : 'text-slate-900 dark:text-slate-100'
+                                }`}
+                              >
+                                {total} / {a.effective_cap}
+                              </td>
+                              <td className="px-2 py-2 text-center text-slate-700 dark:text-slate-300">
+                                {a.tier_counts.EXCELLENT}
+                              </td>
+                              <td className="px-2 py-2 text-center text-slate-700 dark:text-slate-300">
+                                {a.tier_counts.GOOD}
+                              </td>
+                              <td className="px-2 py-2 text-center text-slate-700 dark:text-slate-300">
+                                {a.tier_counts.FAIR}
+                              </td>
+                              <td className="px-2 py-2 text-center text-slate-500">{otherCnt}</td>
+                              <td className="px-3 py-2">
+                                <div className="h-1.5 w-20 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                  <div
+                                    className={`h-full transition-all ${
+                                      over
+                                        ? 'bg-rose-500'
+                                        : pct >= 85
+                                          ? 'bg-amber-500'
+                                          : 'bg-slate-700 dark:bg-indigo-500'
+                                    }`}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
 
@@ -717,13 +725,13 @@ export function AdvisorAutoAssignDrawer({
                   ) : (
                     <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
                       <table className="w-full text-left border-collapse">
-                        <thead className="bg-slate-50 dark:bg-slate-800/70 text-[11px] uppercase text-slate-500">
+                        <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
                           <tr>
                             <th className="px-3 py-2">Sinh viên</th>
-                            <th className="px-3 py-2">GPA / Học lực</th>
-                            <th className="px-3 py-2">CV &amp; Từ khóa</th>
-                            <th className="px-3 py-2">GVHD đề xuất (chỉnh tay)</th>
-                            <th className="px-3 py-2">Lý do AI phân bổ</th>
+                            <th className="px-3 py-2">GPA &amp; Học lực</th>
+                            <th className="px-3 py-2">Hồ sơ CV</th>
+                            <th className="px-3 py-2">GVHD đề xuất</th>
+                            <th className="px-3 py-2">Tiêu chí phân bổ</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -732,7 +740,7 @@ export function AdvisorAutoAssignDrawer({
                             return (
                               <tr key={p.enrollment_id}>
                                 <td className="px-3 py-2.5 align-top">
-                                  <p className="font-semibold text-slate-900 dark:text-slate-100">
+                                  <p className="font-medium text-slate-900 dark:text-slate-100">
                                     {p.student_name}
                                   </p>
                                   <p className="text-slate-500">
@@ -747,12 +755,12 @@ export function AdvisorAutoAssignDrawer({
                                 </td>
                                 <td className="px-3 py-2.5 align-top max-w-[200px] space-y-1">
                                   <span
-                                    className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                    className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium ${
                                       p.cv_status === 'READ'
-                                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300'
                                         : p.cv_status === 'UNREADABLE'
-                                          ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
-                                          : 'bg-slate-100 text-slate-500 dark:bg-slate-800'
+                                          ? 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300'
+                                          : 'border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800'
                                     }`}
                                   >
                                     {p.cv_status === 'READ'
@@ -766,7 +774,7 @@ export function AdvisorAutoAssignDrawer({
                                       {p.extracted_keywords.slice(0, 4).map((kw) => (
                                         <span
                                           key={kw}
-                                          className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-700 dark:text-slate-300"
+                                          className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-slate-300"
                                         >
                                           {kw}
                                         </span>
@@ -783,7 +791,7 @@ export function AdvisorAutoAssignDrawer({
                                         [p.enrollment_id]: e.target.value,
                                       }))
                                     }
-                                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                    className="w-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
                                   >
                                     {previewData.advisor_summaries
                                       .filter((a) => !a.excluded)
@@ -809,32 +817,44 @@ export function AdvisorAutoAssignDrawer({
               </div>
             )}
 
-            {/* TAB 3 */}
+            {/* TAB 3: Xác nhận áp dụng */}
             {tab === 3 && previewData && (
               <div className="space-y-5">
-                <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/30 p-4 space-y-1.5">
-                  <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">
-                    Sẵn sàng áp dụng phân công GVHD cho {previewData.proposals.length} sinh viên
+                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 space-y-1.5">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Xác nhận lưu kết quả phân công cho {previewData.proposals.length} sinh viên
                   </p>
-                  <p className="text-slate-600 dark:text-slate-300">
-                    Hệ thống sẽ cập nhật danh sách sinh viên đợt <strong>{previewData.offering_name}</strong>, đồng bộ đề xuất đề tài chưa duyệt, ghi Audit Log và gửi thông báo tới GVHD cùng sinh viên.
+                  <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Hệ thống sẽ cập nhật danh sách sinh viên đợt{' '}
+                    <strong className="text-slate-900 dark:text-slate-100">
+                      {previewData.offering_name}
+                    </strong>
+                    , đồng bộ các đề xuất đề tài chưa duyệt, ghi nhật ký Audit và gửi thông báo tới giảng viên cùng sinh viên.
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5">
-                    <p className="text-slate-500">Sinh viên phân công</p>
-                    <p className="mt-1 text-lg font-bold tabular-nums">
+                <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                  <div className="p-4">
+                    <p className="text-[11px] uppercase tracking-wider text-slate-500">
+                      Sinh viên phân công
+                    </p>
+                    <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                       {previewData.proposals.length} SV
                     </p>
                   </div>
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5">
-                    <p className="text-slate-500">Điều chỉnh tay bởi Khoa</p>
-                    <p className="mt-1 text-lg font-bold tabular-nums">{manualOverrideCount} SV</p>
+                  <div className="p-4">
+                    <p className="text-[11px] uppercase tracking-wider text-slate-500">
+                      Điều chỉnh bởi Khoa
+                    </p>
+                    <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                      {manualOverrideCount} SV
+                    </p>
                   </div>
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5">
-                    <p className="text-slate-500">GVHD nhận sinh viên</p>
-                    <p className="mt-1 text-lg font-bold tabular-nums">
+                  <div className="p-4">
+                    <p className="text-[11px] uppercase tracking-wider text-slate-500">
+                      GVHD nhận thông báo
+                    </p>
+                    <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                       {activeNotifiedAdvisorsCount} GV
                     </p>
                   </div>
@@ -851,8 +871,8 @@ export function AdvisorAutoAssignDrawer({
             )}
           </div>
 
-          {/* Sticky Footer per Tab */}
-          <div className="border-t border-slate-200 dark:border-slate-800 px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900">
+          {/* Sticky Footer */}
+          <div className="border-t border-slate-200 dark:border-slate-800 px-6 py-3.5 flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900">
             {tab === 1 && (
               <>
                 <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
@@ -864,8 +884,7 @@ export function AdvisorAutoAssignDrawer({
                   loading={previewAutoMutation.isPending}
                   onClick={() => previewAutoMutation.mutate()}
                 >
-                  <Sparkles className="h-4 w-4" />
-                  Chạy AI phân tích &amp; Xem trước
+                  Tính toán phương án
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </>
@@ -884,14 +903,10 @@ export function AdvisorAutoAssignDrawer({
                     loading={previewAutoMutation.isPending}
                     onClick={() => previewAutoMutation.mutate()}
                   >
-                    Chạy lại phân tích
+                    Tính lại phương án
                   </Button>
                 </div>
-                <Button
-                  type="button"
-                  disabled={!canEnterTab3}
-                  onClick={() => setTab(3)}
-                >
+                <Button type="button" disabled={!canEnterTab3} onClick={() => setTab(3)}>
                   Tiếp tục tới Xác nhận
                   <ArrowRight className="h-4 w-4" />
                 </Button>
@@ -907,7 +922,7 @@ export function AdvisorAutoAssignDrawer({
                   onClick={() => setTab(2)}
                 >
                   <ArrowLeft className="h-4 w-4" />
-                  Xem lại tinh chỉnh
+                  Xem lại bảng phân bổ
                 </Button>
                 <Button
                   type="button"
@@ -916,7 +931,7 @@ export function AdvisorAutoAssignDrawer({
                   onClick={() => commitAutoMutation.mutate()}
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  Xác nhận áp dụng phân công ({previewData?.proposals.length ?? 0} SV)
+                  Xác nhận lưu phân công ({previewData?.proposals.length ?? 0} SV)
                 </Button>
               </>
             )}

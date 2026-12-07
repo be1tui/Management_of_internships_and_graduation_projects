@@ -13,7 +13,7 @@ from app.core.exceptions import DomainError
 from app.core.permissions import Principal, lock_actor
 from app.modules.academic.catalog_changes import with_revision
 from app.modules.internships.external_service import faculty_scope
-from app.modules.theses.auto_assign_service import classify_gpa_tier
+from app.modules.theses.auto_assign_service import classify_gpa_tier, resolve_staff_max_supervisions
 
 SELECT_ASSIGNMENT = """
 SELECT ta.*,
@@ -176,14 +176,15 @@ def reassign_advisor(db, principal, assignment_id, payload):
         {"aid": payload.advisor_id},
     ):
         raise DomainError(409, "ADVISOR_ROLE_INVALID", "Cán bộ không có vai trò GVHD còn hiệu lực")
-    if payload.advisor_id != before["advisor_id"] and advisor["max_supervisions"] is not None:
+    if payload.advisor_id != before["advisor_id"]:
+        staff_max = resolve_staff_max_supervisions(advisor["max_supervisions"])
         active_cnt = db.scalar(
             text(
                 "SELECT count(*) FROM course_enrollments WHERE assigned_advisor_id=:aid AND status='ACTIVE' AND id<>:eid"
             ),
             {"aid": payload.advisor_id, "eid": before["enrollment_id"]},
         )
-        if active_cnt >= advisor["max_supervisions"]:
+        if active_cnt >= staff_max:
             raise DomainError(
                 409, "ADVISOR_CAPACITY_FULL", "Giảng viên đã đủ số lượng hướng dẫn tối đa"
             )
@@ -636,11 +637,12 @@ def _assign_single_enrollment_staff(
                 ),
                 {"aid": advisor_id, "eid": enrollment_id},
             ).scalar() or 0
-            if adv["max_supervisions"] is not None and current_count >= adv["max_supervisions"]:
+            staff_max = resolve_staff_max_supervisions(adv["max_supervisions"])
+            if current_count >= staff_max:
                 raise DomainError(
                     409,
                     "ADVISOR_QUOTA_EXCEEDED",
-                    f"Giảng viên {adv['full_name']} đã đạt hạn mức {adv['max_supervisions']} sinh viên",
+                    f"Giảng viên {adv['full_name']} đã đạt hạn mức {staff_max} sinh viên",
                 )
             db.execute(
                 text("UPDATE course_enrollments SET assigned_advisor_id = :aid, updated_at = now() WHERE id = :eid"),
@@ -837,7 +839,7 @@ def export_enrollment_staff_template(
                 s["title"] or "",
                 "ADVISOR",
                 s["current_supervisions"],
-                s["max_supervisions"] if s["max_supervisions"] is not None else "",
+                resolve_staff_max_supervisions(s["max_supervisions"]),
                 s["expertise"] or "",
             ]
         )
@@ -994,12 +996,13 @@ def import_enrollment_staff_excel(
         if old_adv_key and old_adv_key != adv_key and old_adv_key in advisor_enrollments:
             advisor_enrollments[old_adv_key].discard(eid_str)
         current_set = advisor_enrollments.setdefault(adv_key, set())
-        if adv["max_supervisions"] is not None and eid_str not in current_set and len(current_set) >= adv["max_supervisions"]:
+        staff_max = resolve_staff_max_supervisions(adv["max_supervisions"])
+        if eid_str not in current_set and len(current_set) >= staff_max:
             errors.append(
                 {
                     "row": line_no,
                     "student_code": scode,
-                    "message": f"GVHD '{adv_code}' vượt quá hạn mức {adv['max_supervisions']} sinh viên",
+                    "message": f"GVHD '{adv_code}' vượt quá hạn mức {staff_max} sinh viên",
                 }
             )
             continue

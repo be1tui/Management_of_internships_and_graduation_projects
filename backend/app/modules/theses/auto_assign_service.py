@@ -37,6 +37,12 @@ TIER_LABELS: dict[str, str] = {
 MAX_CV_BYTES = 10 * 1024 * 1024
 MAX_CV_PAGES = 10
 MAX_CV_CHARS = 30_000
+DEFAULT_MAX_SUPERVISIONS = 15
+
+
+def resolve_staff_max_supervisions(raw_max: int | None) -> int:
+    """Trả về hạn mức hướng dẫn riêng của GVHD hoặc mặc định 15 SV nếu Khoa chưa phân."""
+    return int(raw_max) if raw_max is not None else DEFAULT_MAX_SUPERVISIONS
 
 DOMAIN_KEYWORDS: dict[str, tuple[str, ...]] = {
     "ai_ml": (
@@ -505,7 +511,7 @@ def _build_advisor_summary(
         "full_name": adv["full_name"],
         "title": adv["title"],
         "expertise": adv["expertise"],
-        "max_supervisions": adv["max_supervisions"],
+        "max_supervisions": resolve_staff_max_supervisions(adv["max_supervisions"]),
         "other_offering_supervisions": adv["other_offering_supervisions"],
         "effective_cap": effective_cap,
         "excluded": excluded,
@@ -554,11 +560,9 @@ def preview_auto_assign(db: Session, principal: Principal, payload) -> dict:
 
     for a in advisors:
         aid = str(a["user_id"])
-        if a["max_supervisions"] is not None:
-            remaining_global = max(0, int(a["max_supervisions"]) - int(a["other_offering_supervisions"]))
-            effective_caps[aid] = min(int(payload.max_students_per_advisor), remaining_global)
-        else:
-            effective_caps[aid] = int(payload.max_students_per_advisor)
+        staff_max = resolve_staff_max_supervisions(a["max_supervisions"])
+        remaining_global = max(0, staff_max - int(a["other_offering_supervisions"]))
+        effective_caps[aid] = min(int(payload.max_students_per_advisor), remaining_global)
         tier_counts_by_adv[aid] = _empty_tier_counts()
         fixed_counts[aid] = 0
         new_counts[aid] = 0
@@ -835,14 +839,14 @@ def commit_auto_assign(db: Session, principal: Principal, payload) -> dict:
                 "ADVISOR_OFFERING_CAP_EXCEEDED",
                 f"GVHD {adv['full_name']} vượt quá trần {payload.max_students_per_advisor} SV của đợt ({in_off} SV)",
             )
-        if adv["max_supervisions"] is not None:
-            total_active = in_off + int(adv["other_offering_supervisions"])
-            if total_active > int(adv["max_supervisions"]):
-                raise DomainError(
-                    409,
-                    "ADVISOR_QUOTA_EXCEEDED",
-                    f"GVHD {adv['full_name']} vượt quá hạn mức tối đa {adv['max_supervisions']} SV toàn hệ thống",
-                )
+        staff_max = resolve_staff_max_supervisions(adv["max_supervisions"])
+        total_active = in_off + int(adv["other_offering_supervisions"])
+        if total_active > staff_max:
+            raise DomainError(
+                409,
+                "ADVISOR_QUOTA_EXCEEDED",
+                f"GVHD {adv['full_name']} vượt quá hạn mức tối đa {staff_max} SV toàn hệ thống",
+            )
 
     updated_count = 0
     advisor_added_students: dict[str, list[dict]] = {}
@@ -956,10 +960,12 @@ def commit_auto_assign(db: Session, principal: Principal, payload) -> dict:
             a,
             min(
                 int(payload.max_students_per_advisor),
-                max(0, int(a["max_supervisions"]) - int(a["other_offering_supervisions"])),
-            )
-            if a["max_supervisions"] is not None
-            else int(payload.max_students_per_advisor),
+                max(
+                    0,
+                    resolve_staff_max_supervisions(a["max_supervisions"])
+                    - int(a["other_offering_supervisions"]),
+                ),
+            ),
             str(a["user_id"]) in excluded_set,
             final_in_offering[str(a["user_id"])],
             0,

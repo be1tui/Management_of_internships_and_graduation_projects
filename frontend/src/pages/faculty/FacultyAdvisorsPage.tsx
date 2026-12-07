@@ -4,9 +4,9 @@ import {
   CheckSquare,
   ChevronDown,
   Download,
-  Eye,
   FileSpreadsheet,
   FileText,
+  SlidersHorizontal,
   UserCheck,
   UserMinus,
   Users,
@@ -29,7 +29,7 @@ import { Button } from '../../components/ui/button';
 import { FormField, Select } from '../../components/ui/input';
 import {
   AdvisorAutoAssignDrawer,
-  AiSparkleIcon,
+  DEFAULT_MAX_SUPERVISIONS,
   TierPill,
   type OfferingOption,
 } from './AdvisorAutoAssignDrawer';
@@ -303,8 +303,8 @@ export function FacultyAdvisorsPage() {
           <div className="flex flex-wrap items-center gap-1.5">
             <p className="font-medium text-slate-900 dark:text-slate-100">{r.student_name}</p>
             {recentlyAiIds.includes(r.enrollment_id) && (
-              <span className="rounded-full bg-indigo-100 dark:bg-indigo-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
-                Mới gán AI
+              <span className="rounded border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                Vừa phân công
               </span>
             )}
           </div>
@@ -380,7 +380,7 @@ export function FacultyAdvisorsPage() {
           {advisors.map((a) => (
             <option key={a.user_id} value={a.user_id}>
               {a.title ? `${a.title} ` : ''}
-              {a.full_name} ({a.current_supervisions ?? 0}/{a.max_supervisions ?? '∞'})
+              {a.full_name} ({a.current_supervisions ?? 0}/{a.max_supervisions ?? DEFAULT_MAX_SUPERVISIONS})
             </option>
           ))}
         </select>
@@ -422,7 +422,7 @@ export function FacultyAdvisorsPage() {
     <div className="space-y-5 pb-16">
       <PageHeader
         title="Phân công Giảng viên hướng dẫn"
-        description="Quản lý phân công thủ công trực tiếp trên bảng, qua Excel hoặc bật Trợ lý AI chia đều theo GPA, CV và hồ sơ."
+        description="Quản lý phân công giảng viên hướng dẫn trực tiếp trên danh sách, qua tệp Excel hoặc chạy phân bổ tự động theo GPA và chuyên môn."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <select
@@ -518,15 +518,21 @@ export function FacultyAdvisorsPage() {
         </div>
       )}
 
-      {/* 4 Compact KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Unified 4-Column Metric Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <button
           type="button"
           onClick={() => setStatusFilter('ALL')}
-          className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors cursor-pointer"
+          className={`p-4 text-left transition-colors cursor-pointer border-b-2 ${
+            statusFilter === 'ALL'
+              ? 'border-b-slate-900 dark:border-b-indigo-400 bg-slate-50/70 dark:bg-slate-800/40'
+              : 'border-b-transparent hover:bg-slate-50/60 dark:hover:bg-slate-800/30'
+          }`}
         >
-          <p className="text-xs text-slate-500">Tổng sinh viên</p>
-          <p className="mt-1 text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+            Tổng sinh viên
+          </p>
+          <p className="mt-1.5 text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
             {kpiStats.total}
           </p>
         </button>
@@ -534,10 +540,16 @@ export function FacultyAdvisorsPage() {
         <button
           type="button"
           onClick={() => setStatusFilter('UNASSIGNED_ADVISOR')}
-          className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 hover:border-amber-400 transition-colors cursor-pointer"
+          className={`p-4 text-left transition-colors cursor-pointer border-b-2 ${
+            statusFilter === 'UNASSIGNED_ADVISOR'
+              ? 'border-b-amber-600 dark:border-b-amber-400 bg-slate-50/70 dark:bg-slate-800/40'
+              : 'border-b-transparent hover:bg-slate-50/60 dark:hover:bg-slate-800/30'
+          }`}
         >
-          <p className="text-xs text-slate-500">Chưa có GVHD (lọc nhanh)</p>
-          <p className="mt-1 text-xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+            Chưa có GVHD
+          </p>
+          <p className="mt-1.5 text-2xl font-semibold tabular-nums text-amber-600 dark:text-amber-400">
             {kpiStats.unassigned}
           </p>
         </button>
@@ -545,48 +557,47 @@ export function FacultyAdvisorsPage() {
         <button
           type="button"
           onClick={() => setStatusFilter('ASSIGNED')}
-          className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 hover:border-emerald-400 transition-colors cursor-pointer"
+          className={`p-4 text-left transition-colors cursor-pointer border-b-2 ${
+            statusFilter === 'ASSIGNED'
+              ? 'border-b-emerald-600 dark:border-b-emerald-400 bg-slate-50/70 dark:bg-slate-800/40'
+              : 'border-b-transparent hover:bg-slate-50/60 dark:hover:bg-slate-800/30'
+          }`}
         >
-          <p className="text-xs text-slate-500">Đã phân công GVHD</p>
-          <p className="mt-1 text-xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+            Đã phân công
+          </p>
+          <p className="mt-1.5 text-2xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
             {kpiStats.assigned}
           </p>
         </button>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
-          <p className="text-xs text-slate-500">Tiến độ hoàn tất</p>
-          <div className="mt-2 flex items-center gap-2.5">
-            <div className="flex-1 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+        <div className="p-4 border-b-2 border-b-transparent">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+            Tiến độ hoàn tất
+          </p>
+          <div className="mt-3 flex items-center gap-2.5">
+            <div className="flex-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
               <div
-                className="h-full bg-indigo-600 dark:bg-indigo-500 transition-all"
+                className="h-full bg-slate-900 dark:bg-indigo-500 transition-all"
                 style={{ width: `${kpiStats.pct}%` }}
               />
             </div>
-            <span className="text-sm font-bold tabular-nums">{kpiStats.pct}%</span>
+            <span className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+              {kpiStats.pct}%
+            </span>
           </div>
         </div>
       </div>
 
-      {/* Advisor Load & Tier Stacked Bar Cards */}
-      <div className="space-y-2">
+      {/* Advisor Quota Grid */}
+      <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Tải &amp; Phân bố học lực hiện tại của GVHD ({advisors.length} giảng viên)
+            Định mức hướng dẫn giảng viên ({advisors.length})
           </h2>
-          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /> XS
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-indigo-500" /> Giỏi
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-sky-500" /> Khá
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-slate-400" /> TB/Yếu/N/A
-            </span>
-          </div>
+          <span className="text-xs text-slate-500">
+            Mặc định tối đa {DEFAULT_MAX_SUPERVISIONS} SV / GVHD nếu chưa thiết lập riêng
+          </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
@@ -600,59 +611,62 @@ export function FacultyAdvisorsPage() {
               UNKNOWN: 0,
             };
             const otherCnt = tiers.AVERAGE + tiers.WEAK + tiers.UNKNOWN;
-            const totalInView = tiers.EXCELLENT + tiers.GOOD + tiers.FAIR + otherCnt;
-            const denom = Math.max(totalInView, 1);
+            const current = a.current_supervisions ?? 0;
+            const maxCap = a.max_supervisions ?? DEFAULT_MAX_SUPERVISIONS;
+            const ratio = maxCap > 0 ? current / maxCap : 0;
+            const loadPct = Math.min(100, Math.round(ratio * 100));
             return (
               <div
                 key={a.user_id}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 text-xs space-y-2.5"
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-xs space-y-3"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
                       {a.title} {a.full_name}
                     </p>
-                    <p className="text-slate-500 truncate">
+                    <p className="mt-0.5 text-slate-500 truncate">
                       {a.expertise || 'Chưa cập nhật chuyên môn'}
                     </p>
                   </div>
-                  <span className="font-semibold tabular-nums text-indigo-600 dark:text-indigo-400 shrink-0">
-                    {a.current_supervisions ?? 0}/{a.max_supervisions ?? '∞'}
+                  <span
+                    className={`font-semibold tabular-nums shrink-0 ${
+                      ratio >= 1
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : ratio >= 0.85
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {current}/{maxCap} SV
                   </span>
                 </div>
 
-                <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
+                <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                   <div
-                    className="bg-emerald-500"
-                    style={{ width: `${(tiers.EXCELLENT / denom) * 100}%` }}
-                  />
-                  <div
-                    className="bg-indigo-500"
-                    style={{ width: `${(tiers.GOOD / denom) * 100}%` }}
-                  />
-                  <div
-                    className="bg-sky-500"
-                    style={{ width: `${(tiers.FAIR / denom) * 100}%` }}
-                  />
-                  <div
-                    className="bg-slate-400"
-                    style={{ width: `${(otherCnt / denom) * 100}%` }}
+                    className={`h-full transition-all ${
+                      ratio >= 1
+                        ? 'bg-rose-500'
+                        : ratio >= 0.85
+                          ? 'bg-amber-500'
+                          : 'bg-slate-800 dark:bg-indigo-500'
+                    }`}
+                    style={{ width: `${loadPct}%` }}
                   />
                 </div>
 
                 <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 tabular-nums">
-                  <span>
-                    XS:{tiers.EXCELLENT} · G:{tiers.GOOD} · K:{tiers.FAIR} · Khác:{otherCnt}
+                  <span className="truncate">
+                    XS {tiers.EXCELLENT} · Giỏi {tiers.GOOD} · Khá {tiers.FAIR}
+                    {otherCnt > 0 ? ` · Khác ${otherCnt}` : ''}
                   </span>
-                  <Button
+                  <button
                     type="button"
-                    size="sm"
-                    variant="outline"
                     onClick={() => setAdvisorDetail(a)}
+                    className="shrink-0 text-xs font-medium text-indigo-600 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300 cursor-pointer"
                   >
-                    <Eye className="h-3 w-3" />
-                    Xem SV
-                  </Button>
+                    Xem danh sách
+                  </button>
                 </div>
               </div>
             );
@@ -660,9 +674,9 @@ export function FacultyAdvisorsPage() {
         </div>
       </div>
 
-      {/* Minimalist Manual Toolbar + Option 3 Floating AI Copilot Pill */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Manual Workspace Card + Compact Option 3 Trigger */}
+      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 px-4 py-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <Select
               aria-label="Lọc trạng thái phân công"
@@ -698,28 +712,29 @@ export function FacultyAdvisorsPage() {
             </Button>
           </div>
 
-          {/* Option 3: Compact AI Graphic Pill Button */}
           <button
             type="button"
             onClick={() => setAiDrawerOpen(true)}
-            className="inline-flex items-center gap-2.5 rounded-full border border-indigo-300 dark:border-indigo-700 bg-indigo-50/80 dark:bg-indigo-950/50 px-3.5 py-1.5 text-xs font-semibold text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors cursor-pointer shadow-sm"
+            className="inline-flex items-center gap-2 rounded-lg bg-slate-900 dark:bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 dark:hover:bg-indigo-500 transition-colors cursor-pointer"
           >
-            <AiSparkleIcon className="h-6 w-6 shrink-0" />
-            <span>AI Phân công tự động</span>
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>Phân công tự động</span>
             {kpiStats.unassigned > 0 && (
-              <span className="rounded-full bg-indigo-600 text-white px-2 py-0.5 text-[11px] font-bold tabular-nums">
-                {kpiStats.unassigned}
+              <span className="rounded bg-white/15 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums">
+                {kpiStats.unassigned} chờ
               </span>
             )}
           </button>
         </div>
 
-        <DataTable
-          data={filteredEnrollments}
-          columns={columns}
-          rowKey={(r) => r.enrollment_id}
-          searchPlaceholder="Tìm sinh viên, mã SV, kỹ năng, GVHD, đề tài..."
-        />
+        <div className="p-4">
+          <DataTable
+            data={filteredEnrollments}
+            columns={columns}
+            rowKey={(r) => r.enrollment_id}
+            searchPlaceholder="Tìm sinh viên, mã SV, kỹ năng, GVHD, đề tài..."
+          />
+        </div>
       </div>
 
       {/* Floating Bulk Action Bar (appears only when >= 1 student selected) */}
@@ -739,7 +754,7 @@ export function FacultyAdvisorsPage() {
               <option value="">-- Chọn GVHD áp dụng --</option>
               {advisors.map((a) => (
                 <option key={a.user_id} value={a.user_id}>
-                  {a.title} {a.full_name} ({a.current_supervisions ?? 0}/{a.max_supervisions ?? '∞'})
+                  {a.title} {a.full_name} ({a.current_supervisions ?? 0}/{a.max_supervisions ?? DEFAULT_MAX_SUPERVISIONS})
                 </option>
               ))}
             </Select>
@@ -827,7 +842,7 @@ export function FacultyAdvisorsPage() {
                   <option value="">-- Chọn GVHD --</option>
                   {advisors.map((a) => (
                     <option key={a.user_id} value={a.user_id}>
-                      {a.title} {a.full_name} ({a.current_supervisions ?? 0}/{a.max_supervisions ?? '∞'})
+                      {a.title} {a.full_name} ({a.current_supervisions ?? 0}/{a.max_supervisions ?? DEFAULT_MAX_SUPERVISIONS})
                     </option>
                   ))}
                 </Select>
@@ -870,7 +885,7 @@ export function FacultyAdvisorsPage() {
         title={`Sinh viên GV đang hướng dẫn: ${advisorDetail?.title ?? ''} ${advisorDetail?.full_name ?? ''}`}
         subtitle={
           advisorDetail
-            ? `Hạn mức: ${advisorDetail.current_supervisions ?? 0} / ${advisorDetail.max_supervisions ?? 'Không giới hạn'} SV`
+            ? `Hạn mức: ${advisorDetail.current_supervisions ?? 0} / ${advisorDetail.max_supervisions ?? DEFAULT_MAX_SUPERVISIONS} SV`
             : undefined
         }
       >
