@@ -848,8 +848,39 @@ def commit_auto_assign(db: Session, principal: Principal, payload) -> dict:
                 f"GVHD {adv['full_name']} vượt quá hạn mức tối đa {staff_max} SV toàn hệ thống",
             )
 
+    old_adv_lookup: dict[str, dict] = {
+        str(k): {"full_name": v["full_name"], "staff_code": v["staff_code"]}
+        for k, v in adv_by_id.items()
+    }
+    missing_old_ids = {
+        ce["assigned_advisor_id"]
+        for eid_str in planned_by_eid
+        if (ce := ce_by_id.get(eid_str))
+        and ce["assigned_advisor_id"]
+        and str(ce["assigned_advisor_id"]) not in old_adv_lookup
+    }
+    if missing_old_ids:
+        extra_rows = (
+            db.execute(
+                text(
+                    """SELECT sp.user_id, sp.staff_code, COALESCE(sp.full_name, u.username::text) AS full_name
+                       FROM staff_profiles sp JOIN users u ON u.id = sp.user_id
+                       WHERE sp.user_id = ANY(:ids)"""
+                ),
+                {"ids": list(missing_old_ids)},
+            )
+            .mappings()
+            .all()
+        )
+        for er in extra_rows:
+            old_adv_lookup[str(er["user_id"])] = {
+                "full_name": er["full_name"],
+                "staff_code": er["staff_code"],
+            }
+
     updated_count = 0
     advisor_added_students: dict[str, list[dict]] = {}
+    advisor_removed_students: dict[str, list[dict]] = {}
 
     for eid_str, aid_str in planned_by_eid.items():
         ce = ce_by_id[eid_str]
@@ -858,6 +889,7 @@ def commit_auto_assign(db: Session, principal: Principal, payload) -> dict:
             continue
 
         adv = adv_by_id[aid_str]
+        old_adv_info = old_adv_lookup.get(old_aid_str, {}) if old_aid_str else {}
         eid_uuid = UUID(eid_str)
         aid_uuid = UUID(aid_str)
 
@@ -872,46 +904,111 @@ def commit_auto_assign(db: Session, principal: Principal, payload) -> dict:
             ),
             {"aid": aid_uuid, "eid": eid_uuid},
         )
+        audit_action = (
+            "ENROLLMENT_ADVISOR_REASSIGNED" if old_aid_str else "ENROLLMENT_ADVISOR_ASSIGNED"
+        )
         db.execute(
             text(
-                """INSERT INTO audit_logs(actor_id, entity, entity_id, action, before_json, after_json)
-                   VALUES (:actor, 'course_enrollments', :eid, 'ENROLLMENT_STAFF_ASSIGNED',
-                           CAST(:before AS jsonb), CAST(:after AS jsonb))"""
+                """INSERT INTO audit_logs(actor_id, entity, entity_id, action, before_json, after_json, created_at)
+                   VALUES (:actor, 'course_enrollments', :eid, :action,
+                           CAST(:before AS jsonb), CAST(:after AS jsonb), clock_timestamp())"""
             ),
             {
                 "actor": principal.user_id,
                 "eid": eid_uuid,
-                "before": json.dumps({"assigned_advisor_id": old_aid_str}),
+                "action": audit_action,
+                "before": json.dumps(
+                    {
+                        "assigned_advisor_id": old_aid_str,
+                        "advisor_name": old_adv_info.get("full_name"),
+                        "advisor_staff_code": old_adv_info.get("staff_code"),
+                    }
+                ),
                 "after": json.dumps(
                     {
                         "assigned_advisor_id": aid_str,
+                        "advisor_name": adv["full_name"],
+                        "advisor_staff_code": adv["staff_code"],
                         "reason": payload.reason,
                         "source": "AUTO_ASSIGN",
                     }
                 ),
             },
         )
-        db.execute(
-            text(
-                """INSERT INTO notifications(recipient_id, type, subject, payload_json)
-                   VALUES (:uid, 'ENROLLMENT_ADVISOR_ASSIGNED', :subject, CAST(:payload AS jsonb))"""
-            ),
-            {
-                "uid": ce["student_id"],
-                "subject": f"Khoa đã phân công Giảng viên hướng dẫn: {adv['full_name']}",
-                "payload": json.dumps(
-                    {
-                        "enrollment_id": eid_str,
-                        "offering_id": str(offering["id"]),
-                        "advisor_id": aid_str,
-                    }
+        if old_aid_str:
+            old_name = old_adv_info.get("full_name") or "GVHD trước"
+            db.execute(
+                text(
+                    """INSERT INTO notifications(recipient_id, type, subject, payload_json)
+                       VALUES (:uid, 'ENROLLMENT_ADVISOR_REASSIGNED', :subject, CAST(:payload AS jsonb))"""
                 ),
-            },
-        )
+                {
+                    "uid": ce["student_id"],
+                    "subject": f"Khoa đã đổi Giảng viên hướng dẫn từ {old_name} sang {adv['full_name']}. Lý do: {payload.reason}",
+                    "payload": json.dumps(
+                        {
+                            "enrollment_id": eid_str,
+                            "offering_id": str(offering["id"]),
+                            "previous_advisor_id": old_aid_str,
+                            "advisor_id": aid_str,
+                            "reason": payload.reason,
+                        }
+                    ),
+                },
+            )
+            advisor_removed_students.setdefault(old_aid_str, []).append(
+                {
+                    "student_code": ce["student_code"],
+                    "student_name": ce["student_name"],
+                    "new_advisor_name": adv["full_name"],
+                }
+            )
+        else:
+            db.execute(
+                text(
+                    """INSERT INTO notifications(recipient_id, type, subject, payload_json)
+                       VALUES (:uid, 'ENROLLMENT_ADVISOR_ASSIGNED', :subject, CAST(:payload AS jsonb))"""
+                ),
+                {
+                    "uid": ce["student_id"],
+                    "subject": f"Khoa đã phân công Giảng viên hướng dẫn: {adv['full_name']}",
+                    "payload": json.dumps(
+                        {
+                            "enrollment_id": eid_str,
+                            "offering_id": str(offering["id"]),
+                            "advisor_id": aid_str,
+                        }
+                    ),
+                },
+            )
         advisor_added_students.setdefault(aid_str, []).append(
             {"student_code": ce["student_code"], "student_name": ce["student_name"]}
         )
         updated_count += 1
+
+    for old_aid_str, removed_students in advisor_removed_students.items():
+        preview_names = ", ".join(
+            f"{s['student_name']} ({s['student_code']})" for s in removed_students[:3]
+        )
+        if len(removed_students) > 3:
+            preview_names += f" và {len(removed_students) - 3} SV khác"
+        db.execute(
+            text(
+                """INSERT INTO notifications(recipient_id, type, subject, payload_json)
+                   VALUES (:uid, 'ADVISOR_UNASSIGNED', :subject, CAST(:payload AS jsonb))"""
+            ),
+            {
+                "uid": UUID(old_aid_str),
+                "subject": f"Khoa đã điều chuyển {len(removed_students)} sinh viên ({offering['name']}) sang GVHD khác: {preview_names}. Lý do: {payload.reason}",
+                "payload": json.dumps(
+                    {
+                        "offering_id": str(offering["id"]),
+                        "removed_count": len(removed_students),
+                        "reason": payload.reason,
+                    }
+                ),
+            },
+        )
 
     for aid_str, students in advisor_added_students.items():
         preview_names = ", ".join(f"{s['student_name']} ({s['student_code']})" for s in students[:3])

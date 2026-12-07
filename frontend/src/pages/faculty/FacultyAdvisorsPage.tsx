@@ -9,6 +9,7 @@ import {
   FileText,
   Filter,
   GraduationCap,
+  History,
   SlidersHorizontal,
   UserCheck,
   UserMinus,
@@ -16,8 +17,9 @@ import {
 } from 'lucide-react';
 import {
   thesesApi,
+  type AdvisorHistoryAction,
+  type AdvisorHistoryRow,
   type FacultyEnrollmentRow,
-  type GpaTierCode,
 } from '../../features/theses/api';
 import { extractApiErrorMessage } from '../../lib/api-client';
 import { formatGpa } from '../../lib/business-rules';
@@ -36,18 +38,60 @@ import {
   type OfferingOption,
 } from './AdvisorAutoAssignDrawer';
 import {
+  AdvisorChangeReasonModal,
+  type ChangeReasonMode,
+} from './AdvisorChangeReasonModal';
+import {
   DEFAULT_MAX_SUPERVISIONS,
+  MIN_CHANGE_REASON_LENGTH,
   buildAdvisorTierStats,
   computeAdvisorCapacitySummary,
+  countReassignedInBulk,
   createEmptyTierCounts,
   filterAdvisorsByLoad,
   filterFacultyEnrollments,
+  formatHistoryActionLabel,
+  formatHistorySourceLabel,
+  isValidChangeReason,
+  requiresChangeReasonForSingle,
   resolveAdvisorMaxCap,
   type AdvisorLoadFilter,
   type StudentStatusFilter,
   type TierFilter,
   type WorkspaceView,
 } from './advisor-view-utils';
+
+interface PendingReasonRequest {
+  mode: ChangeReasonMode;
+  studentLabel: string;
+  fromAdvisorLabel?: string;
+  toAdvisorLabel?: string;
+  affectedCount?: number;
+  enrollmentId?: string;
+  nextAdvisorId?: string;
+}
+
+const HISTORY_BADGE_STYLE: Record<AdvisorHistoryAction, string> = {
+  ENROLLMENT_ADVISOR_ASSIGNED:
+    'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300',
+  ENROLLMENT_ADVISOR_REASSIGNED:
+    'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300',
+  ENROLLMENT_ADVISOR_UNASSIGNED:
+    'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300',
+};
+
+function formatDateTimeVi(iso: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
 export function FacultyAdvisorsPage() {
   const { toast } = useToast();
@@ -59,16 +103,19 @@ export function FacultyAdvisorsPage() {
   const [tierFilter, setTierFilter] = useState<TierFilter>('ALL');
   const [advisorFilter, setAdvisorFilter] = useState<string>('ALL');
   const [advisorLoadFilter, setAdvisorLoadFilter] = useState<AdvisorLoadFilter>('ALL');
+  const [historyActionFilter, setHistoryActionFilter] = useState<'ALL' | AdvisorHistoryAction>('ALL');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkAdvisorId, setBulkAdvisorId] = useState<string>('');
   const [aiDrawerOpen, setAiDrawerOpen] = useState<boolean>(false);
   const [excelMenuOpen, setExcelMenuOpen] = useState<boolean>(false);
   const [recentlyAiIds, setRecentlyAiIds] = useState<string[]>([]);
   const [inlineSavingId, setInlineSavingId] = useState<string | null>(null);
+  const [pendingReason, setPendingReason] = useState<PendingReasonRequest | null>(null);
 
   // Drawers
   const [selected, setSelected] = useState<FacultyEnrollmentRow | null>(null);
   const [nextAdvisorId, setNextAdvisorId] = useState<string>('');
+  const [drawerReason, setDrawerReason] = useState<string>('');
   const [advisorDetail, setAdvisorDetail] = useState<StaffProfile | null>(null);
   const [importErrors, setImportErrors] = useState<
     Array<{ row: number; student_code: string; message: string }>
@@ -89,6 +136,26 @@ export function FacultyAdvisorsPage() {
   const { data: advisors = [] } = useQuery({
     queryKey: ['thesis-advisors', offeringFilter],
     queryFn: () => thesesApi.listAdvisors(offeringFilter === 'ALL' ? undefined : offeringFilter),
+  });
+
+  const { data: advisorHistory = [] } = useQuery({
+    queryKey: ['faculty-advisor-history', offeringFilter, historyActionFilter],
+    queryFn: () =>
+      thesesApi.listAdvisorHistory({
+        offering_id: offeringFilter === 'ALL' ? undefined : offeringFilter,
+        action: historyActionFilter === 'ALL' ? undefined : historyActionFilter,
+        limit: 200,
+      }),
+  });
+
+  const { data: studentHistory = [] } = useQuery({
+    queryKey: ['faculty-advisor-history', 'student', selected?.enrollment_id],
+    queryFn: () =>
+      thesesApi.listAdvisorHistory({
+        enrollment_id: selected!.enrollment_id,
+        limit: 50,
+      }),
+    enabled: Boolean(selected?.enrollment_id),
   });
 
   const offerings = useMemo<OfferingOption[]>(() => {
@@ -136,10 +203,11 @@ export function FacultyAdvisorsPage() {
     void queryClient.invalidateQueries({ queryKey: ['faculty-enrollments'] });
     void queryClient.invalidateQueries({ queryKey: ['thesis-advisors'] });
     void queryClient.invalidateQueries({ queryKey: ['thesis-assignments'] });
+    void queryClient.invalidateQueries({ queryKey: ['faculty-advisor-history'] });
   };
 
   const assignSingleMutation = useMutation({
-    mutationFn: (payload: { advisor_id?: string | null; unassign_advisor?: boolean }) =>
+    mutationFn: (payload: { advisor_id?: string | null; unassign_advisor?: boolean; reason?: string }) =>
       thesesApi.assignEnrollmentStaff(selected!.enrollment_id, payload),
     onSuccess: (updated) => {
       toast({
@@ -150,6 +218,7 @@ export function FacultyAdvisorsPage() {
       });
       setSelected(updated);
       setNextAdvisorId(updated.assigned_advisor_id ?? '');
+      setDrawerReason('');
       invalidateAll();
     },
     onError: (err) => {
@@ -165,14 +234,16 @@ export function FacultyAdvisorsPage() {
     mutationFn: ({
       enrollmentId,
       advisorId,
+      reason,
     }: {
       enrollmentId: string;
       advisorId: string;
+      reason?: string;
     }) => {
       setInlineSavingId(enrollmentId);
       return thesesApi.assignEnrollmentStaff(
         enrollmentId,
-        advisorId ? { advisor_id: advisorId } : { unassign_advisor: true },
+        advisorId ? { advisor_id: advisorId, reason } : { unassign_advisor: true, reason },
       );
     },
     onSuccess: (updated) => {
@@ -182,6 +253,7 @@ export function FacultyAdvisorsPage() {
           : `Đã gỡ GVHD của ${updated.student_name}`,
         variant: 'success',
       });
+      setPendingReason(null);
       invalidateAll();
     },
     onError: (err) => {
@@ -197,7 +269,7 @@ export function FacultyAdvisorsPage() {
   });
 
   const bulkAssignMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: (reason?: string) => {
       if (selectedIds.length === 0) {
         throw new Error('Vui lòng chọn ít nhất 1 sinh viên.');
       }
@@ -207,6 +279,7 @@ export function FacultyAdvisorsPage() {
       return thesesApi.bulkAssignEnrollmentStaff({
         enrollment_ids: selectedIds,
         advisor_id: bulkAdvisorId,
+        reason,
       });
     },
     onSuccess: (rows) => {
@@ -216,6 +289,7 @@ export function FacultyAdvisorsPage() {
       });
       setSelectedIds([]);
       setBulkAdvisorId('');
+      setPendingReason(null);
       invalidateAll();
     },
     onError: (err) => {
@@ -377,6 +451,20 @@ export function FacultyAdvisorsPage() {
               return;
             }
             if (val === (r.assigned_advisor_id ?? '')) return;
+            if (r.assigned_advisor_id) {
+              const targetAdv = advisors.find((a) => a.user_id === val);
+              setPendingReason({
+                mode: val ? 'REASSIGN_SINGLE' : 'UNASSIGN_SINGLE',
+                studentLabel: `Sinh viên: ${r.student_name} (${r.student_code}) · ${r.offering_name}`,
+                fromAdvisorLabel: `${r.advisor_title ? `${r.advisor_title} ` : ''}${r.advisor_name ?? 'GVHD hiện tại'}`,
+                toAdvisorLabel: targetAdv
+                  ? `${targetAdv.title ? `${targetAdv.title} ` : ''}${targetAdv.full_name}`
+                  : undefined,
+                enrollmentId: r.enrollment_id,
+                nextAdvisorId: val,
+              });
+              return;
+            }
             inlineAssignMutation.mutate({ enrollmentId: r.enrollment_id, advisorId: val });
           }}
           className="max-w-[210px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -416,11 +504,87 @@ export function FacultyAdvisorsPage() {
           onClick={() => {
             setSelected(r);
             setNextAdvisorId(r.assigned_advisor_id ?? advisors[0]?.user_id ?? '');
+            setDrawerReason('');
           }}
         >
           <UserCheck className="h-3.5 w-3.5" />
           Chi tiết
         </Button>
+      ),
+    },
+  ];
+
+  const historyColumns: DataColumn<AdvisorHistoryRow>[] = [
+    {
+      key: 'created_at',
+      header: 'Thời gian',
+      sortable: true,
+      sortValue: (h) => h.created_at ?? '',
+      render: (h) => (
+        <span className="whitespace-nowrap text-xs tabular-nums text-slate-600 dark:text-slate-300">
+          {formatDateTimeVi(h.created_at)}
+        </span>
+      ),
+    },
+    {
+      key: 'action',
+      header: 'Thao tác',
+      sortable: true,
+      render: (h) => (
+        <div className="space-y-1">
+          <span
+            className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${HISTORY_BADGE_STYLE[h.action]}`}
+          >
+            {formatHistoryActionLabel(h.action)}
+          </span>
+          <p className="text-[11px] text-slate-500">{formatHistorySourceLabel(h.source)}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'student_name',
+      header: 'Sinh viên',
+      sortable: true,
+      render: (h) => (
+        <div className="space-y-0.5 text-xs">
+          <p className="font-medium text-slate-900 dark:text-slate-100">{h.student_name}</p>
+          <p className="text-slate-500">
+            {h.student_code} · {h.offering_name}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'advisor_change',
+      header: 'Thay đổi GVHD',
+      render: (h) => (
+        <div className="text-xs space-y-0.5">
+          {h.from_advisor_name ? (
+            <p className="text-slate-500">
+              Từ: <span className="text-slate-700 dark:text-slate-300">{h.from_advisor_name}</span>
+            </p>
+          ) : null}
+          <p className="font-medium text-slate-900 dark:text-slate-100">
+            {h.to_advisor_name ? `Sang: ${h.to_advisor_name}` : 'Đã gỡ GVHD'}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'reason',
+      header: 'Lý do',
+      render: (h) => (
+        <p className="max-w-[260px] text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+          {h.reason || '—'}
+        </p>
+      ),
+    },
+    {
+      key: 'actor_name',
+      header: 'Người thực hiện',
+      sortable: true,
+      render: (h) => (
+        <span className="text-xs text-slate-600 dark:text-slate-300">{h.actor_name || 'Hệ thống'}</span>
       ),
     },
   ];
@@ -833,6 +997,24 @@ export function FacultyAdvisorsPage() {
                 {advisors.length}
               </span>
             </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'HISTORY'}
+              onClick={() => setActiveView('HISTORY')}
+              className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                activeView === 'HISTORY'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <History className="h-3.5 w-3.5" />
+              <span>Lịch sử</span>
+              <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-slate-700 dark:text-slate-300">
+                {advisorHistory.length}
+              </span>
+            </button>
           </div>
 
           <button
@@ -924,7 +1106,7 @@ export function FacultyAdvisorsPage() {
               searchPlaceholder="Tìm sinh viên, mã SV, kỹ năng, GVHD, đề tài..."
             />
           </div>
-        ) : (
+        ) : activeView === 'ADVISORS' ? (
           <div className="p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <Select
@@ -952,6 +1134,38 @@ export function FacultyAdvisorsPage() {
               pageSize={15}
               searchPlaceholder="Tìm tên giảng viên, mã cán bộ, chuyên môn..."
               emptyTitle="Không có giảng viên phù hợp"
+            />
+          </div>
+        ) : (
+          <div className="p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <Select
+                aria-label="Lọc loại thao tác lịch sử"
+                value={historyActionFilter}
+                onChange={(e) =>
+                  setHistoryActionFilter(e.target.value as 'ALL' | AdvisorHistoryAction)
+                }
+                className="w-auto min-w-[210px]"
+              >
+                <option value="ALL">Tất cả thao tác</option>
+                <option value="ENROLLMENT_ADVISOR_ASSIGNED">Phân công mới</option>
+                <option value="ENROLLMENT_ADVISOR_REASSIGNED">Đổi GVHD</option>
+                <option value="ENROLLMENT_ADVISOR_UNASSIGNED">Gỡ GVHD</option>
+              </Select>
+
+              <span className="text-xs text-slate-500">
+                Ghi nhận toàn bộ lịch sử gán mới, điều chuyển và gỡ GVHD kèm lý do của Khoa.
+              </span>
+            </div>
+
+            <DataTable
+              data={advisorHistory}
+              columns={historyColumns}
+              rowKey={(h) => h.id}
+              pageSize={15}
+              searchPlaceholder="Tìm sinh viên, mã SV, GVHD cũ/mới, lý do, người thực hiện..."
+              emptyTitle="Chưa có lịch sử phân công GVHD"
+              emptyDescription="Các thao tác gán mới, đổi hoặc gỡ GVHD sẽ hiển thị chi tiết tại đây."
             />
           </div>
         )}
@@ -982,7 +1196,23 @@ export function FacultyAdvisorsPage() {
               size="sm"
               disabled={!bulkAdvisorId}
               loading={bulkAssignMutation.isPending}
-              onClick={() => bulkAssignMutation.mutate()}
+              onClick={() => {
+                const reassignCnt = countReassignedInBulk(enrollments, selectedIds, bulkAdvisorId);
+                if (reassignCnt > 0) {
+                  const targetAdv = advisors.find((a) => a.user_id === bulkAdvisorId);
+                  setPendingReason({
+                    mode: 'REASSIGN_BULK',
+                    studentLabel: `${selectedIds.length} sinh viên được chọn (trong đó có ${reassignCnt} SV đổi từ GVHD khác)`,
+                    fromAdvisorLabel: `${reassignCnt} SV có GVHD trước đó`,
+                    toAdvisorLabel: targetAdv
+                      ? `${targetAdv.title ? `${targetAdv.title} ` : ''}${targetAdv.full_name}`
+                      : 'GVHD mới',
+                    affectedCount: reassignCnt,
+                  });
+                  return;
+                }
+                bulkAssignMutation.mutate(undefined);
+              }}
             >
               <CheckSquare className="h-3.5 w-3.5" />
               Áp dụng ({selectedIds.length} SV)
@@ -1068,12 +1298,52 @@ export function FacultyAdvisorsPage() {
                   ))}
                 </Select>
               </FormField>
+
+              {selected.assigned_advisor_id && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <label
+                      htmlFor="drawer-change-reason"
+                      className="font-medium text-slate-700 dark:text-slate-200"
+                    >
+                      Lý do đổi / gỡ GVHD{' '}
+                      <span className="text-rose-500">(bắt buộc ≥ {MIN_CHANGE_REASON_LENGTH} ký tự)</span>
+                    </label>
+                    <span className="text-[11px] tabular-nums text-slate-400">
+                      {drawerReason.trim().length}/{MIN_CHANGE_REASON_LENGTH}+
+                    </span>
+                  </div>
+                  <textarea
+                    id="drawer-change-reason"
+                    rows={2}
+                    value={drawerReason}
+                    onChange={(e) => setDrawerReason(e.target.value)}
+                    placeholder="Nhập lý do khi đổi sang GVHD khác hoặc gỡ GVHD hiện tại..."
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                  />
+                </div>
+              )}
+
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
-                  disabled={!nextAdvisorId}
+                  disabled={
+                    !nextAdvisorId ||
+                    nextAdvisorId === (selected.assigned_advisor_id ?? '') ||
+                    (requiresChangeReasonForSingle(
+                      selected.assigned_advisor_id,
+                      nextAdvisorId,
+                      false,
+                    ) &&
+                      !isValidChangeReason(drawerReason))
+                  }
                   loading={assignSingleMutation.isPending}
-                  onClick={() => assignSingleMutation.mutate({ advisor_id: nextAdvisorId })}
+                  onClick={() =>
+                    assignSingleMutation.mutate({
+                      advisor_id: nextAdvisorId,
+                      reason: drawerReason.trim() || undefined,
+                    })
+                  }
                 >
                   Lưu GVHD
                 </Button>
@@ -1081,8 +1351,14 @@ export function FacultyAdvisorsPage() {
                   <Button
                     size="sm"
                     variant="outline"
+                    disabled={!isValidChangeReason(drawerReason)}
                     loading={assignSingleMutation.isPending}
-                    onClick={() => assignSingleMutation.mutate({ unassign_advisor: true })}
+                    onClick={() =>
+                      assignSingleMutation.mutate({
+                        unassign_advisor: true,
+                        reason: drawerReason.trim(),
+                      })
+                    }
                   >
                     <UserMinus className="h-3.5 w-3.5" />
                     Gỡ phân công GVHD
@@ -1093,6 +1369,46 @@ export function FacultyAdvisorsPage() {
                 <p className="text-[11px] text-slate-500">
                   Sinh viên đã có đề tài ĐATN chính thức nên chỉ có thể chuyển sang GVHD khác.
                 </p>
+              )}
+            </div>
+
+            <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4 text-xs">
+              <h3 className="text-sm font-semibold flex items-center gap-1.5">
+                <History className="h-4 w-4 text-slate-500" />
+                Lịch sử phân công của sinh viên ({studentHistory.length})
+              </h3>
+              {studentHistory.length === 0 ? (
+                <p className="text-slate-500">Chưa có bản ghi thay đổi GVHD nào cho sinh viên này.</p>
+              ) : (
+                <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                  {studentHistory.map((h) => (
+                    <div
+                      key={h.id}
+                      className="rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-2.5 space-y-1"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${HISTORY_BADGE_STYLE[h.action]}`}
+                        >
+                          {formatHistoryActionLabel(h.action)} · {formatHistorySourceLabel(h.source)}
+                        </span>
+                        <span className="text-[11px] tabular-nums text-slate-500">
+                          {formatDateTimeVi(h.created_at)}
+                        </span>
+                      </div>
+                      <p className="font-medium text-slate-800 dark:text-slate-200">
+                        {h.from_advisor_name ? `${h.from_advisor_name} → ` : ''}
+                        {h.to_advisor_name ?? 'Đã gỡ GVHD'}
+                      </p>
+                      {h.reason && (
+                        <p className="text-slate-600 dark:text-slate-300">Lý do: {h.reason}</p>
+                      )}
+                      <p className="text-[11px] text-slate-500">
+                        Thực hiện: {h.actor_name || 'Hệ thống'}
+                      </p>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           </div>
@@ -1140,6 +1456,7 @@ export function FacultyAdvisorsPage() {
                           setAdvisorDetail(null);
                           setSelected(sv);
                           setNextAdvisorId(sv.assigned_advisor_id ?? advisors[0]?.user_id ?? '');
+                          setDrawerReason('');
                         }}
                       >
                         Điều chỉnh
@@ -1164,6 +1481,29 @@ export function FacultyAdvisorsPage() {
             );
           })()}
       </EntityDrawer>
+
+      <AdvisorChangeReasonModal
+        open={Boolean(pendingReason)}
+        mode={pendingReason?.mode ?? 'REASSIGN_SINGLE'}
+        studentLabel={pendingReason?.studentLabel ?? ''}
+        fromAdvisorLabel={pendingReason?.fromAdvisorLabel}
+        toAdvisorLabel={pendingReason?.toAdvisorLabel}
+        affectedCount={pendingReason?.affectedCount}
+        loading={inlineAssignMutation.isPending || bulkAssignMutation.isPending}
+        onCancel={() => setPendingReason(null)}
+        onConfirm={(reason) => {
+          if (!pendingReason) return;
+          if (pendingReason.mode === 'REASSIGN_BULK') {
+            bulkAssignMutation.mutate(reason);
+          } else if (pendingReason.enrollmentId) {
+            inlineAssignMutation.mutate({
+              enrollmentId: pendingReason.enrollmentId,
+              advisorId: pendingReason.nextAdvisorId ?? '',
+              reason,
+            });
+          }
+        }}
+      />
     </div>
   );
 }

@@ -84,7 +84,15 @@ class ReassignAdvisorInput(Input):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     advisor_id: UUID
-    reason: str = Field(default="Điều chỉnh giảng viên hướng dẫn", min_length=5, max_length=2000)
+    reason: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def blank_reason(cls, v):
+        if isinstance(v, str):
+            v = v.strip()
+            return v or None
+        return v
 
 
 class EnrollmentStaffAssignInput(Input):
@@ -92,7 +100,15 @@ class EnrollmentStaffAssignInput(Input):
 
     advisor_id: UUID | None = None
     unassign_advisor: bool = False
-    reason: str = Field(default="Khoa phân công giảng viên hướng dẫn", min_length=3, max_length=2000)
+    reason: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def blank_reason(cls, v):
+        if isinstance(v, str):
+            v = v.strip()
+            return v or None
+        return v
 
     @model_validator(mode="after")
     def require_advisor_or_unassign(self):
@@ -108,7 +124,15 @@ class BulkAssignEnrollmentStaffInput(Input):
 
     enrollment_ids: list[UUID] = Field(min_length=1, max_length=200)
     advisor_id: UUID
-    reason: str = Field(default="Khoa phân công GVHD hàng loạt", min_length=3, max_length=2000)
+    reason: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def blank_reason(cls, v):
+        if isinstance(v, str):
+            v = v.strip()
+            return v or None
+        return v
 
 
 class AutoAssignPreviewInput(Input):
@@ -137,7 +161,7 @@ class AutoAssignCommitInput(Input):
     assignments: list[AutoAssignCommitItem] = Field(min_length=1, max_length=500)
     reason: str = Field(
         default="Khoa phân công GVHD tự động theo GPA, CV và hồ sơ",
-        min_length=3,
+        min_length=5,
         max_length=2000,
     )
 

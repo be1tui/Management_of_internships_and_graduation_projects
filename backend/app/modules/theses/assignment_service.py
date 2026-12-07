@@ -177,6 +177,7 @@ def reassign_advisor(db, principal, assignment_id, payload):
     ):
         raise DomainError(409, "ADVISOR_ROLE_INVALID", "Cán bộ không có vai trò GVHD còn hiệu lực")
     if payload.advisor_id != before["advisor_id"]:
+        effective_reason = _require_change_reason(payload.reason, "đổi GVHD")
         staff_max = resolve_staff_max_supervisions(advisor["max_supervisions"])
         active_cnt = db.scalar(
             text(
@@ -188,6 +189,11 @@ def reassign_advisor(db, principal, assignment_id, payload):
             raise DomainError(
                 409, "ADVISOR_CAPACITY_FULL", "Giảng viên đã đủ số lượng hướng dẫn tối đa"
             )
+    else:
+        effective_reason = _clean_reason(payload.reason) or "Xác nhận lại giảng viên hướng dẫn"
+
+    old_adv = _fetch_advisor_brief(db, before["advisor_id"])
+    new_adv = _fetch_advisor_brief(db, payload.advisor_id)
 
     db.execute(
         text("UPDATE thesis_assignments SET advisor_id=:aid, updated_at=now() WHERE id=:id"),
@@ -205,23 +211,54 @@ def reassign_advisor(db, principal, assignment_id, payload):
         {"eid": before["enrollment_id"], "aid": payload.advisor_id},
     )
     if payload.advisor_id != before["advisor_id"]:
-        adv_name = db.scalar(
-            text("SELECT full_name FROM staff_profiles WHERE user_id=:aid"),
-            {"aid": payload.advisor_id},
+        old_name = old_adv["full_name"] if old_adv else "GVHD trước"
+        new_name = new_adv["full_name"] if new_adv else "GVHD mới"
+        _notify(
+            db,
+            before["advisor_id"],
+            "ADVISOR_UNASSIGNED",
+            f"Khoa đã chuyển hướng dẫn ĐATN của sinh viên {before['student_name']} ({before['student_code']}) sang GVHD khác ({new_name}). Lý do: {effective_reason}",
+            {
+                "assignment_id": str(assignment_id),
+                "enrollment_id": str(before["enrollment_id"]),
+                "new_advisor_id": str(payload.advisor_id),
+                "reason": effective_reason,
+            },
         )
         _notify(
             db,
             payload.advisor_id,
             "ADVISOR_ASSIGNED",
-            f"Bạn được phân công hướng dẫn ĐATN cho sinh viên {before['student_name']} ({before['student_code']})",
-            {"assignment_id": str(assignment_id), "enrollment_id": str(before["enrollment_id"])},
+            f"Bạn được phân công hướng dẫn ĐATN cho sinh viên {before['student_name']} ({before['student_code']}) (chuyển từ {old_name}). Lý do: {effective_reason}",
+            {
+                "assignment_id": str(assignment_id),
+                "enrollment_id": str(before["enrollment_id"]),
+                "previous_advisor_id": str(before["advisor_id"]),
+                "reason": effective_reason,
+            },
         )
         _notify(
             db,
             before["student_id"],
-            "ENROLLMENT_ADVISOR_ASSIGNED",
-            f"Khoa đã điều chỉnh Giảng viên hướng dẫn: {adv_name}",
-            {"assignment_id": str(assignment_id), "advisor_id": str(payload.advisor_id)},
+            "ENROLLMENT_ADVISOR_REASSIGNED",
+            f"Khoa đã đổi Giảng viên hướng dẫn từ {old_name} sang {new_name}. Lý do: {effective_reason}",
+            {
+                "assignment_id": str(assignment_id),
+                "enrollment_id": str(before["enrollment_id"]),
+                "previous_advisor_id": str(before["advisor_id"]),
+                "advisor_id": str(payload.advisor_id),
+                "reason": effective_reason,
+            },
+        )
+        _write_enrollment_advisor_audit(
+            db,
+            principal.user_id,
+            before["enrollment_id"],
+            "ENROLLMENT_ADVISOR_REASSIGNED",
+            old_adv,
+            new_adv,
+            effective_reason,
+            "ASSIGNMENT_REASSIGN",
         )
     _audit(
         db,
@@ -230,7 +267,7 @@ def reassign_advisor(db, principal, assignment_id, payload):
         "THESIS_ADVISOR_REASSIGNED",
         {"advisor_id": str(before["advisor_id"])},
         {"advisor_id": str(payload.advisor_id)},
-        payload.reason,
+        effective_reason,
     )
     result = _row_to_dict(get_assignment(db, assignment_id))
     db.commit()
@@ -514,7 +551,7 @@ def _validate_staff_role(db: Session, user_id: UUID, role_code: str):
     row = (
         db.execute(
             text(
-                """SELECT sp.user_id, sp.max_supervisions,
+                """SELECT sp.user_id, sp.staff_code, sp.max_supervisions,
                           COALESCE(sp.full_name, u.username::text) AS full_name,
                           u.status AS user_status
                    FROM staff_profiles sp
@@ -558,6 +595,93 @@ def _notify(db: Session, recipient_id: UUID, notif_type: str, subject: str, payl
     )
 
 
+MIN_CHANGE_REASON_LEN = 5
+ADVISOR_HISTORY_ACTIONS = (
+    "ENROLLMENT_ADVISOR_ASSIGNED",
+    "ENROLLMENT_ADVISOR_REASSIGNED",
+    "ENROLLMENT_ADVISOR_UNASSIGNED",
+    "ENROLLMENT_STAFF_ASSIGNED",
+)
+
+
+def _clean_reason(reason: str | None) -> str | None:
+    if not reason:
+        return None
+    cleaned = reason.strip()
+    return cleaned or None
+
+
+def _require_change_reason(reason: str | None, action_label: str) -> str:
+    cleaned = _clean_reason(reason)
+    if not cleaned or len(cleaned) < MIN_CHANGE_REASON_LEN:
+        raise DomainError(
+            422,
+            "REASON_REQUIRED",
+            f"Bắt buộc nhập lý do (tối thiểu {MIN_CHANGE_REASON_LEN} ký tự) khi {action_label}",
+        )
+    return cleaned
+
+
+def _fetch_advisor_brief(db: Session, advisor_id: UUID | None) -> dict | None:
+    if advisor_id is None:
+        return None
+    row = (
+        db.execute(
+            text(
+                """SELECT sp.user_id, sp.staff_code,
+                          COALESCE(sp.full_name, u.username::text) AS full_name
+                   FROM staff_profiles sp
+                   JOIN users u ON u.id = sp.user_id
+                   WHERE sp.user_id = :aid"""
+            ),
+            {"aid": advisor_id},
+        )
+        .mappings()
+        .first()
+    )
+    if not row:
+        return {"user_id": advisor_id, "staff_code": None, "full_name": str(advisor_id)}
+    return dict(row)
+
+
+def _write_enrollment_advisor_audit(
+    db: Session,
+    actor_id: UUID,
+    enrollment_id: UUID,
+    action: str,
+    old_adv: dict | None,
+    new_adv: dict | None,
+    reason: str,
+    source: str,
+):
+    before_payload = {
+        "assigned_advisor_id": str(old_adv["user_id"]) if old_adv else None,
+        "advisor_name": old_adv["full_name"] if old_adv else None,
+        "advisor_staff_code": old_adv["staff_code"] if old_adv else None,
+    }
+    after_payload = {
+        "assigned_advisor_id": str(new_adv["user_id"]) if new_adv else None,
+        "advisor_name": new_adv["full_name"] if new_adv else None,
+        "advisor_staff_code": new_adv["staff_code"] if new_adv else None,
+        "reason": reason,
+        "source": source,
+    }
+    db.execute(
+        text(
+            """INSERT INTO audit_logs(actor_id, entity, entity_id, action, before_json, after_json, created_at)
+               VALUES (:actor, 'course_enrollments', :eid, :action,
+                       CAST(:before AS jsonb), CAST(:after AS jsonb), clock_timestamp())"""
+        ),
+        {
+            "actor": actor_id,
+            "eid": enrollment_id,
+            "action": action,
+            "before": json.dumps(before_payload),
+            "after": json.dumps(after_payload),
+        },
+    )
+
+
 def _assign_single_enrollment_staff(
     db: Session,
     principal: Principal,
@@ -565,6 +689,7 @@ def _assign_single_enrollment_staff(
     advisor_id: UUID | None,
     unassign_advisor: bool = False,
     reason: str | None = None,
+    source: str = "MANUAL",
 ) -> dict:
     scope_cond = "TRUE" if principal.has_role("ADMIN") else faculty_scope("o")
     ce = (
@@ -588,7 +713,7 @@ def _assign_single_enrollment_staff(
     if ce["status"] != "ACTIVE":
         raise DomainError(409, "INVALID_STATUS", "Chỉ phân công cho sinh viên ghi danh đang ACTIVE")
 
-    target_advisor_id: UUID | None = ce["assigned_advisor_id"]
+    old_adv_id: UUID | None = ce["assigned_advisor_id"]
 
     if unassign_advisor:
         if db.scalar(
@@ -600,8 +725,9 @@ def _assign_single_enrollment_staff(
                 "CANNOT_UNASSIGN_ACTIVE_THESIS",
                 "Sinh viên đã có đề tài ĐATN chính thức; vui lòng điều chỉnh sang GVHD khác thay vì gỡ",
             )
-        target_advisor_id = None
-        if ce["assigned_advisor_id"] is not None:
+        if old_adv_id is not None:
+            effective_reason = _require_change_reason(reason, "gỡ phân công GVHD")
+            old_adv = _fetch_advisor_brief(db, old_adv_id)
             db.execute(
                 text("UPDATE course_enrollments SET assigned_advisor_id = NULL, updated_at = now() WHERE id = :eid"),
                 {"eid": enrollment_id},
@@ -613,55 +739,148 @@ def _assign_single_enrollment_staff(
                 ),
                 {"eid": enrollment_id},
             )
-            db.execute(
-                text(
-                    """INSERT INTO audit_logs(actor_id, entity, entity_id, action, before_json, after_json)
-                       VALUES (:actor, 'course_enrollments', :eid, 'ENROLLMENT_ADVISOR_UNASSIGNED',
-                               CAST(:before AS jsonb), CAST(:after AS jsonb))"""
-                ),
+            _write_enrollment_advisor_audit(
+                db,
+                principal.user_id,
+                enrollment_id,
+                "ENROLLMENT_ADVISOR_UNASSIGNED",
+                old_adv,
+                None,
+                effective_reason,
+                source,
+            )
+            old_name = old_adv["full_name"] if old_adv else "GVHD trước"
+            _notify(
+                db,
+                old_adv_id,
+                "ADVISOR_UNASSIGNED",
+                f"Khoa đã gỡ phân công hướng dẫn sinh viên {ce['student_name']} ({ce['student_code']}). Lý do: {effective_reason}",
                 {
-                    "actor": principal.user_id,
-                    "eid": enrollment_id,
-                    "before": json.dumps({"assigned_advisor_id": str(ce["assigned_advisor_id"])}),
-                    "after": json.dumps({"assigned_advisor_id": None, "reason": reason}),
+                    "enrollment_id": str(enrollment_id),
+                    "student_id": str(ce["student_id"]),
+                    "reason": effective_reason,
                 },
             )
-    elif advisor_id is not None:
-        target_advisor_id = advisor_id
-        if str(advisor_id) != str(ce["assigned_advisor_id"] or ""):
-            adv = _validate_staff_role(db, advisor_id, "ADVISOR")
-            current_count = db.execute(
-                text(
-                    """SELECT count(*) FROM course_enrollments
-                       WHERE assigned_advisor_id = :aid AND status = 'ACTIVE' AND id <> :eid"""
-                ),
-                {"aid": advisor_id, "eid": enrollment_id},
-            ).scalar() or 0
-            staff_max = resolve_staff_max_supervisions(adv["max_supervisions"])
-            if current_count >= staff_max:
-                raise DomainError(
-                    409,
-                    "ADVISOR_QUOTA_EXCEEDED",
-                    f"Giảng viên {adv['full_name']} đã đạt hạn mức {staff_max} sinh viên",
-                )
-            db.execute(
-                text("UPDATE course_enrollments SET assigned_advisor_id = :aid, updated_at = now() WHERE id = :eid"),
-                {"aid": advisor_id, "eid": enrollment_id},
+            _notify(
+                db,
+                ce["student_id"],
+                "ENROLLMENT_ADVISOR_UNASSIGNED",
+                f"Khoa đã gỡ phân công Giảng viên hướng dẫn ({old_name}). Lý do: {effective_reason}",
+                {
+                    "enrollment_id": str(enrollment_id),
+                    "previous_advisor_id": str(old_adv_id),
+                    "reason": effective_reason,
+                },
             )
-            db.execute(
-                text(
-                    """UPDATE topic_proposals SET advisor_id = :aid, updated_at = now()
-                       WHERE enrollment_id = :eid AND status NOT IN ('FACULTY_APPROVED', 'APPROVED', 'REJECTED', 'WITHDRAWN')"""
-                ),
-                {"aid": advisor_id, "eid": enrollment_id},
+    elif advisor_id is not None and str(advisor_id) != str(old_adv_id or ""):
+        is_reassign = old_adv_id is not None
+        if is_reassign:
+            effective_reason = _require_change_reason(reason, "đổi GVHD")
+        else:
+            default_assign_reason = (
+                "Import phân công GVHD từ Excel"
+                if source == "EXCEL"
+                else "Khoa phân công GVHD hàng loạt"
+                if source == "BULK"
+                else "Khoa phân công giảng viên hướng dẫn"
             )
-            db.execute(
-                text(
-                    """UPDATE thesis_assignments SET advisor_id = :aid, updated_at = now()
-                       WHERE enrollment_id = :eid AND status = 'ACTIVE'"""
-                ),
-                {"aid": advisor_id, "eid": enrollment_id},
+            effective_reason = _clean_reason(reason) or default_assign_reason
+
+        adv = _validate_staff_role(db, advisor_id, "ADVISOR")
+        current_count = db.execute(
+            text(
+                """SELECT count(*) FROM course_enrollments
+                   WHERE assigned_advisor_id = :aid AND status = 'ACTIVE' AND id <> :eid"""
+            ),
+            {"aid": advisor_id, "eid": enrollment_id},
+        ).scalar() or 0
+        staff_max = resolve_staff_max_supervisions(adv["max_supervisions"])
+        if current_count >= staff_max:
+            raise DomainError(
+                409,
+                "ADVISOR_QUOTA_EXCEEDED",
+                f"Giảng viên {adv['full_name']} đã đạt hạn mức {staff_max} sinh viên",
             )
+
+        old_adv = _fetch_advisor_brief(db, old_adv_id)
+        new_adv = {
+            "user_id": advisor_id,
+            "full_name": adv["full_name"],
+            "staff_code": adv["staff_code"],
+        }
+
+        db.execute(
+            text("UPDATE course_enrollments SET assigned_advisor_id = :aid, updated_at = now() WHERE id = :eid"),
+            {"aid": advisor_id, "eid": enrollment_id},
+        )
+        db.execute(
+            text(
+                """UPDATE topic_proposals SET advisor_id = :aid, updated_at = now()
+                   WHERE enrollment_id = :eid AND status NOT IN ('FACULTY_APPROVED', 'APPROVED', 'REJECTED', 'WITHDRAWN')"""
+            ),
+            {"aid": advisor_id, "eid": enrollment_id},
+        )
+        db.execute(
+            text(
+                """UPDATE thesis_assignments SET advisor_id = :aid, updated_at = now()
+                   WHERE enrollment_id = :eid AND status = 'ACTIVE'"""
+            ),
+            {"aid": advisor_id, "eid": enrollment_id},
+        )
+
+        audit_action = (
+            "ENROLLMENT_ADVISOR_REASSIGNED" if is_reassign else "ENROLLMENT_ADVISOR_ASSIGNED"
+        )
+        _write_enrollment_advisor_audit(
+            db,
+            principal.user_id,
+            enrollment_id,
+            audit_action,
+            old_adv,
+            new_adv,
+            effective_reason,
+            source,
+        )
+
+        if is_reassign and old_adv_id is not None:
+            old_name = old_adv["full_name"] if old_adv else "GVHD trước"
+            _notify(
+                db,
+                old_adv_id,
+                "ADVISOR_UNASSIGNED",
+                f"Khoa đã chuyển sinh viên {ce['student_name']} ({ce['student_code']}) sang GVHD khác ({adv['full_name']}). Lý do: {effective_reason}",
+                {
+                    "enrollment_id": str(enrollment_id),
+                    "student_id": str(ce["student_id"]),
+                    "new_advisor_id": str(advisor_id),
+                    "reason": effective_reason,
+                },
+            )
+            _notify(
+                db,
+                advisor_id,
+                "ADVISOR_ASSIGNED",
+                f"Bạn được Khoa phân công hướng dẫn sinh viên {ce['student_name']} ({ce['student_code']}) (chuyển từ {old_name}). Lý do: {effective_reason}",
+                {
+                    "enrollment_id": str(enrollment_id),
+                    "student_id": str(ce["student_id"]),
+                    "previous_advisor_id": str(old_adv_id),
+                    "reason": effective_reason,
+                },
+            )
+            _notify(
+                db,
+                ce["student_id"],
+                "ENROLLMENT_ADVISOR_REASSIGNED",
+                f"Khoa đã đổi Giảng viên hướng dẫn từ {old_name} sang {adv['full_name']}. Lý do: {effective_reason}",
+                {
+                    "enrollment_id": str(enrollment_id),
+                    "previous_advisor_id": str(old_adv_id),
+                    "advisor_id": str(advisor_id),
+                    "reason": effective_reason,
+                },
+            )
+        else:
             _notify(
                 db,
                 advisor_id,
@@ -676,26 +895,6 @@ def _assign_single_enrollment_staff(
                 f"Khoa đã phân công Giảng viên hướng dẫn: {adv['full_name']}",
                 {"enrollment_id": str(enrollment_id), "advisor_id": str(advisor_id)},
             )
-        db.execute(
-            text(
-                """INSERT INTO audit_logs(actor_id, entity, entity_id, action, before_json, after_json)
-                   VALUES (:actor, 'course_enrollments', :eid, 'ENROLLMENT_STAFF_ASSIGNED',
-                           CAST(:before AS jsonb), CAST(:after AS jsonb))"""
-            ),
-            {
-                "actor": principal.user_id,
-                "eid": enrollment_id,
-                "before": json.dumps(
-                    {"assigned_advisor_id": str(ce["assigned_advisor_id"]) if ce["assigned_advisor_id"] else None}
-                ),
-                "after": json.dumps(
-                    {
-                        "assigned_advisor_id": str(target_advisor_id) if target_advisor_id else None,
-                        "reason": reason,
-                    }
-                ),
-            },
-        )
 
     updated = (
         db.execute(
@@ -721,6 +920,7 @@ def assign_enrollment_staff(
         payload.advisor_id,
         payload.unassign_advisor,
         payload.reason,
+        source="MANUAL",
     )
     db.commit()
     return result
@@ -740,6 +940,7 @@ def bulk_assign_enrollment_staff(db: Session, principal: Principal, payload) -> 
                 payload.advisor_id,
                 False,
                 payload.reason,
+                source="BULK",
             )
         )
     db.commit()
@@ -937,7 +1138,7 @@ def import_enrollment_staff_excel(
         scode = _get(raw_row, "student_code")
         adv_code = _get(raw_row, "advisor_staff_code")
         off_name = _get(raw_row, "offering_name")
-        reason = _get(raw_row, "reason") or "Import phân công GVHD từ Excel"
+        raw_reason = _get(raw_row, "reason")
 
         if not scode:
             errors.append({"row": line_no, "student_code": "", "message": "Thiếu student_code"})
@@ -993,6 +1194,15 @@ def import_enrollment_staff_excel(
 
         adv_key = str(target_adv_id)
         old_adv_key = str(ce_row["assigned_advisor_id"]) if ce_row.get("assigned_advisor_id") else None
+        if old_adv_key and old_adv_key != adv_key and len(raw_reason.strip()) < MIN_CHANGE_REASON_LEN:
+            errors.append(
+                {
+                    "row": line_no,
+                    "student_code": scode,
+                    "message": f"Đổi GVHD bắt buộc nhập cột reason (tối thiểu {MIN_CHANGE_REASON_LEN} ký tự)",
+                }
+            )
+            continue
         if old_adv_key and old_adv_key != adv_key and old_adv_key in advisor_enrollments:
             advisor_enrollments[old_adv_key].discard(eid_str)
         current_set = advisor_enrollments.setdefault(adv_key, set())
@@ -1008,7 +1218,7 @@ def import_enrollment_staff_excel(
             continue
         current_set.add(eid_str)
 
-        planned.append((UUID(eid_str), target_adv_id, reason))
+        planned.append((UUID(eid_str), target_adv_id, raw_reason or None))
 
     if errors:
         raise DomainError(
@@ -1022,9 +1232,148 @@ def import_enrollment_staff_excel(
         raise DomainError(422, "EMPTY_IMPORT", "Không có dòng nào có dữ liệu phân công GVHD để cập nhật")
 
     updated = []
-    for eid, adv_id, reason in planned:
+    for eid, adv_id, row_reason in planned:
         updated.append(
-            _assign_single_enrollment_staff(db, principal, eid, adv_id, False, reason)
+            _assign_single_enrollment_staff(db, principal, eid, adv_id, False, row_reason, source="EXCEL")
         )
     db.commit()
     return {"updated_count": len(updated), "items": updated}
+
+
+def list_advisor_assignment_history(
+    db: Session,
+    principal: Principal,
+    offering_id: UUID | None = None,
+    enrollment_id: UUID | None = None,
+    action: str | None = None,
+    limit: int = 100,
+) -> list[dict]:
+    if not (principal.has_role("FACULTY") or principal.has_role("ADMIN")):
+        raise DomainError(403, "FORBIDDEN", "Chỉ Khoa hoặc Quản trị viên mới được xem lịch sử phân công GVHD")
+
+    scope_cond = "TRUE" if principal.has_role("ADMIN") else faculty_scope("o")
+    conds = [
+        "a.entity = 'course_enrollments'",
+        "a.action IN ('ENROLLMENT_ADVISOR_ASSIGNED', 'ENROLLMENT_ADVISOR_REASSIGNED', 'ENROLLMENT_ADVISOR_UNASSIGNED', 'ENROLLMENT_STAFF_ASSIGNED')",
+        scope_cond,
+    ]
+    params: dict = {"actor": principal.user_id, "limit": limit}
+
+    if offering_id is not None:
+        conds.append("ce.offering_id = :oid")
+        params["oid"] = offering_id
+    if enrollment_id is not None:
+        conds.append("a.entity_id = :eid")
+        params["eid"] = enrollment_id
+    if action == "ENROLLMENT_ADVISOR_ASSIGNED":
+        conds.append(
+            "(a.action = 'ENROLLMENT_ADVISOR_ASSIGNED' OR (a.action = 'ENROLLMENT_STAFF_ASSIGNED' AND NULLIF(a.before_json->>'assigned_advisor_id', '') IS NULL))"
+        )
+    elif action == "ENROLLMENT_ADVISOR_REASSIGNED":
+        conds.append(
+            "(a.action = 'ENROLLMENT_ADVISOR_REASSIGNED' OR (a.action = 'ENROLLMENT_STAFF_ASSIGNED' AND NULLIF(a.before_json->>'assigned_advisor_id', '') IS NOT NULL))"
+        )
+    elif action == "ENROLLMENT_ADVISOR_UNASSIGNED":
+        conds.append("a.action = 'ENROLLMENT_ADVISOR_UNASSIGNED'")
+
+    rows = (
+        db.execute(
+            text(
+                f"""SELECT a.id, a.created_at, a.action, a.entity_id AS enrollment_id,
+                           a.actor_id, a.before_json, a.after_json,
+                           ce.offering_id, o.name AS offering_name,
+                           ce.student_id, sp.student_code, sp.full_name AS student_name,
+                           COALESCE(st_actor.full_name, u_actor.username::text) AS actor_name
+                    FROM audit_logs a
+                    JOIN course_enrollments ce ON ce.id = a.entity_id
+                    JOIN course_offerings o ON o.id = ce.offering_id
+                    JOIN student_profiles sp ON sp.user_id = ce.student_id
+                    LEFT JOIN users u_actor ON u_actor.id = a.actor_id
+                    LEFT JOIN staff_profiles st_actor ON st_actor.user_id = a.actor_id
+                    WHERE {' AND '.join(conds)}
+                    ORDER BY a.created_at DESC, a.id DESC
+                    LIMIT :limit"""
+            ),
+            params,
+        )
+        .mappings()
+        .all()
+    )
+
+    missing_adv_ids: set[UUID] = set()
+    parsed: list[dict] = []
+    for r in rows:
+        before_j = r["before_json"] if isinstance(r["before_json"], dict) else {}
+        after_j = r["after_json"] if isinstance(r["after_json"], dict) else {}
+        from_id = before_j.get("assigned_advisor_id")
+        to_id = after_j.get("assigned_advisor_id")
+        if from_id and not before_j.get("advisor_name"):
+            try:
+                missing_adv_ids.add(UUID(str(from_id)))
+            except ValueError:
+                pass
+        if to_id and not after_j.get("advisor_name"):
+            try:
+                missing_adv_ids.add(UUID(str(to_id)))
+            except ValueError:
+                pass
+        parsed.append({"row": r, "before": before_j, "after": after_j, "from_id": from_id, "to_id": to_id})
+
+    adv_lookup: dict[str, dict] = {}
+    if missing_adv_ids:
+        adv_rows = (
+            db.execute(
+                text(
+                    """SELECT sp.user_id, sp.staff_code, COALESCE(sp.full_name, u.username::text) AS full_name
+                       FROM staff_profiles sp
+                       JOIN users u ON u.id = sp.user_id
+                       WHERE sp.user_id = ANY(:ids)"""
+                ),
+                {"ids": list(missing_adv_ids)},
+            )
+            .mappings()
+            .all()
+        )
+        adv_lookup = {str(ar["user_id"]): dict(ar) for ar in adv_rows}
+
+    history: list[dict] = []
+    for item in parsed:
+        r = item["row"]
+        before_j = item["before"]
+        after_j = item["after"]
+        from_id = item["from_id"]
+        to_id = item["to_id"]
+
+        raw_action = r["action"]
+        if raw_action == "ENROLLMENT_STAFF_ASSIGNED":
+            norm_action = "ENROLLMENT_ADVISOR_REASSIGNED" if from_id else "ENROLLMENT_ADVISOR_ASSIGNED"
+        else:
+            norm_action = raw_action
+
+        from_info = adv_lookup.get(str(from_id), {}) if from_id else {}
+        to_info = adv_lookup.get(str(to_id), {}) if to_id else {}
+
+        history.append(
+            {
+                "id": str(r["id"]),
+                "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+                "action": norm_action,
+                "source": after_j.get("source") or "MANUAL",
+                "enrollment_id": str(r["enrollment_id"]),
+                "offering_id": str(r["offering_id"]),
+                "offering_name": r["offering_name"],
+                "student_id": str(r["student_id"]),
+                "student_code": r["student_code"],
+                "student_name": r["student_name"],
+                "actor_id": str(r["actor_id"]) if r["actor_id"] else None,
+                "actor_name": r["actor_name"],
+                "from_advisor_id": str(from_id) if from_id else None,
+                "from_advisor_name": before_j.get("advisor_name") or from_info.get("full_name"),
+                "from_advisor_code": before_j.get("advisor_staff_code") or from_info.get("staff_code"),
+                "to_advisor_id": str(to_id) if to_id else None,
+                "to_advisor_name": after_j.get("advisor_name") or to_info.get("full_name"),
+                "to_advisor_code": after_j.get("advisor_staff_code") or to_info.get("staff_code"),
+                "reason": after_j.get("reason"),
+            }
+        )
+    return history

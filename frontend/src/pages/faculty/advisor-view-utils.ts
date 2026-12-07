@@ -2,8 +2,9 @@ import type { FacultyEnrollmentRow, GpaTierCode } from '../../features/theses/ap
 import type { StaffProfile } from '../../types';
 
 export const DEFAULT_MAX_SUPERVISIONS = 15;
+export const MIN_CHANGE_REASON_LENGTH = 5;
 
-export type WorkspaceView = 'STUDENTS' | 'ADVISORS';
+export type WorkspaceView = 'STUDENTS' | 'ADVISORS' | 'HISTORY';
 export type StudentStatusFilter = 'ALL' | 'UNASSIGNED_ADVISOR' | 'ASSIGNED';
 export type TierFilter = 'ALL' | GpaTierCode;
 export type AdvisorLoadFilter = 'ALL' | 'AVAILABLE' | 'NEAR_FULL' | 'FULL' | 'EMPTY';
@@ -104,4 +105,50 @@ export function filterAdvisorsByLoad(
     if (loadFilter === 'EMPTY') return current === 0;
     return true;
   });
+}
+
+export function isValidChangeReason(reason: string | null | undefined): boolean {
+  return Boolean(reason && reason.trim().length >= MIN_CHANGE_REASON_LENGTH);
+}
+
+export function requiresChangeReasonForSingle(
+  currentAdvisorId: string | null | undefined,
+  nextAdvisorId: string | null | undefined,
+  unassign: boolean,
+): boolean {
+  if (!currentAdvisorId) return false;
+  if (unassign) return true;
+  return Boolean(nextAdvisorId && nextAdvisorId !== currentAdvisorId);
+}
+
+export function countReassignedInBulk(
+  enrollments: FacultyEnrollmentRow[],
+  selectedIds: string[],
+  targetAdvisorId: string,
+): number {
+  if (!targetAdvisorId || selectedIds.length === 0) return 0;
+  const selectedSet = new Set(selectedIds);
+  let count = 0;
+  for (const e of enrollments) {
+    if (!selectedSet.has(e.enrollment_id)) continue;
+    if (e.assigned_advisor_id && e.assigned_advisor_id !== targetAdvisorId) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function formatHistoryActionLabel(action: string): string {
+  if (action === 'ENROLLMENT_ADVISOR_ASSIGNED') return 'Phân công mới';
+  if (action === 'ENROLLMENT_ADVISOR_REASSIGNED') return 'Đổi GVHD';
+  if (action === 'ENROLLMENT_ADVISOR_UNASSIGNED') return 'Gỡ GVHD';
+  return action;
+}
+
+export function formatHistorySourceLabel(source: string | null | undefined): string {
+  if (source === 'AUTO_ASSIGN') return 'Tự động';
+  if (source === 'BULK') return 'Hàng loạt';
+  if (source === 'EXCEL') return 'Excel';
+  if (source === 'ASSIGNMENT_REASSIGN') return 'Điều chỉnh ĐATN';
+  return 'Thủ công';
 }

@@ -657,3 +657,273 @@ def test_default_max_supervisions_15_when_unset(client, db, school, create_user)
     ][0]
     assert summary_8["max_supervisions"] == 15
     assert summary_8["effective_cap"] == 8
+
+
+def test_mandatory_reason_split_audit_old_advisor_notif_and_history(
+    client, db, smtp, school, create_user
+):
+    from openpyxl import Workbook
+
+    fac0 = school["faculties"][0]["id"]
+    fac1 = school["faculties"][1]["id"]
+    faculty_user = create_user("FACULTY", faculty=fac0)
+    other_faculty_user = create_user("FACULTY", faculty=fac1)
+
+    adv1 = _create_advisor(client, school, create_user, fac0, "GV_HIS1", "TS. Lịch Sử 1", "AI, ML", 10)
+    adv2 = _create_advisor(client, school, create_user, fac0, "GV_HIS2", "ThS. Lịch Sử 2", "Web, Cloud", 10)
+
+    approve_student(client, school)
+    preview_commit(
+        client,
+        "enrollments/import",
+        {"offering_id": school["offering"]["id"], "rows": [{"student_code": "TEST_SV"}]},
+    )
+    s2 = _seed_student_with_enrollment(client, db, smtp, school, "SV_HIS2", "Nguyễn Lịch Sử 2", 3.55)
+    test_sv_eid = str(
+        db.scalar(
+            text(
+                "SELECT ce.id FROM course_enrollments ce JOIN student_profiles sp ON sp.user_id=ce.student_id WHERE sp.student_code='TEST_SV'"
+            )
+        )
+    )
+    test_sv_uid = db.scalar(text("SELECT id FROM users WHERE username='official_test_student'"))
+
+    # 1. Phân công lần đầu (chưa có GVHD) không cần nhập lý do vẫn thành công và ghi log ASSIGNED
+    login(client, faculty_user)
+    assign1 = client.patch(
+        f"{BASE}/faculty/enrollments/{test_sv_eid}/staff",
+        json={"advisor_id": str(adv1["id"])},
+    )
+    assert assign1.status_code == 200, assign1.text
+    assert assign1.json()["data"]["assigned_advisor_id"] == str(adv1["id"])
+
+    # 2. Đổi GVHD khi đã có GVHD mà thiếu/ngắn lý do -> 422 REASON_REQUIRED
+    no_reason_reassign = client.patch(
+        f"{BASE}/faculty/enrollments/{test_sv_eid}/staff",
+        json={"advisor_id": str(adv2["id"])},
+    )
+    assert no_reason_reassign.status_code == 422
+    assert no_reason_reassign.json()["error"]["code"] == "REASON_REQUIRED"
+
+    short_reason_reassign = client.patch(
+        f"{BASE}/faculty/enrollments/{test_sv_eid}/staff",
+        json={"advisor_id": str(adv2["id"]), "reason": "doi"},
+    )
+    assert short_reason_reassign.status_code == 422
+    assert short_reason_reassign.json()["error"]["code"] == "REASON_REQUIRED"
+
+    # 3. Đổi GVHD có lý do hợp lệ -> ghi log REASSIGNED, gửi thông báo GVHD cũ + GVHD mới + SV
+    ok_reassign = client.patch(
+        f"{BASE}/faculty/enrollments/{test_sv_eid}/staff",
+        json={
+            "advisor_id": str(adv2["id"]),
+            "reason": "Điều chỉnh GVHD theo đúng hướng nghiên cứu Web",
+        },
+    )
+    assert ok_reassign.status_code == 200, ok_reassign.text
+    assert ok_reassign.json()["data"]["assigned_advisor_id"] == str(adv2["id"])
+
+    old_adv_unassign_notifs = db.scalar(
+        text(
+            "SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='ADVISOR_UNASSIGNED'"
+        ),
+        {"uid": adv1["id"]},
+    )
+    assert old_adv_unassign_notifs == 1
+    stu_reassign_notifs = db.scalar(
+        text(
+            "SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='ENROLLMENT_ADVISOR_REASSIGNED'"
+        ),
+        {"uid": test_sv_uid},
+    )
+    assert stu_reassign_notifs == 1
+
+    # 4. Gỡ GVHD thiếu lý do -> 422 REASON_REQUIRED; có lý do -> ghi log UNASSIGNED & báo GVHD cũ
+    no_reason_unassign = client.patch(
+        f"{BASE}/faculty/enrollments/{test_sv_eid}/staff",
+        json={"unassign_advisor": True},
+    )
+    assert no_reason_unassign.status_code == 422
+    assert no_reason_unassign.json()["error"]["code"] == "REASON_REQUIRED"
+
+    ok_unassign = client.patch(
+        f"{BASE}/faculty/enrollments/{test_sv_eid}/staff",
+        json={
+            "unassign_advisor": True,
+            "reason": "GVHD bận công tác dài hạn, tạm gỡ chờ phân công mới",
+        },
+    )
+    assert ok_unassign.status_code == 200, ok_unassign.text
+    assert ok_unassign.json()["data"]["assigned_advisor_id"] is None
+    assert (
+        db.scalar(
+            text(
+                "SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='ADVISOR_UNASSIGNED'"
+            ),
+            {"uid": adv2["id"]},
+        )
+        == 1
+    )
+
+    # 5. Bulk assign chứa SV đã có GVHD mà không có lý do -> 422 REASON_REQUIRED và rollback toàn bộ
+    assert (
+        client.patch(
+            f"{BASE}/faculty/enrollments/{s2['enrollment_id']}/staff",
+            json={"advisor_id": str(adv1["id"])},
+        ).status_code
+        == 200
+    )
+    bulk_fail = client.post(
+        f"{BASE}/faculty/enrollments/bulk-assign",
+        json={
+            "enrollment_ids": [test_sv_eid, s2["enrollment_id"]],
+            "advisor_id": str(adv2["id"]),
+        },
+    )
+    assert bulk_fail.status_code == 422
+    assert bulk_fail.json()["error"]["code"] == "REASON_REQUIRED"
+    # Đảm bảo test_sv vẫn chưa bị gán adv2 do transaction rollback
+    assert (
+        db.scalar(
+            text("SELECT assigned_advisor_id FROM course_enrollments WHERE id=:eid"),
+            {"eid": test_sv_eid},
+        )
+        is None
+    )
+
+    bulk_ok = client.post(
+        f"{BASE}/faculty/enrollments/bulk-assign",
+        json={
+            "enrollment_ids": [test_sv_eid, s2["enrollment_id"]],
+            "advisor_id": str(adv2["id"]),
+            "reason": "Cân đối lại số lượng sinh viên theo nhóm chuyên môn",
+        },
+    )
+    assert bulk_ok.status_code == 200, bulk_ok.text
+
+    # 6. Import Excel đổi GVHD nhưng bỏ trống cột reason -> 422 IMPORT_VALIDATION_FAILED
+    bad_wb = Workbook()
+    bad_ws = bad_wb.active
+    bad_ws.title = "PhanCongGV"
+    bad_ws.append(["student_code", "advisor_staff_code", "reason"])
+    bad_ws.append(["SV_HIS2", "GV_HIS1", ""])
+    bad_buf = io.BytesIO()
+    bad_wb.save(bad_buf)
+    xl_fail = client.post(
+        f"{BASE}/faculty/enrollments/import-excel",
+        data={"offering_id": school["offering"]["id"]},
+        files={
+            "file": (
+                "missing_reason.xlsx",
+                bad_buf.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert xl_fail.status_code == 422
+    assert xl_fail.json()["error"]["code"] == "IMPORT_VALIDATION_FAILED"
+
+    # 7. Auto-assign REBALANCE chuyển SV từ adv2 -> adv1 -> ghi log REASSIGNED và báo GV cũ
+    prev_adv2_unassign = db.scalar(
+        text(
+            "SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='ADVISOR_UNASSIGNED'"
+        ),
+        {"uid": adv2["id"]},
+    )
+    rebal_res = client.post(
+        f"{BASE}/faculty/enrollments/auto-assign/commit",
+        json={
+            "offering_id": school["offering"]["id"],
+            "max_students_per_advisor": 5,
+            "mode": "REBALANCE_WITHOUT_ASSIGNMENT",
+            "excluded_advisor_ids": [],
+            "assignments": [
+                {"enrollment_id": test_sv_eid, "advisor_id": str(adv1["id"])},
+                {"enrollment_id": s2["enrollment_id"], "advisor_id": str(adv2["id"])},
+            ],
+            "reason": "Chạy phân bổ tự động cân bằng lại tải đầu học kỳ",
+        },
+    )
+    assert rebal_res.status_code == 200, rebal_res.text
+    assert (
+        db.scalar(
+            text(
+                "SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='ADVISOR_UNASSIGNED'"
+            ),
+            {"uid": adv2["id"]},
+        )
+        == prev_adv2_unassign + 1
+    )
+
+    # 8. Lịch sử phân công của Khoa + phân quyền theo Khoa + bộ lọc
+    hist_all = client.get(
+        f"{BASE}/faculty/advisor-history",
+        params={"offering_id": school["offering"]["id"]},
+    )
+    assert hist_all.status_code == 200, hist_all.text
+    items = hist_all.json()["data"]
+    actions_seen = {it["action"] for it in items}
+    assert {
+        "ENROLLMENT_ADVISOR_ASSIGNED",
+        "ENROLLMENT_ADVISOR_REASSIGNED",
+        "ENROLLMENT_ADVISOR_UNASSIGNED",
+    }.issubset(actions_seen)
+
+    hist_reassigned = client.get(
+        f"{BASE}/faculty/advisor-history",
+        params={
+            "enrollment_id": test_sv_eid,
+            "action": "ENROLLMENT_ADVISOR_REASSIGNED",
+        },
+    )
+    assert hist_reassigned.status_code == 200
+    re_items = hist_reassigned.json()["data"]
+    assert len(re_items) >= 2
+    assert any(it["source"] == "AUTO_ASSIGN" and it["from_advisor_name"] == "ThS. Lịch Sử 2" for it in re_items)
+    assert all(it["reason"] and len(it["reason"]) >= 5 for it in re_items)
+
+    # Khoa khác không được thấy lịch sử của Khoa này
+    login(client, other_faculty_user)
+    other_hist = client.get(f"{BASE}/faculty/advisor-history")
+    assert other_hist.status_code == 200
+    assert other_hist.json()["data"] == []
+
+    # 9. Đổi GVHD trên thesis_assignments bắt buộc reason & đồng bộ lịch sử
+    tid = uuid4()
+    aid = uuid4()
+    db.execute(
+        text(
+            "INSERT INTO thesis_topics(id, offering_id, title, creator_id, status) VALUES (:tid, :oid, 'Đề tài History', :cid, 'APPROVED')"
+        ),
+        {"tid": tid, "oid": school["offering"]["id"], "cid": test_sv_uid},
+    )
+    db.execute(
+        text(
+            "INSERT INTO thesis_assignments(id, enrollment_id, offering_id, topic_id, advisor_id, status, defense_eligibility) VALUES (:aid, :eid, :oid, :tid, :adv, 'ACTIVE', 'PENDING')"
+        ),
+        {"aid": aid, "eid": test_sv_eid, "oid": school["offering"]["id"], "tid": tid, "adv": adv1["id"]},
+    )
+    db.commit()
+
+    login(client, faculty_user)
+    ta_no_reason = client.patch(
+        f"{BASE}/assignments/{aid}/advisor",
+        json={"advisor_id": str(adv2["id"])},
+    )
+    assert ta_no_reason.status_code == 422
+    assert ta_no_reason.json()["error"]["code"] == "REASON_REQUIRED"
+
+    ta_ok = client.patch(
+        f"{BASE}/assignments/{aid}/advisor",
+        json={
+            "advisor_id": str(adv2["id"]),
+            "reason": "Điều chuyển giảng viên phụ trách ĐATN sang nhóm chuyên đề mới",
+        },
+    )
+    assert ta_ok.status_code == 200, ta_ok.text
+    hist_after_ta = client.get(
+        f"{BASE}/faculty/advisor-history",
+        params={"enrollment_id": test_sv_eid},
+    ).json()["data"]
+    assert hist_after_ta[0]["source"] == "ASSIGNMENT_REASSIGN"
+    assert hist_after_ta[0]["action"] == "ENROLLMENT_ADVISOR_REASSIGNED"

@@ -173,6 +173,33 @@ export interface AutoAssignCommitResponse {
   advisor_summaries: AutoAssignAdvisorSummary[];
 }
 
+export type AdvisorHistoryAction =
+  | 'ENROLLMENT_ADVISOR_ASSIGNED'
+  | 'ENROLLMENT_ADVISOR_REASSIGNED'
+  | 'ENROLLMENT_ADVISOR_UNASSIGNED';
+
+export interface AdvisorHistoryRow {
+  id: string;
+  created_at: string | null;
+  action: AdvisorHistoryAction;
+  source: string;
+  enrollment_id: string;
+  offering_id: string;
+  offering_name: string;
+  student_id: string;
+  student_code: string;
+  student_name: string;
+  actor_id: string | null;
+  actor_name: string | null;
+  from_advisor_id: string | null;
+  from_advisor_name: string | null;
+  from_advisor_code: string | null;
+  to_advisor_id: string | null;
+  to_advisor_name: string | null;
+  to_advisor_code: string | null;
+  reason: string | null;
+}
+
 export const thesesApi = {
   async listTopics() {
     const res = await apiClient.get<ApiResponse<ThesisTopic[]>>('/thesis/topics');
@@ -200,6 +227,19 @@ export const thesesApi = {
     const res = await apiClient.get<ApiResponse<FacultyEnrollmentRow[]>>(
       '/thesis/faculty/enrollments',
       { params: offeringId ? { offering_id: offeringId } : undefined },
+    );
+    return res.data.data;
+  },
+
+  async listAdvisorHistory(params?: {
+    offering_id?: string;
+    enrollment_id?: string;
+    action?: AdvisorHistoryAction;
+    limit?: number;
+  }) {
+    const res = await apiClient.get<ApiResponse<AdvisorHistoryRow[]>>(
+      '/thesis/faculty/advisor-history',
+      { params },
     );
     return res.data.data;
   },

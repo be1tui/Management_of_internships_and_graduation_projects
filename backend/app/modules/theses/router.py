@@ -179,6 +179,32 @@ def list_faculty_enrollments(
     return {"data": assignment_service.list_faculty_enrollments(db, principal, offering_id)}
 
 
+@router.get("/thesis/faculty/advisor-history")
+def list_faculty_advisor_history(
+    offering_id: UUID | None = None,
+    enrollment_id: UUID | None = None,
+    action: Literal[
+        "ENROLLMENT_ADVISOR_ASSIGNED",
+        "ENROLLMENT_ADVISOR_REASSIGNED",
+        "ENROLLMENT_ADVISOR_UNASSIGNED",
+    ]
+    | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {
+        "data": assignment_service.list_advisor_assignment_history(
+            db,
+            principal,
+            offering_id=offering_id,
+            enrollment_id=enrollment_id,
+            action=action,
+            limit=limit,
+        )
+    }
+
+
 @router.patch("/thesis/faculty/enrollments/{enrollment_id}/staff")
 def assign_enrollment_staff(
     enrollment_id: UUID,

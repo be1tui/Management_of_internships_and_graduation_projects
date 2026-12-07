@@ -4,10 +4,16 @@ import type { FacultyEnrollmentRow } from '../../features/theses/api';
 import type { StaffProfile } from '../../types';
 import {
   DEFAULT_MAX_SUPERVISIONS,
+  MIN_CHANGE_REASON_LENGTH,
   buildAdvisorTierStats,
   computeAdvisorCapacitySummary,
+  countReassignedInBulk,
   filterAdvisorsByLoad,
   filterFacultyEnrollments,
+  formatHistoryActionLabel,
+  formatHistorySourceLabel,
+  isValidChangeReason,
+  requiresChangeReasonForSingle,
   resolveAdvisorMaxCap,
 } from './advisor-view-utils.ts';
 
@@ -164,4 +170,45 @@ test('buildAdvisorTierStats aggregates academic tiers per advisor', () => {
     UNKNOWN: 1,
   });
   assert.equal(stats.size, 1);
+});
+
+test('isValidChangeReason enforces trimmed minimum length of 5 characters', () => {
+  assert.equal(MIN_CHANGE_REASON_LENGTH, 5);
+  assert.equal(isValidChangeReason(null), false);
+  assert.equal(isValidChangeReason('   '), false);
+  assert.equal(isValidChangeReason('  abc '), false);
+  assert.equal(isValidChangeReason('abcde'), true);
+  assert.equal(isValidChangeReason('GVHD bận công tác'), true);
+});
+
+test('requiresChangeReasonForSingle distinguishes first-time assign vs reassign/unassign', () => {
+  assert.equal(requiresChangeReasonForSingle(null, 'adv-1', false), false);
+  assert.equal(requiresChangeReasonForSingle(undefined, 'adv-1', false), false);
+  assert.equal(requiresChangeReasonForSingle('adv-1', 'adv-1', false), false);
+  assert.equal(requiresChangeReasonForSingle('adv-1', 'adv-2', false), true);
+  assert.equal(requiresChangeReasonForSingle('adv-1', null, true), true);
+});
+
+test('countReassignedInBulk counts only selected students changing from another advisor', () => {
+  const rows: FacultyEnrollmentRow[] = [
+    makeEnrollment({ enrollment_id: 'e1', assigned_advisor_id: null }),
+    makeEnrollment({ enrollment_id: 'e2', assigned_advisor_id: 'adv-1' }),
+    makeEnrollment({ enrollment_id: 'e3', assigned_advisor_id: 'adv-2' }),
+    makeEnrollment({ enrollment_id: 'e4', assigned_advisor_id: 'adv-1' }),
+  ];
+
+  assert.equal(countReassignedInBulk(rows, ['e1', 'e2', 'e3'], 'adv-2'), 1);
+  assert.equal(countReassignedInBulk(rows, ['e1', 'e3'], 'adv-2'), 0);
+  assert.equal(countReassignedInBulk(rows, ['e2', 'e4'], 'adv-2'), 2);
+});
+
+test('history formatters translate actions and sources to readable Vietnamese', () => {
+  assert.equal(formatHistoryActionLabel('ENROLLMENT_ADVISOR_ASSIGNED'), 'Phân công mới');
+  assert.equal(formatHistoryActionLabel('ENROLLMENT_ADVISOR_REASSIGNED'), 'Đổi GVHD');
+  assert.equal(formatHistoryActionLabel('ENROLLMENT_ADVISOR_UNASSIGNED'), 'Gỡ GVHD');
+
+  assert.equal(formatHistorySourceLabel('AUTO_ASSIGN'), 'Tự động');
+  assert.equal(formatHistorySourceLabel('EXCEL'), 'Excel');
+  assert.equal(formatHistorySourceLabel('BULK'), 'Hàng loạt');
+  assert.equal(formatHistorySourceLabel('MANUAL'), 'Thủ công');
 });
