@@ -825,7 +825,7 @@ def commit_auto_assign(db: Session, principal: Principal, payload) -> dict:
     advisor_uuids = sorted({UUID(aid) for aid in planned_by_eid.values()})
     if advisor_uuids:
         db.execute(
-            text("SELECT user_id FROM staff_profiles WHERE user_id = ANY(:aids) ORDER BY user_id FOR SHARE"),
+            text("SELECT user_id FROM staff_profiles WHERE user_id = ANY(:aids) ORDER BY user_id FOR NO KEY UPDATE"),
             {"aids": advisor_uuids},
         ).all()
         advisors = _load_faculty_advisors(db, offering["faculty_id"], offering["id"])

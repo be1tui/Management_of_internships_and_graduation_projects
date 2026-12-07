@@ -165,7 +165,7 @@ def reassign_advisor(db, principal, assignment_id, payload):
             text(
                 """SELECT sp.user_id, sp.faculty_id, sp.max_supervisions, u.status user_status
                 FROM staff_profiles sp JOIN users u ON u.id = sp.user_id
-                WHERE sp.user_id=:aid FOR SHARE OF sp"""
+                WHERE sp.user_id=:aid FOR NO KEY UPDATE OF sp"""
             ),
             {"aid": payload.advisor_id},
         )
@@ -223,41 +223,41 @@ def reassign_advisor(db, principal, assignment_id, payload):
     old_adv = _fetch_advisor_brief(db, before["advisor_id"])
     new_adv = _fetch_advisor_brief(db, payload.advisor_id)
 
-    db.execute(
-        text(
-            """UPDATE thesis_assignments
-               SET advisor_id=:aid,
-                   defense_eligibility = CASE WHEN defense_eligibility = 'NOT_READY' THEN 'PENDING' ELSE defense_eligibility END,
-                   eligibility_reason = CASE WHEN defense_eligibility = 'NOT_READY' THEN NULL ELSE eligibility_reason END,
-                   eligibility_decided_by = CASE WHEN defense_eligibility = 'NOT_READY' THEN NULL ELSE eligibility_decided_by END,
-                   eligibility_decided_at = CASE WHEN defense_eligibility = 'NOT_READY' THEN NULL ELSE eligibility_decided_at END,
-                   updated_at=now()
-               WHERE id=:id"""
-        ),
-        {"id": assignment_id, "aid": payload.advisor_id},
-    )
-    db.execute(
-        text("UPDATE course_enrollments SET assigned_advisor_id=:aid, updated_at=now() WHERE id=:eid"),
-        {"eid": before["enrollment_id"], "aid": payload.advisor_id},
-    )
-    db.execute(
-        text(
-            """UPDATE topic_proposals
-               SET advisor_id=:aid,
-                   status = CASE WHEN status = 'ADVISOR_APPROVED' THEN 'SUBMITTED' ELSE status END,
-                   advisor_feedback = CASE
-                       WHEN status = 'CHANGES_REQUESTED'
-                            AND NULLIF(BTRIM(advisor_feedback), '') IS NOT NULL
-                            AND advisor_feedback NOT LIKE '[Góp ý từ GVHD trước]:%'
-                       THEN '[Góp ý từ GVHD trước]: ' || advisor_feedback
-                       ELSE advisor_feedback
-                   END,
-                   updated_at=now()
-               WHERE enrollment_id=:eid AND status NOT IN ('APPROVED','REJECTED','WITHDRAWN')"""
-        ),
-        {"eid": before["enrollment_id"], "aid": payload.advisor_id},
-    )
     if payload.advisor_id != before["advisor_id"]:
+        db.execute(
+            text(
+                """UPDATE thesis_assignments
+                   SET advisor_id=:aid,
+                       defense_eligibility = CASE WHEN defense_eligibility = 'NOT_READY' THEN 'PENDING' ELSE defense_eligibility END,
+                       eligibility_reason = CASE WHEN defense_eligibility = 'NOT_READY' THEN NULL ELSE eligibility_reason END,
+                       eligibility_decided_by = CASE WHEN defense_eligibility = 'NOT_READY' THEN NULL ELSE eligibility_decided_by END,
+                       eligibility_decided_at = CASE WHEN defense_eligibility = 'NOT_READY' THEN NULL ELSE eligibility_decided_at END,
+                       updated_at=now()
+                   WHERE id=:id"""
+            ),
+            {"id": assignment_id, "aid": payload.advisor_id},
+        )
+        db.execute(
+            text("UPDATE course_enrollments SET assigned_advisor_id=:aid, updated_at=now() WHERE id=:eid"),
+            {"eid": before["enrollment_id"], "aid": payload.advisor_id},
+        )
+        db.execute(
+            text(
+                """UPDATE topic_proposals
+                   SET advisor_id=:aid,
+                       status = CASE WHEN status = 'ADVISOR_APPROVED' THEN 'SUBMITTED' ELSE status END,
+                       advisor_feedback = CASE
+                           WHEN status = 'CHANGES_REQUESTED'
+                                AND NULLIF(BTRIM(advisor_feedback), '') IS NOT NULL
+                                AND advisor_feedback NOT LIKE '[Góp ý từ GVHD trước]:%'
+                           THEN '[Góp ý từ GVHD trước]: ' || advisor_feedback
+                           ELSE advisor_feedback
+                       END,
+                       updated_at=now()
+                   WHERE enrollment_id=:eid AND status NOT IN ('APPROVED','REJECTED','WITHDRAWN')"""
+            ),
+            {"eid": before["enrollment_id"], "aid": payload.advisor_id},
+        )
         old_name = old_adv["full_name"] if old_adv else "GVHD trước"
         new_name = new_adv["full_name"] if new_adv else "GVHD mới"
         _notify(
@@ -609,7 +609,7 @@ def _validate_staff_role(
                           u.status AS user_status
                    FROM staff_profiles sp
                    JOIN users u ON u.id = sp.user_id
-                   WHERE sp.user_id = :uid FOR SHARE OF sp"""
+                   WHERE sp.user_id = :uid FOR NO KEY UPDATE OF sp"""
             ),
             {"uid": user_id},
         )
@@ -1395,6 +1395,7 @@ def import_enrollment_staff_excel(
 
     errors: list[dict] = []
     planned: list[tuple[UUID, UUID, str | None]] = []
+    seen_eids: set[str] = set()
 
     def _get(r, key: str) -> str:
         idx = col_idx.get(key)
@@ -1440,8 +1441,22 @@ def import_enrollment_staff_excel(
 
         ce_row = matches[0]
         eid_str = str(ce_row["enrollment_id"])
+        if eid_str in seen_eids:
+            errors.append(
+                {
+                    "row": line_no,
+                    "student_code": scode,
+                    "message": "Sinh viên bị lặp lại nhiều dòng trong file Excel",
+                }
+            )
+            continue
+        seen_eids.add(eid_str)
 
         adv = staff_by_code.get(adv_code.lower())
+        old_adv_key = str(ce_row["assigned_advisor_id"]) if ce_row.get("assigned_advisor_id") else None
+        if adv and old_adv_key and str(adv["user_id"]) == old_adv_key:
+            continue
+
         if not adv or adv["user_status"] != "ACTIVE":
             errors.append(
                 {
@@ -1477,7 +1492,6 @@ def import_enrollment_staff_excel(
         target_adv_id: UUID = adv["user_id"]
 
         adv_key = str(target_adv_id)
-        old_adv_key = str(ce_row["assigned_advisor_id"]) if ce_row.get("assigned_advisor_id") else None
         if old_adv_key and old_adv_key != adv_key:
             try:
                 _assert_advisor_change_allowed(db, UUID(eid_str), is_unassign=False)
@@ -1525,7 +1539,14 @@ def import_enrollment_staff_excel(
         )
 
     if not planned:
-        raise DomainError(422, "EMPTY_IMPORT", "Không có dòng nào có dữ liệu phân công GVHD để cập nhật")
+        raise DomainError(422, "EMPTY_IMPORT", "Không có thay đổi phân công GVHD nào cần cập nhật")
+
+    target_advisor_uuids = sorted({adv_id for _, adv_id, _ in planned})
+    if target_advisor_uuids:
+        db.execute(
+            text("SELECT user_id FROM staff_profiles WHERE user_id = ANY(:aids) ORDER BY user_id FOR NO KEY UPDATE"),
+            {"aids": target_advisor_uuids},
+        ).all()
 
     updated = []
     for eid, adv_id, row_reason in planned:

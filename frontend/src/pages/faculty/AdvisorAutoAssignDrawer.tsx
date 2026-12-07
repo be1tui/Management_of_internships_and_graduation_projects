@@ -288,10 +288,16 @@ export function AdvisorAutoAssignDrawer({
     previewData && previewData.proposals.length > 0 && !hasOverCapacityOverride,
   );
 
+  const clearPreview = () => {
+    setPreviewData(null);
+    setPreviewOverrides({});
+  };
+
   const toggleExcludedAdvisor = (advisorId: string) => {
     setExcludedAdvisorIds((prev) =>
       prev.includes(advisorId) ? prev.filter((id) => id !== advisorId) : [...prev, advisorId],
     );
+    clearPreview();
   };
 
   return (
@@ -383,7 +389,7 @@ export function AdvisorAutoAssignDrawer({
                         onChange={(e) => {
                           setAutoOfferingId(e.target.value);
                           setExcludedAdvisorIds([]);
-                          setPreviewData(null);
+                          clearPreview();
                         }}
                         className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100"
                       >
@@ -409,6 +415,7 @@ export function AdvisorAutoAssignDrawer({
                           onChange={(e) => {
                             const val = Math.max(1, Math.min(100, Number(e.target.value) || 1));
                             setMaxPerAdvisor(val);
+                            clearPreview();
                           }}
                           className="w-20 h-8 text-center font-semibold tabular-nums"
                         />
@@ -418,7 +425,10 @@ export function AdvisorAutoAssignDrawer({
                         min={1}
                         max={20}
                         value={Math.min(20, maxPerAdvisor)}
-                        onChange={(e) => setMaxPerAdvisor(Number(e.target.value))}
+                        onChange={(e) => {
+                          setMaxPerAdvisor(Number(e.target.value));
+                          clearPreview();
+                        }}
                         className="w-full accent-slate-900 dark:accent-indigo-500 cursor-pointer"
                       />
                       <div className="flex justify-between text-[11px] text-slate-400 tabular-nums">
@@ -513,16 +523,20 @@ export function AdvisorAutoAssignDrawer({
                       <button
                         type="button"
                         className="font-medium text-indigo-600 hover:underline dark:text-indigo-400 cursor-pointer"
-                        onClick={() => setExcludedAdvisorIds([])}
+                        onClick={() => {
+                          setExcludedAdvisorIds([]);
+                          clearPreview();
+                        }}
                       >
                         Chọn tất cả
                       </button>
                       <button
                         type="button"
                         className="font-medium text-slate-500 hover:underline cursor-pointer"
-                        onClick={() =>
-                          setExcludedAdvisorIds(autoOfferingAdvisors.map((a) => a.user_id))
-                        }
+                        onClick={() => {
+                          setExcludedAdvisorIds(autoOfferingAdvisors.map((a) => a.user_id));
+                          clearPreview();
+                        }}
                       >
                         Bỏ chọn
                       </button>

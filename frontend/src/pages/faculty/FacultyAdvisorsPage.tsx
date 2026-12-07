@@ -276,11 +276,14 @@ export function FacultyAdvisorsPage() {
         variant: 'success',
       });
       setPendingReason(null);
-      if (selected?.enrollment_id === updated.enrollment_id) {
-        setSelected(updated);
-        setNextAdvisorId(updated.assigned_advisor_id ?? '');
-        setDrawerReason('');
-      }
+      setSelected((prev) => {
+        if (prev?.enrollment_id === updated.enrollment_id) {
+          setNextAdvisorId(updated.assigned_advisor_id ?? '');
+          setDrawerReason('');
+          return updated;
+        }
+        return prev;
+      });
       invalidateAll();
     },
     onError: (err) => {
@@ -317,6 +320,16 @@ export function FacultyAdvisorsPage() {
       setSelectedIds([]);
       setBulkAdvisorId('');
       setPendingReason(null);
+      setSelected((prev) => {
+        if (!prev) return prev;
+        const matched = rows.find((r) => r.enrollment_id === prev.enrollment_id);
+        if (matched) {
+          setNextAdvisorId(matched.assigned_advisor_id ?? '');
+          setDrawerReason('');
+          return matched;
+        }
+        return prev;
+      });
       invalidateAll();
     },
     onError: (err) => {
@@ -695,7 +708,10 @@ export function FacultyAdvisorsPage() {
       header: 'Định mức & Tải',
       sortable: true,
       sortValue: (a) => a.current_supervisions ?? 0,
-      exportValue: (a) => `${a.current_supervisions ?? 0}/${resolveAdvisorMaxCap(a.max_supervisions)}`,
+      exportValue: (a) =>
+        offeringFilter !== 'ALL'
+          ? `${a.offering_supervisions ?? 0} đợt này (${a.current_supervisions ?? 0}/${resolveAdvisorMaxCap(a.max_supervisions)} tổng mở)`
+          : `${a.current_supervisions ?? 0}/${resolveAdvisorMaxCap(a.max_supervisions)}`,
       render: (a) => {
         const current = a.current_supervisions ?? 0;
         const maxCap = resolveAdvisorMaxCap(a.max_supervisions);
@@ -703,23 +719,42 @@ export function FacultyAdvisorsPage() {
         const ratio = maxCap > 0 ? current / maxCap : 0;
         const pct = Math.min(100, Math.round(ratio * 100));
         return (
-          <div className="w-36 space-y-1.5 text-xs">
-            <div className="flex items-center justify-between gap-2 tabular-nums">
-              <span
-                className={`font-semibold ${
-                  ratio >= 1
-                    ? 'text-rose-600 dark:text-rose-400'
-                    : ratio >= 0.85
-                      ? 'text-amber-600 dark:text-amber-400'
-                      : 'text-slate-900 dark:text-slate-100'
-                }`}
-              >
-                {current} / {maxCap} SV
-              </span>
-              <span className="text-[11px] text-slate-500">
-                {remaining > 0 ? `Còn ${remaining} chỗ` : 'Đủ định mức'}
-              </span>
-            </div>
+          <div className="w-44 space-y-1.5 text-xs">
+            {offeringFilter !== 'ALL' ? (
+              <div className="flex items-center justify-between gap-2 tabular-nums">
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  Đợt này: {a.offering_supervisions ?? 0} SV
+                </span>
+                <span
+                  className={`text-[11px] font-medium ${
+                    ratio >= 1
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : ratio >= 0.85
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  Tổng mở: {current}/{maxCap}
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 tabular-nums">
+                <span
+                  className={`font-semibold ${
+                    ratio >= 1
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : ratio >= 0.85
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-slate-900 dark:text-slate-100'
+                  }`}
+                >
+                  {current} / {maxCap} SV
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  {remaining > 0 ? `Còn ${remaining} chỗ` : 'Đủ định mức'}
+                </span>
+              </div>
+            )}
             <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
               <div
                 className={`h-full transition-all ${

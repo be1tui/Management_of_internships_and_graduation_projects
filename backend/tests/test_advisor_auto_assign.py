@@ -1330,3 +1330,156 @@ def test_audit_10_items_scope_closed_offering_locks_and_approval_events(
     )
     assert locked_fg.status_code == 409
     assert locked_fg.json()["error"]["code"] == "FINAL_GRADE_LOCKED"
+
+
+def test_excel_skip_unchanged_duplicate_student_and_same_advisor_reassign_noop(
+    client, db, smtp, school, create_user
+):
+    from pathlib import Path
+
+    from openpyxl import Workbook
+
+    fac0 = school["faculties"][0]["id"]
+    faculty_user = create_user("FACULTY", faculty=fac0)
+    adv1 = _create_advisor(client, school, create_user, fac0, "GV_EX1", "TS. GV Excel 1", "AI", 10)
+    adv2 = _create_advisor(client, school, create_user, fac0, "GV_EX2", "TS. GV Excel 2", "Web", 10)
+
+    sv1 = _seed_student_with_enrollment(client, db, smtp, school, "SV_EX1", "Nguyễn Excel 1", 3.5)
+    _seed_student_with_enrollment(client, db, smtp, school, "SV_EX2", "Trần Excel 2", 3.2)
+
+    login(client, faculty_user)
+    # Gán sẵn SV_EX1 -> GV_EX1
+    r_init = client.patch(
+        f"{BASE}/faculty/enrollments/{sv1['enrollment_id']}/staff",
+        json={"advisor_id": str(adv1["id"])},
+    )
+    assert r_init.status_code == 200, r_init.text
+
+    # 1. Import Excel gồm 1 dòng giữ nguyên (SV_EX1 -> GV_EX1, không cần reason) + 1 dòng mới (SV_EX2 -> GV_EX2)
+    #    -> updated_count phải == 1 (không đếm nhầm dòng giữ nguyên)
+    wb_mix = Workbook()
+    ws_mix = wb_mix.active
+    ws_mix.title = "PhanCongGV"
+    ws_mix.append(["student_code", "advisor_staff_code", "reason"])
+    ws_mix.append(["SV_EX1", "GV_EX1", ""])
+    ws_mix.append(["SV_EX2", "GV_EX2", ""])
+    buf_mix = io.BytesIO()
+    wb_mix.save(buf_mix)
+    res_mix = client.post(
+        f"{BASE}/faculty/enrollments/import-excel",
+        data={"offering_id": school["offering"]["id"]},
+        files={
+            "file": (
+                "mix.xlsx",
+                buf_mix.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert res_mix.status_code == 200, res_mix.text
+    assert res_mix.json()["data"]["updated_count"] == 1
+    assert len(res_mix.json()["data"]["items"]) == 1
+    assert res_mix.json()["data"]["items"][0]["student_code"] == "SV_EX2"
+    assert res_mix.json()["data"]["items"][0]["assigned_advisor_id"] == str(adv2["id"])
+
+    # 2. Import lại file Excel chỉ gồm các dòng giữ nguyên GVHD cũ -> 422 EMPTY_IMPORT
+    wb_same = Workbook()
+    ws_same = wb_same.active
+    ws_same.title = "PhanCongGV"
+    ws_same.append(["student_code", "advisor_staff_code", "reason"])
+    ws_same.append(["SV_EX1", "GV_EX1", ""])
+    ws_same.append(["SV_EX2", "GV_EX2", ""])
+    buf_same = io.BytesIO()
+    wb_same.save(buf_same)
+    res_same = client.post(
+        f"{BASE}/faculty/enrollments/import-excel",
+        data={"offering_id": school["offering"]["id"]},
+        files={
+            "file": (
+                "same.xlsx",
+                buf_same.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert res_same.status_code == 422
+    assert res_same.json()["error"]["code"] == "EMPTY_IMPORT"
+
+    # 3. Import Excel có 2 dòng trùng student_code (SV_EX1 xuất hiện 2 lần) -> 422 IMPORT_VALIDATION_FAILED
+    wb_dup = Workbook()
+    ws_dup = wb_dup.active
+    ws_dup.title = "PhanCongGV"
+    ws_dup.append(["student_code", "advisor_staff_code", "reason"])
+    ws_dup.append(["SV_EX1", "GV_EX1", ""])
+    ws_dup.append(["SV_EX1", "GV_EX2", "Đổi thử sang GV2"])
+    buf_dup = io.BytesIO()
+    wb_dup.save(buf_dup)
+    res_dup = client.post(
+        f"{BASE}/faculty/enrollments/import-excel",
+        data={"offering_id": school["offering"]["id"]},
+        files={
+            "file": (
+                "dup.xlsx",
+                buf_dup.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert res_dup.status_code == 422
+    dup_err = res_dup.json()["error"]
+    assert dup_err["code"] == "IMPORT_VALIDATION_FAILED"
+    assert any("lặp lại nhiều dòng" in e["message"] for e in dup_err["details"]["errors"])
+    # Đảm bảo SV_EX1 vẫn giữ nguyên GV_EX1 (không commit dở dang)
+    cur_adv_sv1 = db.scalar(
+        text("SELECT assigned_advisor_id FROM course_enrollments WHERE id=:eid"),
+        {"eid": sv1["enrollment_id"]},
+    )
+    assert str(cur_adv_sv1) == str(adv1["id"])
+
+    # 4. PATCH /thesis/assignments/{id}/advisor với ĐÚNG GVHD cũ không được reset NOT_READY -> PENDING
+    tid = uuid4()
+    aid = uuid4()
+    db.execute(
+        text(
+            "INSERT INTO thesis_topics(id, offering_id, title, creator_id, status) VALUES (:tid, :oid, 'Đề tài Same Advisor', :cid, 'APPROVED')"
+        ),
+        {"tid": tid, "oid": school["offering"]["id"], "cid": sv1["user_id"]},
+    )
+    db.execute(
+        text(
+            """INSERT INTO thesis_assignments(
+                   id, enrollment_id, offering_id, topic_id, advisor_id, status,
+                   defense_eligibility, eligibility_reason, eligibility_decided_by, eligibility_decided_at
+               ) VALUES (:aid, :eid, :oid, :tid, :adv, 'ACTIVE', 'NOT_READY', 'Chưa đạt tiến độ', :dec, now())"""
+        ),
+        {
+            "aid": aid,
+            "eid": sv1["enrollment_id"],
+            "oid": school["offering"]["id"],
+            "tid": tid,
+            "adv": adv1["id"],
+            "dec": adv1["id"],
+        },
+    )
+    db.commit()
+
+    res_noop = client.patch(
+        f"{BASE}/assignments/{aid}/advisor",
+        json={"advisor_id": str(adv1["id"])},
+    )
+    assert res_noop.status_code == 200, res_noop.text
+    ta_after = db.execute(
+        text("SELECT defense_eligibility, eligibility_reason, eligibility_decided_by FROM thesis_assignments WHERE id=:aid"),
+        {"aid": aid},
+    ).mappings().first()
+    assert ta_after["defense_eligibility"] == "NOT_READY"
+    assert ta_after["eligibility_reason"] == "Chưa đạt tiến độ"
+    assert str(ta_after["eligibility_decided_by"]) == str(adv1["id"])
+
+    # 5. Đảm bảo khóa ghi staff_profiles dùng FOR NO KEY UPDATE (không còn FOR SHARE gây race condition)
+    theses_dir = Path(__file__).resolve().parents[1] / "app" / "modules" / "theses"
+    for fname in ("assignment_service.py", "auto_assign_service.py"):
+        src = (theses_dir / fname).read_text(encoding="utf-8")
+        assert "FOR SHARE" not in src, f"Còn FOR SHARE trong {fname}"
+        assert "FOR NO KEY UPDATE" in src, f"Thiếu FOR NO KEY UPDATE trong {fname}"
+
