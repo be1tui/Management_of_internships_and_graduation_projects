@@ -1,24 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import * as Dialog from '@radix-ui/react-dialog';
 import {
-  AlertTriangle,
-  CheckCircle2,
   CheckSquare,
+  ChevronDown,
   Download,
   Eye,
   FileSpreadsheet,
   FileText,
-  Sparkles,
   UserCheck,
   UserMinus,
   Users,
-  X,
 } from 'lucide-react';
 import {
   thesesApi,
-  type AutoAssignMode,
-  type AutoAssignPreviewResponse,
   type FacultyEnrollmentRow,
   type GpaTierCode,
 } from '../../features/theses/api';
@@ -32,40 +26,16 @@ import { EntityDrawer } from '../../components/common/EntityDrawer';
 import { FilePreview } from '../../components/files/FilePreview';
 import { DataTable, type DataColumn } from '../../components/data-table/DataTable';
 import { Button } from '../../components/ui/button';
-import { Card, CardContent, CardHeader } from '../../components/ui/card';
-import { FormField, Input, Select } from '../../components/ui/input';
+import { FormField, Select } from '../../components/ui/input';
+import {
+  AdvisorAutoAssignDrawer,
+  AiSparkleIcon,
+  TierPill,
+  type OfferingOption,
+} from './AdvisorAutoAssignDrawer';
 
 type FilterMode = 'ALL' | 'UNASSIGNED_ADVISOR' | 'ASSIGNED';
 type TierFilter = 'ALL' | GpaTierCode;
-
-const TIER_BADGE_STYLE: Record<GpaTierCode, string> = {
-  EXCELLENT: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
-  GOOD: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300',
-  FAIR: 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300',
-  AVERAGE: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
-  WEAK: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300',
-  UNKNOWN: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-};
-
-const TIER_LABEL: Record<GpaTierCode, string> = {
-  EXCELLENT: 'Xuất sắc',
-  GOOD: 'Giỏi',
-  FAIR: 'Khá',
-  AVERAGE: 'Trung bình',
-  WEAK: 'Yếu',
-  UNKNOWN: 'Chưa cập nhật',
-};
-
-function TierPill({ tier, label }: { tier?: GpaTierCode; label?: string }) {
-  const code = tier ?? 'UNKNOWN';
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${TIER_BADGE_STYLE[code]}`}
-    >
-      {label ?? TIER_LABEL[code]}
-    </span>
-  );
-}
 
 export function FacultyAdvisorsPage() {
   const { toast } = useToast();
@@ -76,16 +46,12 @@ export function FacultyAdvisorsPage() {
   const [tierFilter, setTierFilter] = useState<TierFilter>('ALL');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkAdvisorId, setBulkAdvisorId] = useState<string>('');
+  const [aiDrawerOpen, setAiDrawerOpen] = useState<boolean>(false);
+  const [excelMenuOpen, setExcelMenuOpen] = useState<boolean>(false);
+  const [recentlyAiIds, setRecentlyAiIds] = useState<string[]>([]);
+  const [inlineSavingId, setInlineSavingId] = useState<string | null>(null);
 
-  // Auto-assign controls
-  const [autoOfferingId, setAutoOfferingId] = useState<string>('');
-  const [maxPerAdvisor, setMaxPerAdvisor] = useState<string>('10');
-  const [autoMode, setAutoMode] = useState<AutoAssignMode>('UNASSIGNED_ONLY');
-  const [excludedAdvisorIds, setExcludedAdvisorIds] = useState<string[]>([]);
-  const [previewData, setPreviewData] = useState<AutoAssignPreviewResponse | null>(null);
-  const [previewOverrides, setPreviewOverrides] = useState<Record<string, string>>({});
-
-  // Single drawer & advisor detail drawer
+  // Drawers
   const [selected, setSelected] = useState<FacultyEnrollmentRow | null>(null);
   const [nextAdvisorId, setNextAdvisorId] = useState<string>('');
   const [advisorDetail, setAdvisorDetail] = useState<StaffProfile | null>(null);
@@ -110,8 +76,8 @@ export function FacultyAdvisorsPage() {
     queryFn: () => thesesApi.listAdvisors(offeringFilter === 'ALL' ? undefined : offeringFilter),
   });
 
-  const offerings = useMemo(() => {
-    const map = new Map<string, { id: string; label: string; faculty_id: string }>();
+  const offerings = useMemo<OfferingOption[]>(() => {
+    const map = new Map<string, OfferingOption>();
     for (const e of allEnrollments) {
       if (!map.has(e.offering_id)) {
         map.set(e.offering_id, {
@@ -124,17 +90,13 @@ export function FacultyAdvisorsPage() {
     return Array.from(map.values());
   }, [allEnrollments]);
 
-  useEffect(() => {
-    if (!autoOfferingId && offerings.length > 0) {
-      setAutoOfferingId(offerings[0].id);
-    }
-  }, [autoOfferingId, offerings]);
-
-  const { data: autoOfferingAdvisors = [] } = useQuery({
-    queryKey: ['thesis-advisors', 'auto', autoOfferingId],
-    queryFn: () => thesesApi.listAdvisors(autoOfferingId),
-    enabled: Boolean(autoOfferingId),
-  });
+  const kpiStats = useMemo(() => {
+    const total = enrollments.length;
+    const assigned = enrollments.filter((e) => Boolean(e.assigned_advisor_id)).length;
+    const unassigned = total - assigned;
+    const pct = total > 0 ? Math.round((assigned / total) * 100) : 0;
+    return { total, assigned, unassigned, pct };
+  }, [enrollments]);
 
   const advisorTierStats = useMemo(() => {
     const map = new Map<string, Record<GpaTierCode, number>>();
@@ -148,8 +110,7 @@ export function FacultyAdvisorsPage() {
         WEAK: 0,
         UNKNOWN: 0,
       };
-      const tier = e.gpa_tier ?? 'UNKNOWN';
-      current[tier] += 1;
+      current[e.gpa_tier ?? 'UNKNOWN'] += 1;
       map.set(e.assigned_advisor_id, current);
     }
     return map;
@@ -193,6 +154,41 @@ export function FacultyAdvisorsPage() {
     },
   });
 
+  const inlineAssignMutation = useMutation({
+    mutationFn: ({
+      enrollmentId,
+      advisorId,
+    }: {
+      enrollmentId: string;
+      advisorId: string;
+    }) => {
+      setInlineSavingId(enrollmentId);
+      return thesesApi.assignEnrollmentStaff(
+        enrollmentId,
+        advisorId ? { advisor_id: advisorId } : { unassign_advisor: true },
+      );
+    },
+    onSuccess: (updated) => {
+      toast({
+        title: updated.assigned_advisor_id
+          ? `Đã gán GVHD cho ${updated.student_name}`
+          : `Đã gỡ GVHD của ${updated.student_name}`,
+        variant: 'success',
+      });
+      invalidateAll();
+    },
+    onError: (err) => {
+      toast({
+        title: 'Không thể phân công nhanh',
+        description: extractApiErrorMessage(err),
+        variant: 'error',
+      });
+    },
+    onSettled: () => {
+      setInlineSavingId(null);
+    },
+  });
+
   const bulkAssignMutation = useMutation({
     mutationFn: () => {
       if (selectedIds.length === 0) {
@@ -212,77 +208,12 @@ export function FacultyAdvisorsPage() {
         variant: 'success',
       });
       setSelectedIds([]);
+      setBulkAdvisorId('');
       invalidateAll();
     },
     onError: (err) => {
       toast({
         title: 'Lỗi phân công hàng loạt',
-        description: extractApiErrorMessage(err),
-        variant: 'error',
-      });
-    },
-  });
-
-  const previewAutoMutation = useMutation({
-    mutationFn: () => {
-      const parsedCap = Number(maxPerAdvisor);
-      if (!autoOfferingId) {
-        throw new Error('Vui lòng chọn đợt học phần.');
-      }
-      if (!Number.isInteger(parsedCap) || parsedCap < 1 || parsedCap > 100) {
-        throw new Error('Số SV tối đa / 1 GVHD phải là số nguyên từ 1 đến 100.');
-      }
-      return thesesApi.previewAutoAssign({
-        offering_id: autoOfferingId,
-        max_students_per_advisor: parsedCap,
-        mode: autoMode,
-        excluded_advisor_ids: excludedAdvisorIds,
-      });
-    },
-    onSuccess: (data) => {
-      setPreviewData(data);
-      const initialMap: Record<string, string> = {};
-      for (const p of data.proposals) {
-        initialMap[p.enrollment_id] = p.advisor_id;
-      }
-      setPreviewOverrides(initialMap);
-    },
-    onError: (err) => {
-      toast({
-        title: 'Không thể chạy phân công tự động',
-        description: extractApiErrorMessage(err),
-        variant: 'error',
-      });
-    },
-  });
-
-  const commitAutoMutation = useMutation({
-    mutationFn: () => {
-      if (!previewData) throw new Error('Không có dữ liệu xem trước.');
-      return thesesApi.commitAutoAssign({
-        offering_id: previewData.offering_id,
-        max_students_per_advisor: previewData.max_students_per_advisor,
-        mode: previewData.mode,
-        excluded_advisor_ids: previewData.excluded_advisor_ids,
-        assignments: previewData.proposals.map((p) => ({
-          enrollment_id: p.enrollment_id,
-          advisor_id: previewOverrides[p.enrollment_id] ?? p.advisor_id,
-        })),
-      });
-    },
-    onSuccess: (res) => {
-      toast({
-        title: `Đã lưu phân công GVHD cho ${res.updated_count} sinh viên`,
-        description: 'Hệ thống đã cập nhật phân công, ghi nhật ký và gửi thông báo.',
-        variant: 'success',
-      });
-      setPreviewData(null);
-      setPreviewOverrides({});
-      invalidateAll();
-    },
-    onError: (err) => {
-      toast({
-        title: 'Không thể lưu phân công tự động',
         description: extractApiErrorMessage(err),
         variant: 'error',
       });
@@ -339,43 +270,6 @@ export function FacultyAdvisorsPage() {
     },
   });
 
-  // Live recomputed advisor distribution inside preview modal (reflecting manual overrides)
-  const livePreviewAdvisors = useMemo(() => {
-    if (!previewData) return [];
-    const baseMap = new Map(
-      previewData.advisor_summaries.map((a) => [
-        a.advisor_id,
-        {
-          ...a,
-          assigned_new_count: 0,
-          total_in_offering: a.existing_count,
-          tier_counts: { ...a.tier_counts },
-        },
-      ]),
-    );
-    // Subtract initially proposed counts so we recompute from fixed baseline + current overrides
-    for (const p of previewData.proposals) {
-      const orig = baseMap.get(p.advisor_id);
-      if (orig) {
-        orig.tier_counts[p.gpa_tier] = Math.max(0, orig.tier_counts[p.gpa_tier] - 1);
-      }
-    }
-    for (const p of previewData.proposals) {
-      const targetId = previewOverrides[p.enrollment_id] ?? p.advisor_id;
-      const target = baseMap.get(targetId);
-      if (target) {
-        target.assigned_new_count += 1;
-        target.total_in_offering += 1;
-        target.tier_counts[p.gpa_tier] += 1;
-      }
-    }
-    return Array.from(baseMap.values());
-  }, [previewData, previewOverrides]);
-
-  const hasOverCapacityOverride = livePreviewAdvisors.some(
-    (a) => !a.excluded && a.total_in_offering > a.effective_cap,
-  );
-
   const toggleOne = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
@@ -384,12 +278,6 @@ export function FacultyAdvisorsPage() {
     const visibleIds = filteredEnrollments.map((r) => r.enrollment_id);
     const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
     setSelectedIds(allSelected ? [] : visibleIds);
-  };
-
-  const toggleExcludedAdvisor = (advisorId: string) => {
-    setExcludedAdvisorIds((prev) =>
-      prev.includes(advisorId) ? prev.filter((id) => id !== advisorId) : [...prev, advisorId],
-    );
   };
 
   const columns: DataColumn<FacultyEnrollmentRow>[] = [
@@ -411,8 +299,15 @@ export function FacultyAdvisorsPage() {
       header: 'Sinh viên',
       sortable: true,
       render: (r) => (
-        <div>
-          <p className="font-medium text-slate-900 dark:text-slate-100">{r.student_name}</p>
+        <div className="space-y-0.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="font-medium text-slate-900 dark:text-slate-100">{r.student_name}</p>
+            {recentlyAiIds.includes(r.enrollment_id) && (
+              <span className="rounded-full bg-indigo-100 dark:bg-indigo-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+                Mới gán AI
+              </span>
+            )}
+          </div>
           <p className="text-xs text-slate-500">
             {r.student_code} {r.class_code ? `· ${r.class_code}` : ''} · {r.offering_name}
           </p>
@@ -434,9 +329,9 @@ export function FacultyAdvisorsPage() {
     },
     {
       key: 'skills',
-      header: 'Hồ sơ & CV',
+      header: 'CV & Kỹ năng',
       render: (r) => (
-        <div className="max-w-[220px] space-y-1 text-xs">
+        <div className="max-w-[210px] space-y-1 text-xs">
           {r.latest_cv_file_id ? (
             <span className="inline-flex items-center gap-1 rounded bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
               <FileText className="h-3 w-3" />
@@ -457,27 +352,47 @@ export function FacultyAdvisorsPage() {
     },
     {
       key: 'advisor_name',
-      header: 'GVHD được phân công',
+      header: 'GVHD (chọn nhanh)',
       sortable: true,
-      render: (r) =>
-        r.advisor_name ? (
-          <span className="text-xs font-medium text-slate-900 dark:text-slate-100">
-            {r.advisor_title ? `${r.advisor_title} ` : ''}
-            {r.advisor_name}
-          </span>
-        ) : (
-          <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">
-            Chưa phân công GVHD
-          </span>
-        ),
+      render: (r) => (
+        <select
+          aria-label={`Chọn nhanh GVHD cho ${r.student_name}`}
+          disabled={inlineSavingId === r.enrollment_id}
+          value={r.assigned_advisor_id ?? ''}
+          onChange={(e) => {
+            const val = e.target.value;
+            if (!val && r.assignment_id) {
+              toast({
+                title: 'Không thể gỡ trực tiếp',
+                description: 'Sinh viên đã có đề tài ĐATN chính thức; vui lòng chuyển sang GVHD khác.',
+                variant: 'warning',
+              });
+              return;
+            }
+            if (val === (r.assigned_advisor_id ?? '')) return;
+            inlineAssignMutation.mutate({ enrollmentId: r.enrollment_id, advisorId: val });
+          }}
+          className="max-w-[210px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        >
+          {(!r.assigned_advisor_id || !r.assignment_id) && (
+            <option value="">-- Chưa phân công --</option>
+          )}
+          {advisors.map((a) => (
+            <option key={a.user_id} value={a.user_id}>
+              {a.title ? `${a.title} ` : ''}
+              {a.full_name} ({a.current_supervisions ?? 0}/{a.max_supervisions ?? '∞'})
+            </option>
+          ))}
+        </select>
+      ),
     },
     {
       key: 'topic_title',
       header: 'Đề tài / Đề xuất',
       render: (r) => (
-        <div className="max-w-xs space-y-1">
+        <div className="max-w-[180px] space-y-1">
           <p className="truncate text-xs text-slate-700 dark:text-slate-300">
-            {r.topic_title ?? r.proposed_title ?? 'Chưa đề xuất đề tài'}
+            {r.topic_title ?? r.proposed_title ?? 'Chưa đề xuất'}
           </p>
           {r.proposal_status && <StatusBadge status={r.proposal_status} />}
         </div>
@@ -485,7 +400,7 @@ export function FacultyAdvisorsPage() {
     },
     {
       key: 'actions',
-      header: 'Thao tác',
+      header: 'Hồ sơ',
       align: 'right',
       render: (r) => (
         <Button
@@ -497,19 +412,36 @@ export function FacultyAdvisorsPage() {
           }}
         >
           <UserCheck className="h-3.5 w-3.5" />
-          Phân công
+          Chi tiết
         </Button>
       ),
     },
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 pb-16">
       <PageHeader
         title="Phân công Giảng viên hướng dẫn"
-        description="Khoa phân công GVHD thủ công, qua Excel hoặc chạy phân công tự động cân bằng theo tầng học lực (GPA), CV và hồ sơ sinh viên."
+        description="Quản lý phân công thủ công trực tiếp trên bảng, qua Excel hoặc bật Trợ lý AI chia đều theo GPA, CV và hồ sơ."
         actions={
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Chọn đợt học phần"
+              value={offeringFilter}
+              onChange={(e) => {
+                setOfferingFilter(e.target.value);
+                setSelectedIds([]);
+              }}
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100"
+            >
+              <option value="ALL">Tất cả đợt đang mở</option>
+              {offerings.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+
             <input
               ref={fileInputRef}
               type="file"
@@ -523,24 +455,45 @@ export function FacultyAdvisorsPage() {
                 }
               }}
             />
-            <Button
-              type="button"
-              variant="outline"
-              loading={exportTemplateMutation.isPending}
-              onClick={() => exportTemplateMutation.mutate()}
-            >
-              <Download className="h-4 w-4" />
-              Tải Excel mẫu
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              loading={importExcelMutation.isPending}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <FileSpreadsheet className="h-4 w-4" />
-              Import Excel phân công
-            </Button>
+
+            <div className="relative">
+              <Button
+                type="button"
+                variant="outline"
+                loading={exportTemplateMutation.isPending || importExcelMutation.isPending}
+                onClick={() => setExcelMenuOpen((v) => !v)}
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                Excel
+                <ChevronDown className="h-3.5 w-3.5" />
+              </Button>
+              {excelMenuOpen && (
+                <div className="absolute right-0 mt-1.5 z-30 w-56 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1.5 shadow-xl text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExcelMenuOpen(false);
+                      exportTemplateMutation.mutate();
+                    }}
+                    className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5 text-slate-500" />
+                    Tải file Excel mẫu (.xlsx)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExcelMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-indigo-500" />
+                    Import phân công từ Excel
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         }
       />
@@ -565,224 +518,170 @@ export function FacultyAdvisorsPage() {
         </div>
       )}
 
-      {/* Auto-Assign Card */}
-      <Card className="border-indigo-200/80 dark:border-indigo-900/60">
-        <CardHeader>
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-            <div>
-              <h2 className="text-sm font-semibold">
-                Phân công GVHD tự động theo GPA, CV và Hồ sơ sinh viên
-              </h2>
-              <p className="text-xs text-slate-500">
-                Hệ thống đọc GPA chính thức, kỹ năng hồ sơ và nội dung CV (PDF/DOCX) để chia đều SV Xuất sắc, Giỏi, Khá, Trung bình cho từng GVHD và ưu tiên khớp chuyên môn.
-              </p>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <FormField label="Đợt học phần" required>
-              <Select
-                value={autoOfferingId}
-                onChange={(e) => {
-                  setAutoOfferingId(e.target.value);
-                  setExcludedAdvisorIds([]);
-                }}
-              >
-                <option value="">-- Chọn đợt học phần --</option>
-                {offerings.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.label}
-                  </option>
-                ))}
-              </Select>
-            </FormField>
+      {/* 4 Compact KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => setStatusFilter('ALL')}
+          className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors cursor-pointer"
+        >
+          <p className="text-xs text-slate-500">Tổng sinh viên</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+            {kpiStats.total}
+          </p>
+        </button>
 
-            <FormField label="Tối đa SV / 1 GVHD" required>
-              <Input
-                type="number"
-                min={1}
-                max={100}
-                value={maxPerAdvisor}
-                onChange={(e) => setMaxPerAdvisor(e.target.value)}
+        <button
+          type="button"
+          onClick={() => setStatusFilter('UNASSIGNED_ADVISOR')}
+          className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 hover:border-amber-400 transition-colors cursor-pointer"
+        >
+          <p className="text-xs text-slate-500">Chưa có GVHD (lọc nhanh)</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
+            {kpiStats.unassigned}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter('ASSIGNED')}
+          className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 hover:border-emerald-400 transition-colors cursor-pointer"
+        >
+          <p className="text-xs text-slate-500">Đã phân công GVHD</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+            {kpiStats.assigned}
+          </p>
+        </button>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
+          <p className="text-xs text-slate-500">Tiến độ hoàn tất</p>
+          <div className="mt-2 flex items-center gap-2.5">
+            <div className="flex-1 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div
+                className="h-full bg-indigo-600 dark:bg-indigo-500 transition-all"
+                style={{ width: `${kpiStats.pct}%` }}
               />
-            </FormField>
-
-            <FormField label="Phạm vi áp dụng">
-              <Select
-                value={autoMode}
-                onChange={(e) => setAutoMode(e.target.value as AutoAssignMode)}
-              >
-                <option value="UNASSIGNED_ONLY">Chỉ phân công SV chưa có GVHD</option>
-                <option value="REBALANCE_WITHOUT_ASSIGNMENT">
-                  Chia lại toàn bộ SV chưa duyệt đề tài
-                </option>
-              </Select>
-            </FormField>
-
-            <div className="flex items-end">
-              <Button
-                type="button"
-                className="w-full"
-                disabled={!autoOfferingId}
-                loading={previewAutoMutation.isPending}
-                onClick={() => previewAutoMutation.mutate()}
-              >
-                <Sparkles className="h-4 w-4" />
-                Chạy tự động (Xem trước)
-              </Button>
             </div>
+            <span className="text-sm font-bold tabular-nums">{kpiStats.pct}%</span>
           </div>
-
-          {autoOfferingId && (
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-medium text-slate-700 dark:text-slate-200">
-                  Giảng viên hướng dẫn tham gia đợt ({autoOfferingAdvisors.length - excludedAdvisorIds.length}/
-                  {autoOfferingAdvisors.length} GV):
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    className="text-indigo-600 hover:underline dark:text-indigo-400 cursor-pointer"
-                    onClick={() => setExcludedAdvisorIds([])}
-                  >
-                    Chọn tất cả
-                  </button>
-                  <button
-                    type="button"
-                    className="text-slate-500 hover:underline cursor-pointer"
-                    onClick={() =>
-                      setExcludedAdvisorIds(autoOfferingAdvisors.map((a) => a.user_id))
-                    }
-                  >
-                    Bỏ chọn tất cả
-                  </button>
-                </div>
-              </div>
-
-              {autoOfferingAdvisors.length === 0 ? (
-                <p className="text-xs text-amber-600">
-                  Chưa có GVHD nào thuộc Khoa của đợt học phần này.
-                </p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {autoOfferingAdvisors.map((adv) => {
-                    const included = !excludedAdvisorIds.includes(adv.user_id);
-                    return (
-                      <label
-                        key={adv.user_id}
-                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer transition-colors ${
-                          included
-                            ? 'border-indigo-300 bg-white text-slate-800 dark:border-indigo-800 dark:bg-slate-900 dark:text-slate-100'
-                            : 'border-slate-200 bg-slate-100 text-slate-400 line-through dark:border-slate-800 dark:bg-slate-900/40'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={included}
-                          onChange={() => toggleExcludedAdvisor(adv.user_id)}
-                          className="h-3.5 w-3.5 rounded"
-                        />
-                        <span className="font-medium">
-                          {adv.title ? `${adv.title} ` : ''}
-                          {adv.full_name}
-                        </span>
-                        <span className="text-[11px] text-slate-400 tabular-nums">
-                          ({adv.offering_supervisions ?? 0}/{adv.max_supervisions ?? maxPerAdvisor})
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Advisor Load & Tier Distribution Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        {advisors.map((a) => {
-          const tiers = advisorTierStats.get(a.user_id);
-          return (
-            <div
-              key={a.user_id}
-              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-xs space-y-2"
-            >
-              <div className="space-y-1">
-                <p className="font-semibold text-sm text-slate-900 dark:text-slate-100">
-                  {a.title} {a.full_name}
-                </p>
-                <p className="text-slate-500">{a.expertise || 'Chưa cập nhật chuyên môn'}</p>
-              </div>
-              {tiers && (
-                <div className="flex flex-wrap gap-1.5 text-[11px] tabular-nums">
-                  <span className="rounded bg-emerald-50 dark:bg-emerald-950/50 px-1.5 py-0.5 text-emerald-700 dark:text-emerald-300">
-                    XS: {tiers.EXCELLENT}
-                  </span>
-                  <span className="rounded bg-indigo-50 dark:bg-indigo-950/50 px-1.5 py-0.5 text-indigo-700 dark:text-indigo-300">
-                    Giỏi: {tiers.GOOD}
-                  </span>
-                  <span className="rounded bg-sky-50 dark:bg-sky-950/50 px-1.5 py-0.5 text-sky-700 dark:text-sky-300">
-                    Khá: {tiers.FAIR}
-                  </span>
-                  <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-slate-600 dark:text-slate-300">
-                    Khác: {tiers.AVERAGE + tiers.WEAK + tiers.UNKNOWN}
-                  </span>
-                </div>
-              )}
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <p className="font-medium text-indigo-600 dark:text-indigo-400 tabular-nums">
-                  Đang hướng dẫn: {a.current_supervisions ?? 0} / {a.max_supervisions ?? 'Không giới hạn'} SV
-                </p>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setAdvisorDetail(a)}
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  Xem SV
-                </Button>
-              </div>
-            </div>
-          );
-        })}
+        </div>
       </div>
 
-      {/* Filters & Bulk Assign Bar */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <FormField label="Lọc theo đợt ĐATN">
-            <Select value={offeringFilter} onChange={(e) => setOfferingFilter(e.target.value)}>
-              <option value="ALL">Tất cả đợt đang mở</option>
-              {offerings.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
-            </Select>
-          </FormField>
+      {/* Advisor Load & Tier Stacked Bar Cards */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Tải &amp; Phân bố học lực hiện tại của GVHD ({advisors.length} giảng viên)
+          </h2>
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /> XS
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-sm bg-indigo-500" /> Giỏi
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-sm bg-sky-500" /> Khá
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-sm bg-slate-400" /> TB/Yếu/N/A
+            </span>
+          </div>
+        </div>
 
-          <FormField label="Trạng thái phân công">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          {advisors.map((a) => {
+            const tiers = advisorTierStats.get(a.user_id) ?? {
+              EXCELLENT: 0,
+              GOOD: 0,
+              FAIR: 0,
+              AVERAGE: 0,
+              WEAK: 0,
+              UNKNOWN: 0,
+            };
+            const otherCnt = tiers.AVERAGE + tiers.WEAK + tiers.UNKNOWN;
+            const totalInView = tiers.EXCELLENT + tiers.GOOD + tiers.FAIR + otherCnt;
+            const denom = Math.max(totalInView, 1);
+            return (
+              <div
+                key={a.user_id}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 text-xs space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
+                      {a.title} {a.full_name}
+                    </p>
+                    <p className="text-slate-500 truncate">
+                      {a.expertise || 'Chưa cập nhật chuyên môn'}
+                    </p>
+                  </div>
+                  <span className="font-semibold tabular-nums text-indigo-600 dark:text-indigo-400 shrink-0">
+                    {a.current_supervisions ?? 0}/{a.max_supervisions ?? '∞'}
+                  </span>
+                </div>
+
+                <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
+                  <div
+                    className="bg-emerald-500"
+                    style={{ width: `${(tiers.EXCELLENT / denom) * 100}%` }}
+                  />
+                  <div
+                    className="bg-indigo-500"
+                    style={{ width: `${(tiers.GOOD / denom) * 100}%` }}
+                  />
+                  <div
+                    className="bg-sky-500"
+                    style={{ width: `${(tiers.FAIR / denom) * 100}%` }}
+                  />
+                  <div
+                    className="bg-slate-400"
+                    style={{ width: `${(otherCnt / denom) * 100}%` }}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 tabular-nums">
+                  <span>
+                    XS:{tiers.EXCELLENT} · G:{tiers.GOOD} · K:{tiers.FAIR} · Khác:{otherCnt}
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setAdvisorDetail(a)}
+                  >
+                    <Eye className="h-3 w-3" />
+                    Xem SV
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Minimalist Manual Toolbar + Option 3 Floating AI Copilot Pill */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Select
+              aria-label="Lọc trạng thái phân công"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as FilterMode)}
+              className="w-auto min-w-[170px]"
             >
-              <option value="ALL">Tất cả sinh viên ({enrollments.length})</option>
-              <option value="UNASSIGNED_ADVISOR">Chưa có GVHD</option>
-              <option value="ASSIGNED">Đã phân công GVHD</option>
+              <option value="ALL">Tất cả trạng thái ({enrollments.length})</option>
+              <option value="UNASSIGNED_ADVISOR">Chưa có GVHD ({kpiStats.unassigned})</option>
+              <option value="ASSIGNED">Đã phân công ({kpiStats.assigned})</option>
             </Select>
-          </FormField>
 
-          <FormField label="Lọc theo học lực (GPA)">
             <Select
+              aria-label="Lọc theo học lực GPA"
               value={tierFilter}
               onChange={(e) => setTierFilter(e.target.value as TierFilter)}
+              className="w-auto min-w-[175px]"
             >
-              <option value="ALL">Tất cả trình độ</option>
+              <option value="ALL">Mọi học lực GPA</option>
               <option value="EXCELLENT">Xuất sắc (≥ 3.60)</option>
               <option value="GOOD">Giỏi (3.20 – 3.59)</option>
               <option value="FAIR">Khá (2.50 – 3.19)</option>
@@ -790,13 +689,7 @@ export function FacultyAdvisorsPage() {
               <option value="WEAK">Yếu (&lt; 2.00)</option>
               <option value="UNKNOWN">Chưa cập nhật GPA</option>
             </Select>
-          </FormField>
 
-          <div className="flex items-end justify-between gap-2 text-xs text-slate-500 pb-2">
-            <span className="inline-flex items-center">
-              <Users className="h-4 w-4 mr-1.5 text-indigo-500" />
-              Đã chọn <strong className="mx-1 text-slate-900 dark:text-slate-100">{selectedIds.length}</strong> SV
-            </span>
             <Button type="button" size="sm" variant="outline" onClick={toggleAllVisible}>
               {filteredEnrollments.length > 0 &&
               filteredEnrollments.every((r) => selectedIds.includes(r.enrollment_id))
@@ -804,349 +697,86 @@ export function FacultyAdvisorsPage() {
                 : 'Chọn tất cả'}
             </Button>
           </div>
+
+          {/* Option 3: Compact AI Graphic Pill Button */}
+          <button
+            type="button"
+            onClick={() => setAiDrawerOpen(true)}
+            className="inline-flex items-center gap-2.5 rounded-full border border-indigo-300 dark:border-indigo-700 bg-indigo-50/80 dark:bg-indigo-950/50 px-3.5 py-1.5 text-xs font-semibold text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors cursor-pointer shadow-sm"
+          >
+            <AiSparkleIcon className="h-6 w-6 shrink-0" />
+            <span>AI Phân công tự động</span>
+            {kpiStats.unassigned > 0 && (
+              <span className="rounded-full bg-indigo-600 text-white px-2 py-0.5 text-[11px] font-bold tabular-nums">
+                {kpiStats.unassigned}
+              </span>
+            )}
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-          <FormField label="Phân công hàng loạt GVHD">
-            <Select value={bulkAdvisorId} onChange={(e) => setBulkAdvisorId(e.target.value)}>
-              <option value="">-- Chọn Giảng viên hướng dẫn --</option>
+        <DataTable
+          data={filteredEnrollments}
+          columns={columns}
+          rowKey={(r) => r.enrollment_id}
+          searchPlaceholder="Tìm sinh viên, mã SV, kỹ năng, GVHD, đề tài..."
+        />
+      </div>
+
+      {/* Floating Bulk Action Bar (appears only when >= 1 student selected) */}
+      {selectedIds.length > 0 && (
+        <div className="sticky bottom-3 z-20 rounded-xl border border-indigo-400 dark:border-indigo-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-4 py-3 shadow-xl flex flex-wrap items-center justify-between gap-3 text-xs">
+          <span className="inline-flex items-center font-semibold text-slate-900 dark:text-slate-100">
+            <Users className="h-4 w-4 mr-1.5 text-indigo-600 dark:text-indigo-400" />
+            Đã chọn <strong className="mx-1 text-indigo-600 dark:text-indigo-400 tabular-nums">{selectedIds.length}</strong> sinh viên
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label="Chọn GVHD gán hàng loạt"
+              value={bulkAdvisorId}
+              onChange={(e) => setBulkAdvisorId(e.target.value)}
+              className="w-auto min-w-[220px]"
+            >
+              <option value="">-- Chọn GVHD áp dụng --</option>
               {advisors.map((a) => (
                 <option key={a.user_id} value={a.user_id}>
                   {a.title} {a.full_name} ({a.current_supervisions ?? 0}/{a.max_supervisions ?? '∞'})
                 </option>
               ))}
             </Select>
-          </FormField>
-
-          <div className="flex items-end">
             <Button
-              disabled={selectedIds.length === 0 || !bulkAdvisorId}
+              size="sm"
+              disabled={!bulkAdvisorId}
               loading={bulkAssignMutation.isPending}
               onClick={() => bulkAssignMutation.mutate()}
-              className="w-full"
             >
-              <CheckSquare className="h-4 w-4" />
-              Áp dụng cho {selectedIds.length} SV
+              <CheckSquare className="h-3.5 w-3.5" />
+              Áp dụng ({selectedIds.length} SV)
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setSelectedIds([])}>
+              Bỏ chọn
             </Button>
           </div>
         </div>
-      </div>
+      )}
 
-      <DataTable
-        data={filteredEnrollments}
-        columns={columns}
-        rowKey={(r) => r.enrollment_id}
-        searchPlaceholder="Tìm sinh viên, mã SV, kỹ năng, GVHD, đề tài..."
+      {/* Option 3 Slide-Over 3-Tab AI Studio */}
+      <AdvisorAutoAssignDrawer
+        open={aiDrawerOpen}
+        onOpenChange={setAiDrawerOpen}
+        offerings={offerings}
+        activeOfferingFilter={offeringFilter}
+        allEnrollments={allEnrollments}
+        onCommitted={(assignedIds) => {
+          setRecentlyAiIds(assignedIds);
+          invalidateAll();
+        }}
       />
 
-      {/* Preview Auto-Assign Modal */}
-      <Dialog.Root
-        open={Boolean(previewData)}
-        onOpenChange={(open) => {
-          if (!open && !commitAutoMutation.isPending) setPreviewData(null);
-        }}
-      >
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px]" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[95vw] max-w-6xl -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl focus:outline-none">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-800 px-6 py-4">
-              <div>
-                <Dialog.Title className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                  Xem trước phân công GVHD tự động — {previewData?.offering_name}
-                </Dialog.Title>
-                <Dialog.Description className="text-xs text-slate-500">
-                  Trần đợt: {previewData?.max_students_per_advisor} SV/GVHD · Bạn có thể điều chỉnh lại GVHD cho từng sinh viên trước khi xác nhận lưu.
-                </Dialog.Description>
-              </div>
-              <Dialog.Close asChild>
-                <button
-                  type="button"
-                  aria-label="Đóng xem trước"
-                  className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </Dialog.Close>
-            </div>
-
-            {previewData && (
-              <div className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
-                {/* Summary KPIs */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3">
-                    <p className="text-slate-500">Tổng SV trong đợt</p>
-                    <p className="mt-1 text-lg font-bold tabular-nums">
-                      {previewData.summary.total_active_enrollments}
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3">
-                    <p className="text-slate-500">SV giữ nguyên phân công</p>
-                    <p className="mt-1 text-lg font-bold tabular-nums">
-                      {previewData.summary.fixed_count}
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/30 p-3">
-                    <p className="text-indigo-700 dark:text-indigo-300">SV sẽ phân công mới</p>
-                    <p className="mt-1 text-lg font-bold text-indigo-700 dark:text-indigo-300 tabular-nums">
-                      {previewData.summary.assigned_count}
-                    </p>
-                  </div>
-                  <div
-                    className={`rounded-lg border p-3 ${
-                      previewData.summary.unassigned_count > 0
-                        ? 'border-rose-300 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/30'
-                        : 'border-slate-200 dark:border-slate-800'
-                    }`}
-                  >
-                    <p className="text-slate-500">SV thiếu chỉ tiêu</p>
-                    <p className="mt-1 text-lg font-bold tabular-nums">
-                      {previewData.summary.unassigned_count}
-                    </p>
-                  </div>
-                </div>
-
-                {previewData.unassigned.length > 0 && (
-                  <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-3.5 space-y-1.5 text-amber-900 dark:text-amber-200">
-                    <p className="font-semibold flex items-center gap-1.5">
-                      <AlertTriangle className="h-4 w-4 shrink-0" />
-                      Có {previewData.unassigned.length} sinh viên chưa đủ chỉ tiêu phân công:
-                    </p>
-                    <p>
-                      {previewData.unassigned
-                        .map((u) => `${u.student_name} (${u.student_code} - ${u.gpa_tier_label})`)
-                        .join(', ')}
-                      . Hãy tăng "Tối đa SV / 1 GVHD" hoặc chọn thêm GVHD tham gia.
-                    </p>
-                  </div>
-                )}
-
-                {hasOverCapacityOverride && (
-                  <div className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50/80 dark:bg-rose-950/30 p-3 text-rose-700 dark:text-rose-300 font-medium">
-                    Có giảng viên vượt quá trần hiệu lực sau khi bạn chỉnh tay. Vui lòng cân đối lại trước khi xác nhận lưu.
-                  </div>
-                )}
-
-                {/* Advisor Distribution Table */}
-                <div className="space-y-2">
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Phân bố tải và trình độ sinh viên theo từng GVHD
-                  </h3>
-                  <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
-                    <table className="w-full text-left border-collapse">
-                      <thead className="bg-slate-50 dark:bg-slate-800/70 text-[11px] uppercase text-slate-500">
-                        <tr>
-                          <th className="px-3 py-2">GVHD</th>
-                          <th className="px-3 py-2">Chuyên môn</th>
-                          <th className="px-3 py-2 text-right">Đã có</th>
-                          <th className="px-3 py-2 text-right">Mới chia</th>
-                          <th className="px-3 py-2 text-right">Tổng / Trần</th>
-                          <th className="px-3 py-2 text-center">Xuất sắc</th>
-                          <th className="px-3 py-2 text-center">Giỏi</th>
-                          <th className="px-3 py-2 text-center">Khá</th>
-                          <th className="px-3 py-2 text-center">TB</th>
-                          <th className="px-3 py-2 text-center">Yếu</th>
-                          <th className="px-3 py-2 text-center">N/A</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {livePreviewAdvisors.map((a) => {
-                          const over = !a.excluded && a.total_in_offering > a.effective_cap;
-                          return (
-                            <tr
-                              key={a.advisor_id}
-                              className={a.excluded ? 'opacity-50 bg-slate-50/50 dark:bg-slate-900/30' : ''}
-                            >
-                              <td className="px-3 py-2 font-medium">
-                                {a.title ? `${a.title} ` : ''}
-                                {a.full_name}
-                                {a.excluded && (
-                                  <span className="ml-1.5 rounded bg-slate-200 dark:bg-slate-700 px-1.5 py-0.5 text-[10px]">
-                                    Loại trừ
-                                  </span>
-                                )}
-                              </td>
-                              <td className="px-3 py-2 text-slate-500 max-w-[200px] truncate">
-                                {a.expertise || '—'}
-                              </td>
-                              <td className="px-3 py-2 text-right tabular-nums">{a.existing_count}</td>
-                              <td className="px-3 py-2 text-right tabular-nums font-semibold text-indigo-600 dark:text-indigo-400">
-                                +{a.assigned_new_count}
-                              </td>
-                              <td
-                                className={`px-3 py-2 text-right tabular-nums font-semibold ${
-                                  over ? 'text-rose-600 dark:text-rose-400' : ''
-                                }`}
-                              >
-                                {a.total_in_offering} / {a.effective_cap}
-                              </td>
-                              <td className="px-3 py-2 text-center tabular-nums font-medium text-emerald-700 dark:text-emerald-300">
-                                {a.tier_counts.EXCELLENT}
-                              </td>
-                              <td className="px-3 py-2 text-center tabular-nums font-medium text-indigo-700 dark:text-indigo-300">
-                                {a.tier_counts.GOOD}
-                              </td>
-                              <td className="px-3 py-2 text-center tabular-nums font-medium text-sky-700 dark:text-sky-300">
-                                {a.tier_counts.FAIR}
-                              </td>
-                              <td className="px-3 py-2 text-center tabular-nums">
-                                {a.tier_counts.AVERAGE}
-                              </td>
-                              <td className="px-3 py-2 text-center tabular-nums">
-                                {a.tier_counts.WEAK}
-                              </td>
-                              <td className="px-3 py-2 text-center tabular-nums text-slate-400">
-                                {a.tier_counts.UNKNOWN}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* Per-student proposals */}
-                <div className="space-y-2">
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Chi tiết đề xuất từng sinh viên ({previewData.proposals.length} SV)
-                  </h3>
-                  {previewData.proposals.length === 0 ? (
-                    <p className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 text-center text-slate-500">
-                      Không có sinh viên nào cần phân công trong đợt và phạm vi đã chọn.
-                    </p>
-                  ) : (
-                    <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
-                      <table className="w-full text-left border-collapse">
-                        <thead className="bg-slate-50 dark:bg-slate-800/70 text-[11px] uppercase text-slate-500">
-                          <tr>
-                            <th className="px-3 py-2">Sinh viên</th>
-                            <th className="px-3 py-2">GPA / Học lực</th>
-                            <th className="px-3 py-2">CV & Kỹ năng trích xuất</th>
-                            <th className="px-3 py-2">GVHD đề xuất (chỉnh tay)</th>
-                            <th className="px-3 py-2">Lý do phân bổ</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                          {previewData.proposals.map((p) => {
-                            const selectedAdvId = previewOverrides[p.enrollment_id] ?? p.advisor_id;
-                            return (
-                              <tr key={p.enrollment_id}>
-                                <td className="px-3 py-2.5 align-top">
-                                  <p className="font-semibold text-slate-900 dark:text-slate-100">
-                                    {p.student_name}
-                                  </p>
-                                  <p className="text-slate-500">
-                                    {p.student_code} {p.class_code ? `· ${p.class_code}` : ''}
-                                  </p>
-                                </td>
-                                <td className="px-3 py-2.5 align-top space-y-1">
-                                  <div className="font-semibold tabular-nums">
-                                    {formatGpa(p.gpa)}
-                                  </div>
-                                  <TierPill tier={p.gpa_tier} label={p.gpa_tier_label} />
-                                </td>
-                                <td className="px-3 py-2.5 align-top max-w-[240px] space-y-1">
-                                  <span
-                                    className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                                      p.cv_status === 'READ'
-                                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                        : p.cv_status === 'UNREADABLE'
-                                          ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
-                                          : 'bg-slate-100 text-slate-500 dark:bg-slate-800'
-                                    }`}
-                                  >
-                                    {p.cv_status === 'READ'
-                                      ? 'Đã đọc CV'
-                                      : p.cv_status === 'UNREADABLE'
-                                        ? 'CV không trích được text'
-                                        : 'Chưa nộp CV'}
-                                  </span>
-                                  {p.extracted_keywords.length > 0 && (
-                                    <div className="flex flex-wrap gap-1">
-                                      {p.extracted_keywords.slice(0, 5).map((kw) => (
-                                        <span
-                                          key={kw}
-                                          className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-700 dark:text-slate-300"
-                                        >
-                                          {kw}
-                                        </span>
-                                      ))}
-                                    </div>
-                                  )}
-                                </td>
-                                <td className="px-3 py-2.5 align-top min-w-[200px]">
-                                  <Select
-                                    value={selectedAdvId}
-                                    onChange={(e) =>
-                                      setPreviewOverrides((prev) => ({
-                                        ...prev,
-                                        [p.enrollment_id]: e.target.value,
-                                      }))
-                                    }
-                                  >
-                                    {previewData.advisor_summaries
-                                      .filter((a) => !a.excluded)
-                                      .map((a) => (
-                                        <option key={a.advisor_id} value={a.advisor_id}>
-                                          {a.title ? `${a.title} ` : ''}
-                                          {a.full_name}
-                                        </option>
-                                      ))}
-                                  </Select>
-                                </td>
-                                <td className="px-3 py-2.5 align-top text-slate-600 dark:text-slate-300 max-w-[260px]">
-                                  {p.reason}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 dark:border-slate-800 px-6 py-3.5">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={commitAutoMutation.isPending}
-                onClick={() => setPreviewData(null)}
-              >
-                Hủy
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={commitAutoMutation.isPending}
-                loading={previewAutoMutation.isPending}
-                onClick={() => previewAutoMutation.mutate()}
-              >
-                Chạy lại xem trước
-              </Button>
-              <Button
-                type="button"
-                disabled={
-                  !previewData || previewData.proposals.length === 0 || hasOverCapacityOverride
-                }
-                loading={commitAutoMutation.isPending}
-                onClick={() => commitAutoMutation.mutate()}
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                Xác nhận áp dụng phân công ({previewData?.proposals.length ?? 0} SV)
-              </Button>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-
-      {/* Single Enrollment Drawer */}
+      {/* Single Enrollment Detail & CV Drawer */}
       <EntityDrawer
         open={Boolean(selected)}
         onOpenChange={(o) => !o && setSelected(null)}
-        title={`Phân công GVHD: ${selected?.student_name ?? ''}`}
+        title={`Hồ sơ & Phân công GVHD: ${selected?.student_name ?? ''}`}
         subtitle={selected ? `${selected.student_code} · ${selected.offering_name}` : undefined}
       >
         {selected && (
