@@ -429,12 +429,16 @@ def _load_faculty_advisors(db: Session, faculty_id: UUID, offering_id: UUID) -> 
                 """SELECT sp.user_id, sp.staff_code, sp.title, sp.expertise, sp.max_supervisions,
                           COALESCE(sp.full_name, u.username::text) AS full_name,
                           (SELECT count(*) FROM course_enrollments ce
+                           JOIN course_offerings o2 ON o2.id = ce.offering_id
                            WHERE ce.assigned_advisor_id = sp.user_id
                              AND ce.status = 'ACTIVE'
+                             AND o2.status IN ('OPEN', 'ACTIVE')
                              AND ce.offering_id <> :oid)::int AS other_offering_supervisions,
                           (SELECT count(*) FROM course_enrollments ce
+                           JOIN course_offerings o2 ON o2.id = ce.offering_id
                            WHERE ce.assigned_advisor_id = sp.user_id
-                             AND ce.status = 'ACTIVE')::int AS total_active_supervisions
+                             AND ce.status = 'ACTIVE'
+                             AND o2.status IN ('OPEN', 'ACTIVE'))::int AS total_active_supervisions
                    FROM staff_profiles sp
                    JOIN users u ON u.id = sp.user_id
                    WHERE u.status = 'ACTIVE'
@@ -444,6 +448,8 @@ def _load_faculty_advisors(db: Session, faculty_id: UUID, offering_id: UUID) -> 
                        WHERE ur.user_id = sp.user_id AND r.code = 'ADVISOR'
                          AND (ur.valid_from IS NULL OR ur.valid_from <= now())
                          AND (ur.valid_to IS NULL OR ur.valid_to > now())
+                         AND (ur.faculty_id IS NULL OR ur.faculty_id = :fid)
+                         AND (ur.offering_id IS NULL OR ur.offering_id = :oid)
                      )
                    ORDER BY sp.staff_code ASC, full_name ASC"""
             ),
@@ -814,6 +820,16 @@ def commit_auto_assign(db: Session, principal: Principal, payload) -> dict:
                 f"Giảng viên {adv['full_name']} đang nằm trong danh sách loại trừ của đợt",
             )
         planned_by_eid[eid_str] = aid_str
+
+    # Khóa xác định các hồ sơ GVHD theo thứ tự user_id để tránh race condition khi nhiều đợt commit đồng thời
+    advisor_uuids = sorted({UUID(aid) for aid in planned_by_eid.values()})
+    if advisor_uuids:
+        db.execute(
+            text("SELECT user_id FROM staff_profiles WHERE user_id = ANY(:aids) ORDER BY user_id FOR SHARE"),
+            {"aids": advisor_uuids},
+        ).all()
+        advisors = _load_faculty_advisors(db, offering["faculty_id"], offering["id"])
+        adv_by_id = {str(a["user_id"]): a for a in advisors}
 
     # Tính tải cuối cùng theo từng GVHD sau commit
     final_in_offering: dict[str, int] = {aid: 0 for aid in adv_by_id}

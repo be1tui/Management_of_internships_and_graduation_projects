@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
@@ -20,7 +20,10 @@ import { formatGpa } from '../../lib/business-rules';
 import { useToast } from '../../hooks/use-toast';
 import { Button } from '../../components/ui/button';
 import { FormField, Input } from '../../components/ui/input';
-import { DEFAULT_MAX_SUPERVISIONS } from './advisor-view-utils';
+import {
+  DEFAULT_MAX_SUPERVISIONS,
+  resolveInitialAutoOfferingId,
+} from './advisor-view-utils';
 
 export { DEFAULT_MAX_SUPERVISIONS };
 
@@ -96,19 +99,36 @@ export function AdvisorAutoAssignDrawer({
     'Khoa phân công GVHD tự động theo GPA, CV và hồ sơ',
   );
 
-  // Đồng bộ đợt học phần khi mở ngăn kéo
+  const wasOpenRef = useRef(false);
+  const lastFilterRef = useRef(activeOfferingFilter);
+
+  // Chỉ khởi tạo đợt mặc định khi mở Drawer hoặc khi bộ lọc ngoài trang thay đổi
   useEffect(() => {
+    const justOpened = open && !wasOpenRef.current;
+    const filterChangedWhileOpen = open && activeOfferingFilter !== lastFilterRef.current;
+    wasOpenRef.current = open;
+    lastFilterRef.current = activeOfferingFilter;
+
     if (!open) return;
-    const preferred =
-      activeOfferingFilter !== 'ALL' ? activeOfferingFilter : (offerings[0]?.id ?? '');
-    if (preferred && preferred !== autoOfferingId) {
-      setAutoOfferingId(preferred);
-      setExcludedAdvisorIds([]);
-      setPreviewData(null);
-      setPreviewOverrides({});
+    if (justOpened) {
+      setTab(1);
     }
-    setTab(1);
-  }, [open, activeOfferingFilter, offerings, autoOfferingId]);
+    const needsFallback = !autoOfferingId && offerings.length > 0;
+    if (justOpened || filterChangedWhileOpen || needsFallback) {
+      const nextOffering = resolveInitialAutoOfferingId(
+        autoOfferingId,
+        activeOfferingFilter,
+        offerings,
+      );
+      if (nextOffering !== autoOfferingId) {
+        setAutoOfferingId(nextOffering);
+        setExcludedAdvisorIds([]);
+        setPreviewData(null);
+        setPreviewOverrides({});
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, activeOfferingFilter, offerings]);
 
   const { data: autoOfferingAdvisors = [] } = useQuery({
     queryKey: ['thesis-advisors', 'auto', autoOfferingId],

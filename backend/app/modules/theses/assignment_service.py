@@ -187,18 +187,29 @@ def reassign_advisor(db, principal, assignment_id, payload):
                 WHERE ur.user_id=:aid AND r.code='ADVISOR'
                   AND (ur.valid_from IS NULL OR ur.valid_from <= now())
                   AND (ur.valid_to IS NULL OR ur.valid_to > now())
+                  AND (ur.faculty_id IS NULL OR ur.faculty_id = :fid)
+                  AND (ur.offering_id IS NULL OR ur.offering_id = :oid)
             )"""
         ),
-        {"aid": payload.advisor_id},
+        {
+            "aid": payload.advisor_id,
+            "fid": before["faculty_id"],
+            "oid": before["offering_id"],
+        },
     ):
-        raise DomainError(409, "ADVISOR_ROLE_INVALID", "Cán bộ không có vai trò GVHD còn hiệu lực")
+        raise DomainError(409, "ADVISOR_ROLE_INVALID", "Cán bộ không có vai trò GVHD còn hiệu lực trong phạm vi Khoa/đợt này")
     if payload.advisor_id != before["advisor_id"]:
         _assert_advisor_change_allowed(db, before["enrollment_id"], is_unassign=False)
         effective_reason = _require_change_reason(payload.reason, "đổi GVHD")
         staff_max = resolve_staff_max_supervisions(advisor["max_supervisions"])
         active_cnt = db.scalar(
             text(
-                "SELECT count(*) FROM course_enrollments WHERE assigned_advisor_id=:aid AND status='ACTIVE' AND id<>:eid"
+                """SELECT count(*) FROM course_enrollments ce
+                   JOIN course_offerings o2 ON o2.id = ce.offering_id
+                   WHERE ce.assigned_advisor_id=:aid
+                     AND ce.status='ACTIVE'
+                     AND o2.status IN ('OPEN', 'ACTIVE')
+                     AND ce.id<>:eid"""
             ),
             {"aid": payload.advisor_id, "eid": before["enrollment_id"]},
         )
@@ -213,7 +224,16 @@ def reassign_advisor(db, principal, assignment_id, payload):
     new_adv = _fetch_advisor_brief(db, payload.advisor_id)
 
     db.execute(
-        text("UPDATE thesis_assignments SET advisor_id=:aid, updated_at=now() WHERE id=:id"),
+        text(
+            """UPDATE thesis_assignments
+               SET advisor_id=:aid,
+                   defense_eligibility = CASE WHEN defense_eligibility = 'NOT_READY' THEN 'PENDING' ELSE defense_eligibility END,
+                   eligibility_reason = CASE WHEN defense_eligibility = 'NOT_READY' THEN NULL ELSE eligibility_reason END,
+                   eligibility_decided_by = CASE WHEN defense_eligibility = 'NOT_READY' THEN NULL ELSE eligibility_decided_by END,
+                   eligibility_decided_at = CASE WHEN defense_eligibility = 'NOT_READY' THEN NULL ELSE eligibility_decided_at END,
+                   updated_at=now()
+               WHERE id=:id"""
+        ),
         {"id": assignment_id, "aid": payload.advisor_id},
     )
     db.execute(
@@ -225,6 +245,13 @@ def reassign_advisor(db, principal, assignment_id, payload):
             """UPDATE topic_proposals
                SET advisor_id=:aid,
                    status = CASE WHEN status = 'ADVISOR_APPROVED' THEN 'SUBMITTED' ELSE status END,
+                   advisor_feedback = CASE
+                       WHEN status = 'CHANGES_REQUESTED'
+                            AND NULLIF(BTRIM(advisor_feedback), '') IS NOT NULL
+                            AND advisor_feedback NOT LIKE '[Góp ý từ GVHD trước]:%'
+                       THEN '[Góp ý từ GVHD trước]: ' || advisor_feedback
+                       ELSE advisor_feedback
+                   END,
                    updated_at=now()
                WHERE enrollment_id=:eid AND status NOT IN ('APPROVED','REJECTED','WITHDRAWN')"""
         ),
@@ -567,7 +594,13 @@ def list_faculty_enrollments(
     return [_row_to_dict(r) for r in rows]
 
 
-def _validate_staff_role(db: Session, user_id: UUID, role_code: str):
+def _validate_staff_role(
+    db: Session,
+    user_id: UUID,
+    role_code: str,
+    faculty_id: UUID | None = None,
+    offering_id: UUID | None = None,
+):
     row = (
         db.execute(
             text(
@@ -585,18 +618,26 @@ def _validate_staff_role(db: Session, user_id: UUID, role_code: str):
     )
     if not row or row["user_status"] != "ACTIVE":
         raise DomainError(404, "STAFF_NOT_FOUND", "Không tìm thấy giảng viên đang hoạt động")
+    if faculty_id is not None and row["faculty_id"] != faculty_id:
+        raise DomainError(
+            409,
+            "ADVISOR_WRONG_FACULTY",
+            "Giảng viên hướng dẫn không thuộc cùng Khoa với đợt học phần",
+        )
     has_role = db.execute(
         text(
             """SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                WHERE ur.user_id = :uid AND r.code = :rc
                  AND (ur.valid_from IS NULL OR ur.valid_from <= now())
-                 AND (ur.valid_to IS NULL OR ur.valid_to > now())"""
+                 AND (ur.valid_to IS NULL OR ur.valid_to > now())
+                 AND (CAST(:fid AS uuid) IS NULL OR ur.faculty_id IS NULL OR ur.faculty_id = :fid)
+                 AND (CAST(:oid AS uuid) IS NULL OR ur.offering_id IS NULL OR ur.offering_id = :oid)"""
         ),
-        {"uid": user_id, "rc": role_code},
+        {"uid": user_id, "rc": role_code, "fid": faculty_id, "oid": offering_id},
     ).first()
     if not has_role:
         label = "GVHD" if role_code == "ADVISOR" else "GVPB"
-        raise DomainError(409, "STAFF_ROLE_INVALID", f"Cán bộ {row['full_name']} không có vai trò {label} còn hiệu lực")
+        raise DomainError(409, "STAFF_ROLE_INVALID", f"Cán bộ {row['full_name']} không có vai trò {label} còn hiệu lực trong phạm vi Khoa/đợt này")
     return row
 
 
@@ -700,10 +741,26 @@ def _write_enrollment_advisor_audit(
             "after": json.dumps(after_payload),
         },
     )
+    if action in ("ENROLLMENT_ADVISOR_REASSIGNED", "ENROLLMENT_ADVISOR_UNASSIGNED"):
+        db.execute(
+            text(
+                """INSERT INTO approval_events(entity_type, entity_id, action, actor_id, reason, before_json, after_json, created_at)
+                   VALUES ('course_enrollments', :eid, :action, :actor, :reason,
+                           CAST(:before AS jsonb), CAST(:after AS jsonb), clock_timestamp())"""
+            ),
+            {
+                "eid": enrollment_id,
+                "action": action,
+                "actor": actor_id,
+                "reason": reason,
+                "before": json.dumps(before_payload),
+                "after": json.dumps(after_payload),
+            },
+        )
 
 
 def _assert_advisor_change_allowed(db: Session, enrollment_id: UUID, is_unassign: bool) -> None:
-    """Kiểm tra trạng thái đồ án/đánh giá/lịch bảo vệ trước khi đổi hoặc gỡ GVHD."""
+    """Kiểm tra trạng thái đồ án/đánh giá/bài nộp/điểm tổng kết/lịch bảo vệ trước khi đổi hoặc gỡ GVHD."""
     active_ta = (
         db.execute(
             text(
@@ -728,7 +785,7 @@ def _assert_advisor_change_allowed(db: Session, enrollment_id: UUID, is_unassign
             text(
                 """SELECT EXISTS(
                     SELECT 1 FROM advisor_evaluations
-                    WHERE assignment_id = :aid AND status IN ('SUBMITTED', 'APPROVED')
+                    WHERE assignment_id = :aid AND status IN ('SUBMITTED', 'APPROVED', 'CONFIRMED')
                 )"""
             ),
             {"aid": active_ta["id"]},
@@ -737,6 +794,20 @@ def _assert_advisor_change_allowed(db: Session, enrollment_id: UUID, is_unassign
                 409,
                 "ADVISOR_EVALUATION_LOCKED",
                 "GVHD hiện tại đã nộp đánh giá đồ án cho sinh viên; không thể đổi GVHD",
+            )
+        if db.scalar(
+            text(
+                """SELECT EXISTS(
+                    SELECT 1 FROM thesis_submissions
+                    WHERE assignment_id = :aid AND status IN ('VERIFIED', 'CLOSED')
+                )"""
+            ),
+            {"aid": active_ta["id"]},
+        ):
+            raise DomainError(
+                409,
+                "SUBMISSION_VERIFIED_LOCKED",
+                "Bài nộp ĐATN cuối kỳ đã được xác minh/đóng; không thể đổi GVHD",
             )
         if db.scalar(
             text(
@@ -758,20 +829,34 @@ def _assert_advisor_change_allowed(db: Session, enrollment_id: UUID, is_unassign
                 "DEFENSE_ALREADY_READY",
                 "Sinh viên đã được chốt đủ điều kiện bảo vệ; không thể đổi GVHD",
             )
-    elif is_unassign:
+    if db.scalar(
+        text(
+            """SELECT EXISTS(
+                SELECT 1 FROM final_grades
+                WHERE enrollment_id = :eid AND grade_status IN ('LOCKED', 'PUBLISHED')
+            )"""
+        ),
+        {"eid": enrollment_id},
+    ):
+        raise DomainError(
+            409,
+            "FINAL_GRADE_LOCKED",
+            "Bảng điểm tổng kết của sinh viên đã khóa/công bố; không thể đổi GVHD",
+        )
+    if not active_ta and is_unassign:
         if db.scalar(
             text(
                 """SELECT EXISTS(
                     SELECT 1 FROM topic_proposals
-                    WHERE enrollment_id = :eid AND status = 'ADVISOR_APPROVED'
+                    WHERE enrollment_id = :eid AND status IN ('SUBMITTED', 'ADVISOR_APPROVED')
                 )"""
             ),
             {"eid": enrollment_id},
         ):
             raise DomainError(
                 409,
-                "PROPOSAL_ADVISOR_APPROVED_LOCKED",
-                "Đề xuất đề tài đã được GVHD duyệt chờ Khoa phê duyệt; hãy chuyển sang GVHD khác hoặc xử lý đề xuất trước khi gỡ",
+                "PROPOSAL_IN_REVIEW_LOCKED",
+                "Sinh viên đang có đề xuất đề tài chờ duyệt; vui lòng chuyển sang GVHD khác thay vì gỡ phân công",
             )
 
 
@@ -827,8 +912,12 @@ def _assign_single_enrollment_staff(
             )
             db.execute(
                 text(
-                    """UPDATE topic_proposals SET advisor_id = NULL, updated_at = now()
-                       WHERE enrollment_id = :eid AND status NOT IN ('APPROVED', 'REJECTED', 'WITHDRAWN')"""
+                    """UPDATE topic_proposals
+                       SET advisor_id = NULL,
+                           status = CASE WHEN status = 'CHANGES_REQUESTED' THEN 'DRAFT' ELSE status END,
+                           advisor_feedback = CASE WHEN status = 'CHANGES_REQUESTED' THEN NULL ELSE advisor_feedback END,
+                           updated_at = now()
+                       WHERE enrollment_id = :eid AND status IN ('DRAFT', 'CHANGES_REQUESTED')"""
                 ),
                 {"eid": enrollment_id},
             )
@@ -880,7 +969,13 @@ def _assign_single_enrollment_staff(
             )
             effective_reason = _clean_reason(reason) or default_assign_reason
 
-        adv = _validate_staff_role(db, advisor_id, "ADVISOR")
+        adv = _validate_staff_role(
+            db,
+            advisor_id,
+            "ADVISOR",
+            faculty_id=ce["faculty_id"],
+            offering_id=ce["offering_id"],
+        )
         if adv["faculty_id"] != ce["faculty_id"]:
             raise DomainError(
                 409,
@@ -889,8 +984,12 @@ def _assign_single_enrollment_staff(
             )
         current_count = db.execute(
             text(
-                """SELECT count(*) FROM course_enrollments
-                   WHERE assigned_advisor_id = :aid AND status = 'ACTIVE' AND id <> :eid"""
+                """SELECT count(*) FROM course_enrollments ce
+                   JOIN course_offerings o2 ON o2.id = ce.offering_id
+                   WHERE ce.assigned_advisor_id = :aid
+                     AND ce.status = 'ACTIVE'
+                     AND o2.status IN ('OPEN', 'ACTIVE')
+                     AND ce.id <> :eid"""
             ),
             {"aid": advisor_id, "eid": enrollment_id},
         ).scalar() or 0
@@ -918,6 +1017,13 @@ def _assign_single_enrollment_staff(
                 """UPDATE topic_proposals
                    SET advisor_id = :aid,
                        status = CASE WHEN status = 'ADVISOR_APPROVED' THEN 'SUBMITTED' ELSE status END,
+                       advisor_feedback = CASE
+                           WHEN status = 'CHANGES_REQUESTED'
+                                AND NULLIF(BTRIM(advisor_feedback), '') IS NOT NULL
+                                AND advisor_feedback NOT LIKE '[Góp ý từ GVHD trước]:%'
+                           THEN '[Góp ý từ GVHD trước]: ' || advisor_feedback
+                           ELSE advisor_feedback
+                       END,
                        updated_at = now()
                    WHERE enrollment_id = :eid AND status NOT IN ('APPROVED', 'REJECTED', 'WITHDRAWN')"""
             ),
@@ -925,7 +1031,13 @@ def _assign_single_enrollment_staff(
         )
         db.execute(
             text(
-                """UPDATE thesis_assignments SET advisor_id = :aid, updated_at = now()
+                """UPDATE thesis_assignments
+                   SET advisor_id = :aid,
+                       defense_eligibility = CASE WHEN defense_eligibility = 'NOT_READY' THEN 'PENDING' ELSE defense_eligibility END,
+                       eligibility_reason = CASE WHEN defense_eligibility = 'NOT_READY' THEN NULL ELSE eligibility_reason END,
+                       eligibility_decided_by = CASE WHEN defense_eligibility = 'NOT_READY' THEN NULL ELSE eligibility_decided_by END,
+                       eligibility_decided_at = CASE WHEN defense_eligibility = 'NOT_READY' THEN NULL ELSE eligibility_decided_at END,
+                       updated_at = now()
                    WHERE enrollment_id = :eid AND status = 'ACTIVE'"""
             ),
             {"aid": advisor_id, "eid": enrollment_id},
@@ -1056,32 +1168,75 @@ def export_enrollment_staff_template(
     enrollments = list_faculty_enrollments(db, principal, offering_id)
     offering_faculty_id = None
     if offering_id:
-        offering_faculty_id = db.scalar(
-            text("SELECT faculty_id FROM course_offerings WHERE id = :oid"),
-            {"oid": offering_id},
-        )
+        if principal.has_role("FACULTY") and not principal.has_role("ADMIN"):
+            offering_faculty_id = db.scalar(
+                text(
+                    "SELECT o.faculty_id FROM course_offerings o WHERE o.id = :oid AND "
+                    + faculty_scope("o")
+                ),
+                {"oid": offering_id, "actor": principal.user_id},
+            )
+            if not offering_faculty_id:
+                raise DomainError(404, "OFFERING_NOT_FOUND", "Không tìm thấy đợt học phần trong phạm vi Khoa")
+        else:
+            offering_faculty_id = db.scalar(
+                text("SELECT faculty_id FROM course_offerings WHERE id = :oid"),
+                {"oid": offering_id},
+            )
 
-    staff_cond = "u.status = 'ACTIVE'"
-    staff_params: dict = {}
+    staff_conds = [
+        "u.status = 'ACTIVE'",
+        """EXISTS (
+             SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+             WHERE ur.user_id = sp.user_id AND r.code = 'ADVISOR'
+               AND (ur.valid_from IS NULL OR ur.valid_from <= now())
+               AND (ur.valid_to IS NULL OR ur.valid_to > now())
+               AND (ur.faculty_id IS NULL OR ur.faculty_id = sp.faculty_id)
+               AND (
+                   CASE
+                       WHEN CAST(:oid AS uuid) IS NOT NULL THEN (ur.offering_id IS NULL OR ur.offering_id = :oid)
+                       ELSE (
+                           ur.offering_id IS NULL OR EXISTS (
+                               SELECT 1 FROM course_offerings o_r
+                               WHERE o_r.id = ur.offering_id
+                                 AND o_r.faculty_id = sp.faculty_id
+                                 AND o_r.status IN ('OPEN', 'ACTIVE')
+                           )
+                       )
+                   END
+               )
+           )""",
+    ]
+    staff_params: dict = {"oid": offering_id}
     if offering_faculty_id:
-        staff_cond += " AND sp.faculty_id = :fid"
+        staff_conds.append("sp.faculty_id = :fid")
         staff_params["fid"] = offering_faculty_id
+    elif principal.has_role("FACULTY") and not principal.has_role("ADMIN"):
+        staff_params["actor"] = principal.user_id
+        staff_conds.append(
+            """EXISTS (
+                SELECT 1 FROM user_roles ur_f JOIN roles r_f ON r_f.id = ur_f.role_id
+                LEFT JOIN course_offerings o_f ON o_f.id = ur_f.offering_id
+                WHERE ur_f.user_id = :actor AND r_f.code = 'FACULTY'
+                  AND (ur_f.valid_from IS NULL OR ur_f.valid_from <= now())
+                  AND (ur_f.valid_to IS NULL OR ur_f.valid_to > now())
+                  AND (ur_f.faculty_id IS NULL OR ur_f.faculty_id = sp.faculty_id)
+                  AND (ur_f.offering_id IS NULL OR o_f.faculty_id = sp.faculty_id)
+            )"""
+        )
 
     staff_rows = (
         db.execute(
             text(
                 f"""SELECT sp.user_id, sp.staff_code, sp.full_name, sp.title, sp.expertise, sp.max_supervisions,
                           (SELECT count(*) FROM course_enrollments ce
-                           WHERE ce.assigned_advisor_id = sp.user_id AND ce.status = 'ACTIVE')::int AS current_supervisions
+                           JOIN course_offerings o2 ON o2.id = ce.offering_id
+                           WHERE ce.assigned_advisor_id = sp.user_id
+                             AND ce.status = 'ACTIVE'
+                             AND o2.status IN ('OPEN', 'ACTIVE'))::int AS current_supervisions
                    FROM staff_profiles sp
                    JOIN users u ON u.id = sp.user_id
-                   WHERE {staff_cond}
-                     AND EXISTS (
-                       SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-                       WHERE ur.user_id = sp.user_id AND r.code = 'ADVISOR'
-                         AND (ur.valid_from IS NULL OR ur.valid_from <= now())
-                         AND (ur.valid_to IS NULL OR ur.valid_to > now())
-                     )
+                   WHERE {' AND '.join(staff_conds)}
                    ORDER BY sp.staff_code"""
             ),
             staff_params,
@@ -1200,13 +1355,7 @@ def import_enrollment_staff_excel(
     staff_rows = (
         db.execute(
             text(
-                """SELECT sp.user_id, sp.faculty_id, sp.staff_code, sp.full_name, sp.max_supervisions, u.status AS user_status,
-                          EXISTS (
-                            SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-                            WHERE ur.user_id = sp.user_id AND r.code = 'ADVISOR'
-                              AND (ur.valid_from IS NULL OR ur.valid_from <= now())
-                              AND (ur.valid_to IS NULL OR ur.valid_to > now())
-                          ) AS is_advisor
+                """SELECT sp.user_id, sp.faculty_id, sp.staff_code, sp.full_name, sp.max_supervisions, u.status AS user_status
                    FROM staff_profiles sp
                    JOIN users u ON u.id = sp.user_id"""
             )
@@ -1216,11 +1365,29 @@ def import_enrollment_staff_excel(
     )
     staff_by_code = {(s["staff_code"] or "").strip().lower(): s for s in staff_rows}
 
+    advisor_role_scopes: dict[str, list[dict]] = {}
+    role_rows = db.execute(
+        text(
+            """SELECT ur.user_id, ur.faculty_id, ur.offering_id
+               FROM user_roles ur
+               JOIN roles r ON r.id = ur.role_id
+               WHERE r.code = 'ADVISOR'
+                 AND (ur.valid_from IS NULL OR ur.valid_from <= now())
+                 AND (ur.valid_to IS NULL OR ur.valid_to > now())"""
+        )
+    ).mappings()
+    for rr in role_rows:
+        advisor_role_scopes.setdefault(str(rr["user_id"]), []).append(dict(rr))
+
     advisor_enrollments: dict[str, set[str]] = {}
     load_rows = db.execute(
         text(
-            """SELECT id, assigned_advisor_id FROM course_enrollments
-               WHERE status = 'ACTIVE' AND assigned_advisor_id IS NOT NULL"""
+            """SELECT ce.id, ce.assigned_advisor_id
+               FROM course_enrollments ce
+               JOIN course_offerings o2 ON o2.id = ce.offering_id
+               WHERE ce.status = 'ACTIVE'
+                 AND ce.assigned_advisor_id IS NOT NULL
+                 AND o2.status IN ('OPEN', 'ACTIVE')"""
         )
     ).mappings()
     for lr in load_rows:
@@ -1284,12 +1451,17 @@ def import_enrollment_staff_excel(
                 }
             )
             continue
-        if not adv["is_advisor"]:
+        has_scoped_role = any(
+            (rr["faculty_id"] is None or str(rr["faculty_id"]) == str(ce_row["faculty_id"]))
+            and (rr["offering_id"] is None or str(rr["offering_id"]) == str(ce_row["offering_id"]))
+            for rr in advisor_role_scopes.get(str(adv["user_id"]), [])
+        )
+        if not has_scoped_role:
             errors.append(
                 {
                     "row": line_no,
                     "student_code": scode,
-                    "message": f"Cán bộ '{adv_code}' không có vai trò GVHD còn hiệu lực",
+                    "message": f"Cán bộ '{adv_code}' không có vai trò GVHD còn hiệu lực trong phạm vi Khoa/đợt này",
                 }
             )
             continue

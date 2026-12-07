@@ -878,7 +878,7 @@ def test_mandatory_reason_split_audit_old_advisor_notif_and_history(
         json={"unassign_advisor": True, "reason": "Thử gỡ khi đề xuất đã được GV duyệt"},
     )
     assert locked_unassign.status_code == 409
-    assert locked_unassign.json()["error"]["code"] == "PROPOSAL_ADVISOR_APPROVED_LOCKED"
+    assert locked_unassign.json()["error"]["code"] == "PROPOSAL_IN_REVIEW_LOCKED"
 
     reassign_prop = client.patch(
         f"{BASE}/faculty/enrollments/{s2['enrollment_id']}/staff",
@@ -1035,3 +1035,298 @@ def test_mandatory_reason_split_audit_old_advisor_notif_and_history(
     )
     assert locked_sched.status_code == 409
     assert locked_sched.json()["error"]["code"] == "DEFENSE_SCHEDULED_LOCKED"
+
+
+def test_audit_10_items_scope_closed_offering_locks_and_approval_events(
+    client, db, smtp, school, create_user
+):
+    from openpyxl import load_workbook
+
+    fac0 = school["faculties"][0]["id"]
+    fac1 = school["faculties"][1]["id"]
+    faculty_user = create_user("FACULTY", faculty=fac0)
+
+    adv_f0 = _create_advisor(client, school, create_user, fac0, "GV_F0", "TS. Khoa 0", "AI", 2)
+    adv_f1 = _create_advisor(client, school, create_user, fac1, "GV_F1", "TS. Khoa 1", "Web", 5)
+
+    approve_student(client, school)
+    preview_commit(
+        client,
+        "enrollments/import",
+        {"offering_id": school["offering"]["id"], "rows": [{"student_code": "TEST_SV"}]},
+    )
+    sv2 = _seed_student_with_enrollment(client, db, smtp, school, "SV_AUD2", "Trần Kiểm Định 2", 3.45)
+    sv3 = _seed_student_with_enrollment(client, db, smtp, school, "SV_AUD3", "Lê Kiểm Định 3", 3.15)
+    test_sv_eid = str(
+        db.scalar(
+            text(
+                "SELECT ce.id FROM course_enrollments ce JOIN student_profiles sp ON sp.user_id=ce.student_id WHERE sp.student_code='TEST_SV'"
+            )
+        )
+    )
+    test_sv_uid = db.scalar(text("SELECT id FROM users WHERE username='official_test_student'"))
+
+    # Hạng mục 2: FACULTY gọi GET /thesis/advisors và export-template không truyền offering_id -> chỉ thấy GV khoa mình
+    login(client, faculty_user)
+    advs_no_off = client.get(f"{BASE}/advisors").json()["data"]
+    adv_ids = {a["user_id"] for a in advs_no_off}
+    assert str(adv_f0["id"]) in adv_ids
+    assert str(adv_f1["id"]) not in adv_ids
+
+    tpl = client.get(f"{BASE}/faculty/enrollments/export-template")
+    assert tpl.status_code == 200
+    wb = load_workbook(io.BytesIO(tpl.content))
+    staff_codes = [row[0] for row in list(wb["DanhSachGiangVien"].iter_rows(values_only=True))[1:]]
+    assert "GV_F0" in staff_codes
+    assert "GV_F1" not in staff_codes
+
+    # Hạng mục 3 & 6: Tạo đợt 2 (CLOSED) và đợt 3 (OPEN) trong cùng Khoa; tạo GV bị giới hạn role theo offering_id = school['offering']['id']
+    closed_off_id = uuid4()
+    open_off2_id = uuid4()
+    db.execute(
+        text(
+            """INSERT INTO course_offerings(id, term_id, faculty_id, name, start_at, end_at, enrollment_deadline, status)
+               VALUES
+                 (:closed_id, :tid, :fid, 'Đợt đã đóng', now() - interval '90 days', now() - interval '10 days', now() - interval '30 days', 'CLOSED'),
+                 (:open2_id, :tid, :fid, 'Đợt mở thứ 2', now() - interval '1 day', now() + interval '60 days', now() + interval '15 days', 'OPEN')"""
+        ),
+        {"closed_id": closed_off_id, "open2_id": open_off2_id, "tid": school["term"]["id"], "fid": fac0},
+    )
+    # Gán 2 sinh viên ACTIVE cho adv_f0 (max_supervisions=2) trong đợt CLOSED -> không được tính vào tải hiện tại
+    for extra_uid in (test_sv_uid, sv2["user_id"]):
+        db.execute(
+            text(
+                """INSERT INTO student_eligibility_checks(id, offering_id, student_id, status)
+                   VALUES (:elid, :oid, :sid, 'APPROVED')"""
+            ),
+            {"elid": uuid4(), "oid": closed_off_id, "sid": extra_uid},
+        )
+        db.execute(
+            text(
+                """INSERT INTO course_enrollments(id, offering_id, student_id, assigned_advisor_id, status)
+                   VALUES (:eid, :oid, :sid, :aid, 'ACTIVE')"""
+            ),
+            {"eid": uuid4(), "oid": closed_off_id, "sid": extra_uid, "aid": adv_f0["id"]},
+        )
+
+    # Tạo GV_SCOPE chỉ có role ADVISOR cho đợt 1 (school['offering']['id']), không có hiệu lực ở đợt 2 (open_off2_id)
+    scoped_adv_user = create_user("ADVISOR", faculty=fac0)
+    db.execute(
+        text("UPDATE user_roles SET offering_id=:oid WHERE user_id=:uid"),
+        {"oid": school["offering"]["id"], "uid": scoped_adv_user["id"]},
+    )
+    db.commit()
+    login(client, school["trainer"])
+    from tests.test_academic import post as academic_post
+
+    academic_post(
+        client,
+        "staff",
+        {
+            "user_id": str(scoped_adv_user["id"]),
+            "staff_code": "GV_SCOPE",
+            "full_name": "ThS. Giới Hạn Đợt 1",
+            "faculty_id": fac0,
+            "expertise": "Mobile",
+            "max_supervisions": 10,
+            "reason": "Tạo GVHD giới hạn theo đợt 1",
+        },
+    )
+
+    login(client, faculty_user)
+    advs_off1 = client.get(f"{BASE}/advisors", params={"offering_id": school["offering"]["id"]}).json()["data"]
+    adv_f0_info = [a for a in advs_off1 if a["user_id"] == str(adv_f0["id"])][0]
+    assert adv_f0_info["current_supervisions"] == 0  # Không tính 2 SV từ đợt CLOSED
+    assert any(a["user_id"] == str(scoped_adv_user["id"]) for a in advs_off1)
+
+    advs_off2 = client.get(f"{BASE}/advisors", params={"offering_id": str(open_off2_id)}).json()["data"]
+    assert all(a["user_id"] != str(scoped_adv_user["id"]) for a in advs_off2)
+
+    # Ghi danh sv3 vào đợt 2 (open_off2_id) và thử gán GV_SCOPE -> 409 STAFF_ROLE_INVALID; gán adv_f0 -> 200
+    eid_off2 = uuid4()
+    db.execute(
+        text(
+            """INSERT INTO student_eligibility_checks(id, offering_id, student_id, status)
+               VALUES (:elid, :oid, :sid, 'APPROVED')"""
+        ),
+        {"elid": uuid4(), "oid": open_off2_id, "sid": sv3["user_id"]},
+    )
+    db.execute(
+        text("INSERT INTO course_enrollments(id, offering_id, student_id, status) VALUES (:eid, :oid, :sid, 'ACTIVE')"),
+        {"eid": eid_off2, "oid": open_off2_id, "sid": sv3["user_id"]},
+    )
+    db.commit()
+    scoped_block = client.patch(
+        f"{BASE}/faculty/enrollments/{eid_off2}/staff",
+        json={"advisor_id": str(scoped_adv_user["id"])},
+    )
+    assert scoped_block.status_code == 409
+    assert scoped_block.json()["error"]["code"] == "STAFF_ROLE_INVALID"
+
+    assign_despite_closed = client.patch(
+        f"{BASE}/faculty/enrollments/{eid_off2}/staff",
+        json={"advisor_id": str(adv_f0["id"])},
+    )
+    assert assign_despite_closed.status_code == 200, assign_despite_closed.text
+
+    # Hạng mục 4: Đề xuất SUBMITTED -> cấm gỡ GVHD (409 PROPOSAL_IN_REVIEW_LOCKED); đề xuất CHANGES_REQUESTED -> gỡ được & reset về DRAFT
+    assert (
+        client.patch(
+            f"{BASE}/faculty/enrollments/{test_sv_eid}/staff",
+            json={"advisor_id": str(adv_f0["id"])},
+        ).status_code
+        == 200
+    )
+    prop_sub_id = uuid4()
+    db.execute(
+        text("INSERT INTO topic_proposals(id, enrollment_id, advisor_id, status) VALUES (:pid, :eid, :aid, 'SUBMITTED')"),
+        {"pid": prop_sub_id, "eid": test_sv_eid, "aid": adv_f0["id"]},
+    )
+    db.commit()
+    unassign_sub = client.patch(
+        f"{BASE}/faculty/enrollments/{test_sv_eid}/staff",
+        json={"unassign_advisor": True, "reason": "Thử gỡ GVHD khi đề xuất đang SUBMITTED"},
+    )
+    assert unassign_sub.status_code == 409
+    assert unassign_sub.json()["error"]["code"] == "PROPOSAL_IN_REVIEW_LOCKED"
+
+    # Đổi sang CHANGES_REQUESTED có feedback -> đổi GVHD tiền tố góp ý cũ; sau đó gỡ GVHD -> reset DRAFT & clear feedback
+    db.execute(
+        text(
+            "UPDATE topic_proposals SET status='CHANGES_REQUESTED', advisor_feedback='Cần bổ sung mục tiêu' WHERE id=:pid"
+        ),
+        {"pid": prop_sub_id},
+    )
+    db.commit()
+    adv_b = _create_advisor(client, school, create_user, fac0, "GV_B", "TS. GV B", "AI", 10)
+    login(client, faculty_user)
+    reassign_cr = client.patch(
+        f"{BASE}/faculty/enrollments/{test_sv_eid}/staff",
+        json={"advisor_id": str(adv_b["id"]), "reason": "Chuyển GVHD mới tiếp nhận đề xuất đang chỉnh sửa"},
+    )
+    assert reassign_cr.status_code == 200, reassign_cr.text
+    fb_after = db.scalar(text("SELECT advisor_feedback FROM topic_proposals WHERE id=:pid"), {"pid": prop_sub_id})
+    assert fb_after.startswith("[Góp ý từ GVHD trước]:")
+
+    unassign_cr = client.patch(
+        f"{BASE}/faculty/enrollments/{test_sv_eid}/staff",
+        json={"unassign_advisor": True, "reason": "Gỡ tạm GVHD khi SV cần viết lại đề xuất từ đầu"},
+    )
+    assert unassign_cr.status_code == 200, unassign_cr.text
+    prop_reset = db.execute(
+        text("SELECT advisor_id, status, advisor_feedback FROM topic_proposals WHERE id=:pid"),
+        {"pid": prop_sub_id},
+    ).mappings().first()
+    assert prop_reset["advisor_id"] is None
+    assert prop_reset["status"] == "DRAFT"
+    assert prop_reset["advisor_feedback"] is None
+
+    # Hạng mục 7: approval_events ghi đầy đủ cho REASSIGNED và UNASSIGNED
+    ev_actions = set(
+        db.scalars(
+            text("SELECT action FROM approval_events WHERE entity_type='course_enrollments' AND entity_id=:eid"),
+            {"eid": test_sv_eid},
+        ).all()
+    )
+    assert {"ENROLLMENT_ADVISOR_REASSIGNED", "ENROLLMENT_ADVISOR_UNASSIGNED"}.issubset(ev_actions)
+
+    # Hạng mục 5: Reset defense_eligibility NOT_READY -> PENDING khi đổi GVHD; chặn VERIFIED submission, APPROVED evaluation, LOCKED final_grades
+    assert (
+        client.patch(
+            f"{BASE}/faculty/enrollments/{sv2['enrollment_id']}/staff",
+            json={"advisor_id": str(adv_f0["id"])},
+        ).status_code
+        == 200
+    )
+    tid2 = uuid4()
+    aid2 = uuid4()
+    db.execute(
+        text("INSERT INTO thesis_topics(id, offering_id, title, creator_id, status) VALUES (:tid, :oid, 'Đề tài 5', :cid, 'APPROVED')"),
+        {"tid": tid2, "oid": school["offering"]["id"], "cid": sv2["user_id"]},
+    )
+    db.execute(
+        text(
+            """INSERT INTO thesis_assignments(
+                   id, enrollment_id, offering_id, topic_id, advisor_id, status,
+                   defense_eligibility, eligibility_reason, eligibility_decided_by, eligibility_decided_at
+               ) VALUES (:aid, :eid, :oid, :tid, :adv, 'ACTIVE', 'NOT_READY', 'Chưa đạt tiến độ', :dec, now())"""
+        ),
+        {"aid": aid2, "eid": sv2["enrollment_id"], "oid": school["offering"]["id"], "tid": tid2, "adv": adv_f0["id"], "dec": adv_f0["id"]},
+    )
+    db.commit()
+
+    reassign_not_ready = client.patch(
+        f"{BASE}/faculty/enrollments/{sv2['enrollment_id']}/staff",
+        json={"advisor_id": str(adv_b["id"]), "reason": "Đổi GVHD khác để đánh giá lại điều kiện bảo vệ"},
+    )
+    assert reassign_not_ready.status_code == 200, reassign_not_ready.text
+    ta2_after = db.execute(
+        text(
+            """SELECT advisor_id, defense_eligibility, eligibility_reason, eligibility_decided_by, eligibility_decided_at
+               FROM thesis_assignments WHERE id=:aid"""
+        ),
+        {"aid": aid2},
+    ).mappings().first()
+    assert str(ta2_after["advisor_id"]) == str(adv_b["id"])
+    assert ta2_after["defense_eligibility"] == "PENDING"
+    assert ta2_after["eligibility_reason"] is None
+    assert ta2_after["eligibility_decided_by"] is None
+    assert ta2_after["eligibility_decided_at"] is None
+
+    # thesis_submissions VERIFIED -> 409 SUBMISSION_VERIFIED_LOCKED
+    sub_id = uuid4()
+    db.execute(
+        text("INSERT INTO thesis_submissions(id, assignment_id, status, verified_by, verified_at) VALUES (:id, :aid, 'VERIFIED', :vb, now())"),
+        {"id": sub_id, "aid": aid2, "vb": adv_b["id"]},
+    )
+    db.commit()
+    locked_sub = client.patch(
+        f"{BASE}/faculty/enrollments/{sv2['enrollment_id']}/staff",
+        json={"advisor_id": str(adv_f0["id"]), "reason": "Thử đổi khi bài nộp đã VERIFIED"},
+    )
+    assert locked_sub.status_code == 409
+    assert locked_sub.json()["error"]["code"] == "SUBMISSION_VERIFIED_LOCKED"
+
+    # advisor_evaluations APPROVED -> 409 ADVISOR_EVALUATION_LOCKED
+    db.execute(text("DELETE FROM thesis_submissions WHERE id=:id"), {"id": sub_id})
+    eval_app_id = uuid4()
+    db.execute(
+        text(
+            """INSERT INTO advisor_evaluations(id, assignment_id, evaluator_id, score, defense_recommendation, status, submitted_at)
+               VALUES (:id, :aid, :eid, 9.0, 'READY', 'APPROVED', now())"""
+        ),
+        {"id": eval_app_id, "aid": aid2, "eid": adv_b["id"]},
+    )
+    db.commit()
+    locked_eval_app = client.patch(
+        f"{BASE}/faculty/enrollments/{sv2['enrollment_id']}/staff",
+        json={"advisor_id": str(adv_f0["id"]), "reason": "Thử đổi khi đánh giá đã APPROVED"},
+    )
+    assert locked_eval_app.status_code == 409
+    assert locked_eval_app.json()["error"]["code"] == "ADVISOR_EVALUATION_LOCKED"
+
+    # final_grades LOCKED -> 409 FINAL_GRADE_LOCKED
+    db.execute(text("DELETE FROM advisor_evaluations WHERE id=:id"), {"id": eval_app_id})
+    fg_id = uuid4()
+    db.execute(
+        text(
+            """INSERT INTO final_grades(
+                   id, enrollment_id, policy_version, policy_snapshot,
+                   tt_score, advisor_score, council_score, datn_score, final_score, final_display_score,
+                   grade_status, locked_by, locked_at
+               )
+               VALUES (
+                   :id, :eid, 1, '{}'::jsonb,
+                   8.0, 8.5, 8.5, 8.5, 8.4, 8.4,
+                   'LOCKED', :lb, now()
+               )"""
+        ),
+        {"id": fg_id, "eid": sv2["enrollment_id"], "lb": faculty_user["id"]},
+    )
+    db.commit()
+    locked_fg = client.patch(
+        f"{BASE}/faculty/enrollments/{sv2['enrollment_id']}/staff",
+        json={"advisor_id": str(adv_f0["id"]), "reason": "Thử đổi khi bảng điểm đã LOCKED"},
+    )
+    assert locked_fg.status_code == 409
+    assert locked_fg.json()["error"]["code"] == "FINAL_GRADE_LOCKED"

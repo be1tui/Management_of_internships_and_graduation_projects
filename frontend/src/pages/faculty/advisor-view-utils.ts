@@ -152,3 +152,67 @@ export function formatHistorySourceLabel(source: string | null | undefined): str
   if (source === 'ASSIGNMENT_REASSIGN') return 'Điều chỉnh ĐATN';
   return 'Thủ công';
 }
+
+export function resolveInitialAutoOfferingId(
+  currentOfferingId: string,
+  activeOfferingFilter: string,
+  offerings: Array<{ id: string }>,
+): string {
+  if (activeOfferingFilter !== 'ALL' && offerings.some((o) => o.id === activeOfferingFilter)) {
+    return activeOfferingFilter;
+  }
+  if (currentOfferingId && offerings.some((o) => o.id === currentOfferingId)) {
+    return currentOfferingId;
+  }
+  return offerings[0]?.id ?? '';
+}
+
+export function isEnrollmentLockedForAdvisorChange(
+  row: Pick<FacultyEnrollmentRow, 'defense_eligibility'>,
+): boolean {
+  return row.defense_eligibility === 'READY';
+}
+
+export function isProposalLockedForUnassign(
+  row: Pick<FacultyEnrollmentRow, 'proposal_status'>,
+): boolean {
+  return row.proposal_status === 'SUBMITTED' || row.proposal_status === 'ADVISOR_APPROVED';
+}
+
+export function getSelectableEnrollmentIds(enrollments: FacultyEnrollmentRow[]): string[] {
+  return enrollments
+    .filter((r) => !isEnrollmentLockedForAdvisorChange(r))
+    .map((r) => r.enrollment_id);
+}
+
+export function buildBulkReassignWarning(
+  enrollments: FacultyEnrollmentRow[],
+  selectedIds: string[],
+  targetAdvisorId: string,
+): string | undefined {
+  if (!targetAdvisorId || selectedIds.length === 0) return undefined;
+  const selectedSet = new Set(selectedIds);
+  let activeThesisCount = 0;
+  let approvedProposalCount = 0;
+  for (const e of enrollments) {
+    if (!selectedSet.has(e.enrollment_id)) continue;
+    if (!e.assigned_advisor_id || e.assigned_advisor_id === targetAdvisorId) continue;
+    if (e.assignment_id) {
+      activeThesisCount += 1;
+    } else if (e.proposal_status === 'ADVISOR_APPROVED') {
+      approvedProposalCount += 1;
+    }
+  }
+  const parts: string[] = [];
+  if (activeThesisCount > 0) {
+    parts.push(
+      `${activeThesisCount} SV đã có đề tài ĐATN chính thức (chỉ thành công nếu chưa có đánh giá/lịch hội đồng)`,
+    );
+  }
+  if (approvedProposalCount > 0) {
+    parts.push(
+      `${approvedProposalCount} SV có đề xuất GVHD đã duyệt sẽ chuyển về Chờ GVHD mới duyệt`,
+    );
+  }
+  return parts.length > 0 ? `Lưu ý: Trong nhóm đổi GVHD có ${parts.join('; ')}.` : undefined;
+}

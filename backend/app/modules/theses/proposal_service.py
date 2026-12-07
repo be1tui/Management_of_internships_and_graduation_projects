@@ -196,19 +196,50 @@ def list_advisors(db, principal, offering_id=None, faculty_id=None):
             WHERE ur.user_id = sp.user_id AND r.code = 'ADVISOR'
               AND (ur.valid_from IS NULL OR ur.valid_from <= now())
               AND (ur.valid_to IS NULL OR ur.valid_to > now())
+              AND (ur.faculty_id IS NULL OR ur.faculty_id = sp.faculty_id)
+              AND (
+                  CASE
+                      WHEN CAST(:oid AS uuid) IS NOT NULL THEN (ur.offering_id IS NULL OR ur.offering_id = :oid)
+                      ELSE (
+                          ur.offering_id IS NULL OR EXISTS (
+                              SELECT 1 FROM course_offerings o_r
+                              WHERE o_r.id = ur.offering_id
+                                AND o_r.faculty_id = sp.faculty_id
+                                AND o_r.status IN ('OPEN', 'ACTIVE')
+                          )
+                      )
+                  END
+              )
         )""",
     ]
     if target_faculty_id is not None:
         conds.append("sp.faculty_id = :fid")
         params["fid"] = target_faculty_id
+    elif principal.has_role("FACULTY") and not principal.has_role("ADMIN"):
+        params["actor"] = principal.user_id
+        conds.append(
+            """EXISTS (
+                SELECT 1 FROM user_roles ur_f JOIN roles r_f ON r_f.id = ur_f.role_id
+                LEFT JOIN course_offerings o_f ON o_f.id = ur_f.offering_id
+                WHERE ur_f.user_id = :actor AND r_f.code = 'FACULTY'
+                  AND (ur_f.valid_from IS NULL OR ur_f.valid_from <= now())
+                  AND (ur_f.valid_to IS NULL OR ur_f.valid_to > now())
+                  AND (ur_f.faculty_id IS NULL OR ur_f.faculty_id = sp.faculty_id)
+                  AND (ur_f.offering_id IS NULL OR o_f.faculty_id = sp.faculty_id)
+            )"""
+        )
 
     offering_count_sql = (
-        "(SELECT count(*) FROM course_enrollments ce WHERE ce.assigned_advisor_id = sp.user_id AND ce.status = 'ACTIVE' AND ce.offering_id = :oid)::int"
+        """(SELECT count(*) FROM course_enrollments ce
+            JOIN course_offerings o2 ON o2.id = ce.offering_id
+            WHERE ce.assigned_advisor_id = sp.user_id
+              AND ce.status = 'ACTIVE'
+              AND o2.status IN ('OPEN', 'ACTIVE')
+              AND ce.offering_id = :oid)::int"""
         if offering_id is not None
         else "0::int"
     )
-    if offering_id is not None:
-        params["oid"] = offering_id
+    params["oid"] = offering_id
     params["default_max"] = DEFAULT_MAX_SUPERVISIONS
 
     rows = db.execute(
@@ -217,9 +248,15 @@ def list_advisors(db, principal, offering_id=None, faculty_id=None):
                       sp.expertise, COALESCE(sp.max_supervisions, :default_max)::int AS max_supervisions,
                       f.name faculty_name,
                       (SELECT count(*) FROM course_enrollments ce
-                       WHERE ce.assigned_advisor_id = sp.user_id AND ce.status = 'ACTIVE')::int active_supervisions,
+                       JOIN course_offerings o2 ON o2.id = ce.offering_id
+                       WHERE ce.assigned_advisor_id = sp.user_id
+                         AND ce.status = 'ACTIVE'
+                         AND o2.status IN ('OPEN', 'ACTIVE'))::int active_supervisions,
                       (SELECT count(*) FROM course_enrollments ce
-                       WHERE ce.assigned_advisor_id = sp.user_id AND ce.status = 'ACTIVE')::int current_supervisions,
+                       JOIN course_offerings o2 ON o2.id = ce.offering_id
+                       WHERE ce.assigned_advisor_id = sp.user_id
+                         AND ce.status = 'ACTIVE'
+                         AND o2.status IN ('OPEN', 'ACTIVE'))::int current_supervisions,
                       {offering_count_sql} AS offering_supervisions
             FROM staff_profiles sp
             JOIN faculties f ON f.id = sp.faculty_id
@@ -374,7 +411,10 @@ def create_proposal(db, principal, payload):
     staff_max = resolve_staff_max_supervisions(advisor["max_supervisions"])
     active_cnt = db.scalar(
         text(
-            "SELECT count(*) FROM thesis_assignments WHERE advisor_id=:aid AND status='ACTIVE'"
+            """SELECT count(*) FROM thesis_assignments ta
+               JOIN course_offerings o2 ON o2.id = ta.offering_id
+               WHERE ta.advisor_id=:aid AND ta.status='ACTIVE'
+                 AND o2.status IN ('OPEN', 'ACTIVE')"""
         ),
         {"aid": assigned_advisor_id},
     )

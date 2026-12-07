@@ -5,6 +5,7 @@ import type { StaffProfile } from '../../types';
 import {
   DEFAULT_MAX_SUPERVISIONS,
   MIN_CHANGE_REASON_LENGTH,
+  buildBulkReassignWarning,
   buildAdvisorTierStats,
   computeAdvisorCapacitySummary,
   countReassignedInBulk,
@@ -12,9 +13,12 @@ import {
   filterFacultyEnrollments,
   formatHistoryActionLabel,
   formatHistorySourceLabel,
+  getSelectableEnrollmentIds,
+  isProposalLockedForUnassign,
   isValidChangeReason,
   requiresChangeReasonForSingle,
   resolveAdvisorMaxCap,
+  resolveInitialAutoOfferingId,
 } from './advisor-view-utils.ts';
 
 function makeAdvisor(overrides: Partial<StaffProfile>): StaffProfile {
@@ -211,4 +215,48 @@ test('history formatters translate actions and sources to readable Vietnamese', 
   assert.equal(formatHistorySourceLabel('EXCEL'), 'Excel');
   assert.equal(formatHistorySourceLabel('BULK'), 'Hàng loạt');
   assert.equal(formatHistorySourceLabel('MANUAL'), 'Thủ công');
+});
+
+test('resolveInitialAutoOfferingId keeps selected offering 2 when outer filter is ALL', () => {
+  const offerings = [{ id: 'off-1' }, { id: 'off-2' }];
+  // Khi mới mở drawer với filter ALL và chưa chọn đợt -> lấy offering[0]
+  assert.equal(resolveInitialAutoOfferingId('', 'ALL', offerings), 'off-1');
+  // Khi người dùng đã chọn off-2 trong Drawer trong lúc filter ngoài trang là ALL -> giữ nguyên off-2
+  assert.equal(resolveInitialAutoOfferingId('off-2', 'ALL', offerings), 'off-2');
+  // Khi bộ lọc ngoài trang chọn cụ thể off-1 -> ưu tiên theo bộ lọc ngoài trang
+  assert.equal(resolveInitialAutoOfferingId('off-2', 'off-1', offerings), 'off-1');
+  // Khi ID hiện tại không còn tồn tại -> quay về off-1
+  assert.equal(resolveInitialAutoOfferingId('off-stale', 'ALL', offerings), 'off-1');
+});
+
+test('getSelectableEnrollmentIds skips defense READY students and isProposalLockedForUnassign blocks SUBMITTED/ADVISOR_APPROVED', () => {
+  const rows: FacultyEnrollmentRow[] = [
+    makeEnrollment({ enrollment_id: 'e1', defense_eligibility: 'PENDING', proposal_status: 'DRAFT' }),
+    makeEnrollment({ enrollment_id: 'e2', defense_eligibility: 'READY', proposal_status: 'APPROVED' }),
+    makeEnrollment({ enrollment_id: 'e3', defense_eligibility: 'NOT_READY', proposal_status: 'SUBMITTED' }),
+    makeEnrollment({ enrollment_id: 'e4', defense_eligibility: null, proposal_status: 'ADVISOR_APPROVED' }),
+    makeEnrollment({ enrollment_id: 'e5', defense_eligibility: null, proposal_status: 'CHANGES_REQUESTED' }),
+  ];
+
+  assert.deepEqual(getSelectableEnrollmentIds(rows), ['e1', 'e3', 'e4', 'e5']);
+  assert.equal(isProposalLockedForUnassign(rows[0]), false);
+  assert.equal(isProposalLockedForUnassign(rows[2]), true);
+  assert.equal(isProposalLockedForUnassign(rows[3]), true);
+  assert.equal(isProposalLockedForUnassign(rows[4]), false);
+});
+
+test('buildBulkReassignWarning warns when bulk selection includes active thesis or ADVISOR_APPROVED proposal', () => {
+  const rows: FacultyEnrollmentRow[] = [
+    makeEnrollment({ enrollment_id: 'e1', assigned_advisor_id: 'adv-1', assignment_id: 'ta-1' }),
+    makeEnrollment({ enrollment_id: 'e2', assigned_advisor_id: 'adv-1', proposal_status: 'ADVISOR_APPROVED' }),
+    makeEnrollment({ enrollment_id: 'e3', assigned_advisor_id: 'adv-2', assignment_id: 'ta-2' }),
+    makeEnrollment({ enrollment_id: 'e4', assigned_advisor_id: null }),
+  ];
+
+  const msg = buildBulkReassignWarning(rows, ['e1', 'e2', 'e3', 'e4'], 'adv-2');
+  assert.ok(msg);
+  assert.match(msg!, /1 SV đã có đề tài ĐATN chính thức/);
+  assert.match(msg!, /1 SV có đề xuất GVHD đã duyệt/);
+
+  assert.equal(buildBulkReassignWarning(rows, ['e3', 'e4'], 'adv-2'), undefined);
 });
