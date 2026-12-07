@@ -105,6 +105,7 @@ export interface StaffProfile {
   title: string | null;
   max_supervisions: number | null;
   current_supervisions?: number;
+  offering_supervisions?: number;
   expertise: string | null;
   phone: string | null;
 }

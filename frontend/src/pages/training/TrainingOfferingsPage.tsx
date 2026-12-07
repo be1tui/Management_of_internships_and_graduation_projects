@@ -51,7 +51,6 @@ export function TrainingOfferingsPage() {
   const [editEndAt, setEditEndAt] = useState('');
   const [editDeadline, setEditDeadline] = useState('');
   const [editReserveHours, setEditReserveHours] = useState('72');
-  const [editReviewerRequired, setEditReviewerRequired] = useState(true);
   const [editReason, setEditReason] = useState('');
 
   const { data: catalog } = useQuery({
@@ -118,7 +117,7 @@ export function TrainingOfferingsPage() {
         end_at: new Date(editEndAt).toISOString(),
         enrollment_deadline: new Date(editDeadline).toISOString(),
         offer_reservation_hours: Number(editReserveHours) || 72,
-        reviewer_required: editReviewerRequired,
+        reviewer_required: false,
         reason: editReason.trim(),
       }),
     onSuccess: () => {
@@ -137,7 +136,6 @@ export function TrainingOfferingsPage() {
     setEditEndAt(offering.end_at.slice(0, 10));
     setEditDeadline(offering.enrollment_deadline.slice(0, 10));
     setEditReserveHours(String(offering.offer_reservation_hours));
-    setEditReviewerRequired(offering.reviewer_required);
     setEditReason('');
   };
 
@@ -210,7 +208,6 @@ export function TrainingOfferingsPage() {
                     Hạn ghi danh: {formatDateVN(o.enrollment_deadline)} · Giữ chỗ Offer:{' '}
                     {o.offer_reservation_hours} giờ
                   </p>
-                  <p>Phản biện độc lập: {o.reviewer_required ? 'Bắt buộc' : 'Không bắt buộc'}</p>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 dark:border-slate-800 pt-3">
@@ -339,12 +336,6 @@ export function TrainingOfferingsPage() {
                     </p>
                   </div>
                   <div>
-                    <p className="text-slate-400">Phản biện độc lập</p>
-                    <p className="font-medium">
-                      {detailTarget.reviewer_required ? 'Bắt buộc' : 'Không bắt buộc'}
-                    </p>
-                  </div>
-                  <div>
                     <p className="text-slate-400">Sinh viên ghi danh</p>
                     <p className="font-medium tabular-nums">{detailEnrollments.length} sinh viên</p>
                   </div>
@@ -426,18 +417,6 @@ export function TrainingOfferingsPage() {
                   />
                 </FormField>
               </div>
-              <label className="flex items-center gap-2 text-xs">
-                <input
-                  type="checkbox"
-                  checked={editReviewerRequired}
-                  disabled={editTarget?.status === 'ACTIVE'}
-                  onChange={(e) => setEditReviewerRequired(e.target.checked)}
-                />
-                Bắt buộc phản biện độc lập
-                {editTarget?.status === 'ACTIVE' && (
-                  <span className="text-slate-400">(khóa khi đang ACTIVE)</span>
-                )}
-              </label>
               <FormField label="Lý do chỉnh sửa (tối thiểu 5 ký tự)" required>
                 <Input
                   value={editReason}

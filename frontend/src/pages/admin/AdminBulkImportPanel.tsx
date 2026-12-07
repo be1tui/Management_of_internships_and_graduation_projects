@@ -73,7 +73,7 @@ export function AdminBulkImportPanel({ onClose }: { onClose: () => void }) {
               Import hàng loạt tài khoản & nhiều vai trò từ Excel / CSV
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Cột <code>roles</code> hỗ trợ nhập nhiều vai trò cách nhau bằng dấu <code>;</code> hoặc <code>,</code> (ví dụ: <code>ADVISOR;REVIEWER;PANEL</code>). Không dùng để import <code>STUDENT</code> hay <code>ENTERPRISE</code>.
+              Cột <code>roles</code> hỗ trợ nhập nhiều vai trò cách nhau bằng dấu <code>;</code> hoặc <code>,</code> (ví dụ: <code>ADVISOR;PANEL</code>). Không dùng để import <code>STUDENT</code> hay <code>ENTERPRISE</code>.
             </p>
           </div>
           <Button

@@ -156,29 +156,72 @@ def list_topics(db, principal, page):
     return [dict(r) for r in rows], total
 
 
-def list_advisors(db, principal):
+def list_advisors(db, principal, offering_id=None, faculty_id=None):
     if not principal.roles:
         raise DomainError(403, "FORBIDDEN", "Cần vai trò hợp lệ")
+    target_faculty_id = faculty_id
+    params: dict = {}
+    if offering_id is not None:
+        off_row = (
+            db.execute(
+                text("SELECT id, faculty_id FROM course_offerings WHERE id = :oid"),
+                {"oid": offering_id},
+            )
+            .mappings()
+            .first()
+        )
+        if not off_row:
+            raise DomainError(404, "OFFERING_NOT_FOUND", "Không tìm thấy đợt học phần")
+        if principal.has_role("FACULTY") and not principal.has_role("ADMIN"):
+            allowed = db.scalar(
+                text(
+                    "SELECT EXISTS(SELECT 1 FROM course_offerings o WHERE o.id=:oid AND "
+                    + faculty_scope("o")
+                    + ")"
+                ),
+                {"oid": offering_id, "actor": principal.user_id},
+            )
+            if not allowed:
+                raise DomainError(404, "OFFERING_NOT_FOUND", "Không tìm thấy đợt học phần trong phạm vi Khoa")
+        target_faculty_id = off_row["faculty_id"]
+
+    conds = [
+        "u.status = 'ACTIVE'",
+        """EXISTS(
+            SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+            WHERE ur.user_id = sp.user_id AND r.code = 'ADVISOR'
+              AND (ur.valid_from IS NULL OR ur.valid_from <= now())
+              AND (ur.valid_to IS NULL OR ur.valid_to > now())
+        )""",
+    ]
+    if target_faculty_id is not None:
+        conds.append("sp.faculty_id = :fid")
+        params["fid"] = target_faculty_id
+
+    offering_count_sql = (
+        "(SELECT count(*) FROM course_enrollments ce WHERE ce.assigned_advisor_id = sp.user_id AND ce.status = 'ACTIVE' AND ce.offering_id = :oid)::int"
+        if offering_id is not None
+        else "0::int"
+    )
+    if offering_id is not None:
+        params["oid"] = offering_id
+
     rows = db.execute(
         text(
-            """SELECT sp.user_id, sp.staff_code, sp.full_name, sp.faculty_id, sp.title,
+            f"""SELECT sp.user_id, sp.staff_code, sp.full_name, sp.faculty_id, sp.title,
                       sp.expertise, sp.max_supervisions, f.name faculty_name,
                       (SELECT count(*) FROM course_enrollments ce
                        WHERE ce.assigned_advisor_id = sp.user_id AND ce.status = 'ACTIVE')::int active_supervisions,
                       (SELECT count(*) FROM course_enrollments ce
-                       WHERE ce.assigned_advisor_id = sp.user_id AND ce.status = 'ACTIVE')::int current_supervisions
+                       WHERE ce.assigned_advisor_id = sp.user_id AND ce.status = 'ACTIVE')::int current_supervisions,
+                      {offering_count_sql} AS offering_supervisions
             FROM staff_profiles sp
             JOIN faculties f ON f.id = sp.faculty_id
             JOIN users u ON u.id = sp.user_id
-            WHERE u.status = 'ACTIVE'
-              AND EXISTS(
-                  SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-                  WHERE ur.user_id = sp.user_id AND r.code = 'ADVISOR'
-                    AND (ur.valid_from IS NULL OR ur.valid_from <= now())
-                    AND (ur.valid_to IS NULL OR ur.valid_to > now())
-              )
+            WHERE {" AND ".join(conds)}
             ORDER BY sp.full_name, sp.staff_code"""
-        )
+        ),
+        params,
     ).mappings()
     return [dict(r) for r in rows]
 

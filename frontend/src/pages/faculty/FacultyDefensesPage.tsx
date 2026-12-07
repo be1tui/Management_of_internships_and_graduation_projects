@@ -139,7 +139,7 @@ export function FacultyDefensesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Hội đồng & Xếp lịch bảo vệ ĐATN"
-        description="Kiểm tra xung đột thời gian nửa mở [start, end) cho phòng, sinh viên, thành viên hội đồng và GVHD/GVPB."
+        description="Kiểm tra xung đột thời gian nửa mở [start, end) cho phòng, sinh viên, thành viên hội đồng và GVHD."
       />
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">

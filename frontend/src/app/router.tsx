@@ -50,7 +50,6 @@ import { TrainingAppealsPage } from '../pages/training/TrainingAppealsPage';
 import { CouncilSchedulesPage } from '../pages/council/CouncilSchedulesPage';
 import { CouncilScoringPage } from '../pages/council/CouncilScoringPage';
 import { CouncilMinutesPage } from '../pages/council/CouncilMinutesPage';
-import { ReviewerAssignmentsPage } from '../pages/council/ReviewerAssignmentsPage';
 import { AdminUsersPage } from '../pages/admin/AdminUsersPage';
 import { AdminSettingsPage } from '../pages/admin/AdminSettingsPage';
 import { AdminAuditLogsPage } from '../pages/admin/AdminAuditLogsPage';
@@ -115,10 +114,6 @@ export const router = createBrowserRouter([
               { path: '/advisor/weekly-reports', element: <AdvisorWeeklyReportsPage /> },
               { path: '/advisor/evaluations', element: <AdvisorEvaluationsPage /> },
             ],
-          },
-          {
-            element: <RoleGuard allowedRoles={['REVIEWER']} />,
-            children: [{ path: '/reviewer/assignments', element: <ReviewerAssignmentsPage /> }],
           },
           {
             element: <RoleGuard allowedRoles={['FACULTY']} />,

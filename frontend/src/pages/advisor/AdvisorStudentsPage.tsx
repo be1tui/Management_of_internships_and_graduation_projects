@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye } from 'lucide-react';
 import { thesesApi, type AdvisorStudentRow } from '../../features/theses/api';
 import { AssignmentReportButton } from '../../features/similarity/AssignmentReportButton';
+import { formatGpa } from '../../lib/business-rules';
 import { useToast } from '../../hooks/use-toast';
 import type { ThesisAssignment } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -136,9 +137,9 @@ export function AdvisorStudentsPage() {
                 <p className="text-slate-700 dark:text-slate-300 truncate">
                   {s.topic_title ?? s.proposed_title ?? 'Sinh viên chưa gửi đề xuất đề tài'}
                 </p>
-                {s.reviewer_name && (
-                  <p className="text-slate-500">GVPB: {s.reviewer_name}</p>
-                )}
+                <p className="text-slate-500 tabular-nums">
+                  GPA: {formatGpa(s.gpa)} {s.gpa_tier_label ? `(${s.gpa_tier_label})` : ''}
+                </p>
                 <div className="pt-1">
                   <Button
                     size="sm"
@@ -212,9 +213,17 @@ export function AdvisorStudentsPage() {
                 <span className="font-medium">{detailStudent.offering_name}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500">GVPB phụ trách:</span>
-                <span className="font-medium">{detailStudent.reviewer_name || 'Chưa phân công'}</span>
+                <span className="text-slate-500">GPA / Học lực:</span>
+                <span className="font-medium tabular-nums">
+                  {formatGpa(detailStudent.gpa)} {detailStudent.gpa_tier_label ? `(${detailStudent.gpa_tier_label})` : ''}
+                </span>
               </div>
+              {detailStudent.skills && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Kỹ năng:</span>
+                  <span className="font-medium text-right">{detailStudent.skills}</span>
+                </div>
+              )}
             </div>
 
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">

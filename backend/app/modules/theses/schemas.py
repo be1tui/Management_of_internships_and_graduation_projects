@@ -91,15 +91,15 @@ class EnrollmentStaffAssignInput(Input):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     advisor_id: UUID | None = None
-    reviewer_id: UUID | None = None
-    reason: str = Field(default="Khoa phân công giảng viên", min_length=3, max_length=2000)
+    unassign_advisor: bool = False
+    reason: str = Field(default="Khoa phân công giảng viên hướng dẫn", min_length=3, max_length=2000)
 
     @model_validator(mode="after")
-    def require_at_least_one(self):
-        if self.advisor_id is None and self.reviewer_id is None:
-            raise ValueError("Cần chọn ít nhất GVHD hoặc GVPB để phân công")
-        if self.advisor_id is not None and self.reviewer_id == self.advisor_id:
-            raise ValueError("Giảng viên phản biện không được trùng với giảng viên hướng dẫn")
+    def require_advisor_or_unassign(self):
+        if self.unassign_advisor and self.advisor_id is not None:
+            raise ValueError("Không thể vừa chọn GVHD vừa yêu cầu gỡ phân công")
+        if not self.unassign_advisor and self.advisor_id is None:
+            raise ValueError("Cần chọn GVHD hoặc bật unassign_advisor để cập nhật")
         return self
 
 
@@ -107,17 +107,39 @@ class BulkAssignEnrollmentStaffInput(Input):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     enrollment_ids: list[UUID] = Field(min_length=1, max_length=200)
-    advisor_id: UUID | None = None
-    reviewer_id: UUID | None = None
-    reason: str = Field(default="Khoa phân công hàng loạt", min_length=3, max_length=2000)
+    advisor_id: UUID
+    reason: str = Field(default="Khoa phân công GVHD hàng loạt", min_length=3, max_length=2000)
 
-    @model_validator(mode="after")
-    def require_at_least_one(self):
-        if self.advisor_id is None and self.reviewer_id is None:
-            raise ValueError("Cần chọn ít nhất GVHD hoặc GVPB để phân công")
-        if self.advisor_id is not None and self.reviewer_id == self.advisor_id:
-            raise ValueError("Giảng viên phản biện không được trùng với giảng viên hướng dẫn")
-        return self
+
+class AutoAssignPreviewInput(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    offering_id: UUID
+    max_students_per_advisor: int = Field(ge=1, le=100)
+    mode: Literal["UNASSIGNED_ONLY", "REBALANCE_WITHOUT_ASSIGNMENT"] = "UNASSIGNED_ONLY"
+    excluded_advisor_ids: list[UUID] = Field(default_factory=list, max_length=200)
+
+
+class AutoAssignCommitItem(Input):
+    model_config = ConfigDict(extra="forbid")
+
+    enrollment_id: UUID
+    advisor_id: UUID
+
+
+class AutoAssignCommitInput(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    offering_id: UUID
+    max_students_per_advisor: int = Field(ge=1, le=100)
+    mode: Literal["UNASSIGNED_ONLY", "REBALANCE_WITHOUT_ASSIGNMENT"] = "UNASSIGNED_ONLY"
+    excluded_advisor_ids: list[UUID] = Field(default_factory=list, max_length=200)
+    assignments: list[AutoAssignCommitItem] = Field(min_length=1, max_length=500)
+    reason: str = Field(
+        default="Khoa phân công GVHD tự động theo GPA, CV và hồ sơ",
+        min_length=3,
+        max_length=2000,
+    )
 
 
 class DefenseEligibilityInput(Input):

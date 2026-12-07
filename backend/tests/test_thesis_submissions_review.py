@@ -1,5 +1,4 @@
 import pytest
-from sqlalchemy import text
 
 from tests.test_academic import post
 from tests.test_academic import school as school_fixture  # noqa: F401
@@ -39,9 +38,8 @@ def test_thesis_submission_advisor_eval_and_independent_reviewer(
     adv1 = assigned_setup["advisor1"]
     faculty = assigned_setup["faculty"]
 
-    # Create independent reviewer (with staff profile + REVIEWER role)
+    # Create reviewer account only to verify reviewer endpoints return 410
     reviewer = create_user("REVIEWER", faculty=assigned_setup["school"]["faculties"][0]["id"])
-    other_reviewer = create_user("REVIEWER", faculty=assigned_setup["school"]["faculties"][0]["id"])
     login(client, assigned_setup["school"]["trainer"])
     post(
         client,
@@ -122,40 +120,25 @@ def test_thesis_submission_advisor_eval_and_independent_reviewer(
     assert float(ae.json()["data"]["score"]) == 8.5
     assert client.get("/api/v1/advisor-evaluations").json()["meta"]["total"] == 1
 
-    # Faculty cannot assign advisor1 as reviewer -> 409 INDEPENDENT_REVIEWER_REQUIRED
+    # Reviewer flow is disabled -> 410 REVIEWER_FLOW_DISABLED
     login(client, faculty)
-    bad_ra = client.post(
-        "/api/v1/reviewer-assignments",
-        json={"assignment_id": aid, "reviewer_id": str(adv1["id"])},
-    )
-    assert bad_ra.status_code == 409
-
-    # Assign independent reviewer -> 201 + notification
-    ra = client.post(
+    ra_post = client.post(
         "/api/v1/reviewer-assignments",
         json={"assignment_id": aid, "reviewer_id": str(reviewer["id"])},
     )
-    assert ra.status_code == 201, ra.text
-    ra_id = ra.json()["data"]["id"]
-    assert db.scalar(text("SELECT count(*) FROM notifications WHERE type='REVIEWER_ASSIGNED'")) == 1
+    assert ra_post.status_code == 410
+    assert ra_post.json()["error"]["code"] == "REVIEWER_FLOW_DISABLED"
 
-    # Unassigned reviewer cannot read submission or file
-    login(client, other_reviewer)
-    assert client.get(f"{BASE}/assignments/{aid}/submissions").status_code == 404
-    assert client.get(f"/api/v1/files/{report_pdf['id']}/download").status_code == 404
-
-    # Assigned reviewer can read submission, download report PDF, and submit evaluation
     login(client, reviewer)
-    assert client.get(f"{BASE}/assignments/{aid}/submissions").status_code == 200
-    assert client.get(f"/api/v1/files/{report_pdf['id']}/download").status_code == 200
-    re_res = client.post(
-        f"/api/v1/reviewer-assignments/{ra_id}/evaluation",
-        json={
-            "conclusion": "ACCEPT",
-            "comments": "Đề tài đạt yêu cầu ra hội đồng bảo vệ",
-            "rubric_items": [{"criterion": "Tính mới và ứng dụng", "max_score": 5, "score": 4.0}],
-        },
+    assert client.get("/api/v1/reviewer-assignments").status_code == 410
+    assert (
+        client.post(
+            f"/api/v1/reviewer-assignments/{aid}/evaluation",
+            json={
+                "conclusion": "ACCEPT",
+                "comments": "Đề tài đạt yêu cầu ra hội đồng bảo vệ",
+                "rubric_items": [],
+            },
+        ).status_code
+        == 410
     )
-    assert re_res.status_code == 201, re_res.text
-    assert re_res.json()["data"]["status"] == "COMPLETED"
-    assert re_res.json()["data"]["conclusion"] == "ACCEPT"

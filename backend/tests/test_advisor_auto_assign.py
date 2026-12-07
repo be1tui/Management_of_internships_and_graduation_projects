@@ -1,0 +1,599 @@
+"""Tests cho nghiệp vụ Phân công GVHD (Thủ công, Tự động theo GPA/CV/Hồ sơ) & tắt luồng GVPB."""
+
+import io
+from uuid import uuid4
+
+import pytest
+from docx import Document
+from reportlab.pdfgen import canvas
+from sqlalchemy import text
+
+from app.modules.files import storage
+from tests.test_academic import approve_student, post, preview_commit
+from tests.test_academic import school as school_fixture  # noqa: F401
+from tests.test_auth import PASSWORD, email_token, login
+
+BASE = "/api/v1/thesis"
+PDF_MIME = "application/pdf"
+DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+@pytest.fixture
+def school(request):
+    return request.getfixturevalue("school_fixture")
+
+
+def _make_pdf_bytes(lines: list[str]) -> bytes:
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf)
+    y = 750
+    for line in lines:
+        c.drawString(50, y, line)
+        y -= 20
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def _make_docx_bytes(lines: list[str]) -> bytes:
+    buf = io.BytesIO()
+    doc = Document()
+    for line in lines:
+        doc.add_paragraph(line)
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def _seed_student_with_enrollment(
+    client,
+    db,
+    smtp,
+    school,
+    student_code: str,
+    full_name: str,
+    gpa: float | None,
+    skills: str | None = None,
+    cv_bytes: bytes | None = None,
+    cv_mime: str | None = None,
+    cv_name: str | None = None,
+    mem_storage: dict[str, bytes] | None = None,
+):
+    login(client, school["trainer"])
+    username = f"sv_{student_code.lower()}"
+    post(
+        client,
+        "students",
+        {
+            "username": username,
+            "email": f"{username}@example.org",
+            "student_code": student_code,
+            "full_name": full_name,
+            "class_id": school["class"]["id"],
+            "reason": "Tạo sinh viên kiểm thử phân công GVHD",
+        },
+    )
+    tok = email_token(smtp)
+    assert (
+        client.post(
+            "/api/v1/auth/accept-invitation", json={"token": tok, "new_password": PASSWORD}
+        ).status_code
+        == 200
+    )
+    uid = db.scalar(text("SELECT id FROM users WHERE username=:u"), {"u": username})
+    db.execute(
+        text("UPDATE student_profiles SET gpa=:gpa, skills=:skills WHERE user_id=:uid"),
+        {"gpa": gpa, "skills": skills, "uid": uid},
+    )
+    db.commit()
+
+    preview_commit(
+        client,
+        "eligibility/import",
+        {
+            "offering_id": school["offering"]["id"],
+            "rows": [
+                {
+                    "student_code": student_code,
+                    "status": "APPROVED",
+                    "reason": "Đủ điều kiện tham gia đợt kiểm thử",
+                }
+            ],
+        },
+    )
+    preview_commit(
+        client,
+        "enrollments/import",
+        {"offering_id": school["offering"]["id"], "rows": [{"student_code": student_code}]},
+    )
+    eid = db.scalar(
+        text("SELECT id FROM course_enrollments WHERE student_id=:uid AND offering_id=:oid"),
+        {"uid": uid, "oid": school["offering"]["id"]},
+    )
+
+    cv_file_id = None
+    if cv_bytes is not None and cv_mime is not None and mem_storage is not None:
+        fid = uuid4()
+        key = f"private/{uid}/{fid.hex}"
+        mem_storage[key] = cv_bytes
+        db.execute(
+            text(
+                """INSERT INTO files(id, owner_id, object_key, sha256, original_name, mime_type, size_bytes, status, visibility, scanned_at)
+                   VALUES (:id, :owner, :key, :sha, :name, :mime, :size, 'READY', 'PRIVATE', now())"""
+            ),
+            {
+                "id": fid,
+                "owner": uid,
+                "key": key,
+                "sha": fid.hex * 2,
+                "name": cv_name or "cv.pdf",
+                "mime": cv_mime,
+                "size": len(cv_bytes),
+            },
+        )
+        db.execute(
+            text(
+                """INSERT INTO student_cvs(id, student_id, file_id, version, visibility)
+                   VALUES (:cvid, :sid, :fid, 1, 'PRIVATE')"""
+            ),
+            {"cvid": uuid4(), "sid": uid, "fid": fid},
+        )
+        db.commit()
+        cv_file_id = str(fid)
+
+    return {"user_id": str(uid), "enrollment_id": str(eid), "student_code": student_code, "cv_file_id": cv_file_id}
+
+
+def _create_advisor(client, school, create_user, faculty_id: str, code: str, name: str, expertise: str, max_sup: int | None = 10):
+    user = create_user("ADVISOR", faculty=faculty_id)
+    login(client, school["trainer"])
+    post(
+        client,
+        "staff",
+        {
+            "user_id": str(user["id"]),
+            "staff_code": code,
+            "full_name": name,
+            "faculty_id": faculty_id,
+            "expertise": expertise,
+            "max_supervisions": max_sup,
+            "reason": "Tạo GVHD kiểm thử",
+        },
+    )
+    return user
+
+
+def test_reviewer_endpoints_disabled_and_manual_unassign(client, db, school, create_user):
+    approve_student(client, school)
+    preview_commit(
+        client,
+        "enrollments/import",
+        {"offering_id": school["offering"]["id"], "rows": [{"student_code": "TEST_SV"}]},
+    )
+
+    faculty = create_user("FACULTY", faculty=school["faculties"][0]["id"])
+    adv1 = _create_advisor(client, school, create_user, school["faculties"][0]["id"], "GV01", "TS. Một", "AI", 5)
+
+    # All GVPB endpoints return 410 REVIEWER_FLOW_DISABLED
+    login(client, faculty)
+    for method, path, body in [
+        ("GET", f"{BASE}/reviewers", None),
+        ("GET", f"{BASE}/reviewer/students", None),
+        ("GET", "/api/v1/reviewer-assignments", None),
+        ("POST", "/api/v1/reviewer-assignments", {"assignment_id": str(uuid4()), "reviewer_id": str(adv1["id"])}),
+        ("POST", f"/api/v1/reviewer-assignments/{uuid4()}/evaluation", {"conclusion": "ACCEPT", "comments": "Đạt yêu cầu"}),
+    ]:
+        res = client.request(method, path, json=body) if body else client.request(method, path)
+        assert res.status_code == 410, (path, res.text)
+        assert res.json()["error"]["code"] == "REVIEWER_FLOW_DISABLED"
+
+    # Manual assign & unassign advisor
+    enrollments = client.get(f"{BASE}/faculty/enrollments").json()["data"]
+    eid = enrollments[0]["enrollment_id"]
+
+    assigned = client.patch(
+        f"{BASE}/faculty/enrollments/{eid}/staff",
+        json={"advisor_id": str(adv1["id"])},
+    )
+    assert assigned.status_code == 200
+    assert assigned.json()["data"]["assigned_advisor_id"] == str(adv1["id"])
+
+    unassigned = client.patch(
+        f"{BASE}/faculty/enrollments/{eid}/staff",
+        json={"unassign_advisor": True, "reason": "Hủy phân công trước khi duyệt đề tài"},
+    )
+    assert unassigned.status_code == 200
+    assert unassigned.json()["data"]["assigned_advisor_id"] is None
+
+    # Cannot unassign if student already has ACTIVE thesis_assignment
+    re_assigned = client.patch(
+        f"{BASE}/faculty/enrollments/{eid}/staff",
+        json={"advisor_id": str(adv1["id"])},
+    )
+    assert re_assigned.status_code == 200
+    student_id = db.scalar(text("SELECT id FROM users WHERE username='official_test_student'"))
+    tid = uuid4()
+    db.execute(
+        text(
+            "INSERT INTO thesis_topics(id, offering_id, title, creator_id, status) VALUES (:tid, :oid, 'Đề tài test', :cid, 'APPROVED')"
+        ),
+        {"tid": tid, "oid": school["offering"]["id"], "cid": student_id},
+    )
+    db.execute(
+        text(
+            "INSERT INTO thesis_assignments(id, enrollment_id, offering_id, topic_id, advisor_id, status, defense_eligibility) VALUES (:aid, :eid, :oid, :tid, :adv, 'ACTIVE', 'PENDING')"
+        ),
+        {"aid": uuid4(), "eid": eid, "oid": school["offering"]["id"], "tid": tid, "adv": adv1["id"]},
+    )
+    db.commit()
+
+    blocked_unassign = client.patch(
+        f"{BASE}/faculty/enrollments/{eid}/staff",
+        json={"unassign_advisor": True},
+    )
+    assert blocked_unassign.status_code == 409
+    assert blocked_unassign.json()["error"]["code"] == "CANNOT_UNASSIGN_ACTIVE_THESIS"
+
+
+def test_auto_assign_stratified_balance_cv_expertise_and_commit(
+    client, db, smtp, school, create_user, monkeypatch
+):
+    mem_storage: dict[str, bytes] = {}
+    monkeypatch.setattr(storage, "get", lambda key: mem_storage[key])
+
+    fac0 = school["faculties"][0]["id"]
+    fac1 = school["faculties"][1]["id"]
+    faculty_user = create_user("FACULTY", faculty=fac0)
+    other_faculty_user = create_user("FACULTY", faculty=fac1)
+
+    adv_ai = _create_advisor(
+        client, school, create_user, fac0, "GV_AI", "TS. Nguyễn AI", "AI, Machine Learning, Deep Learning, Python", 6
+    )
+    adv_web = _create_advisor(
+        client, school, create_user, fac0, "GV_WEB", "ThS. Trần Web", "Web, React, FastAPI, TypeScript, Backend", 6
+    )
+    adv_data = _create_advisor(
+        client, school, create_user, fac0, "GV_DATA", "TS. Lê Data", "Data Science, SQL, Power BI, ETL", 6
+    )
+    # Advisor from another faculty MUST NOT be included
+    _create_advisor(client, school, create_user, fac1, "GV_OTHER", "TS. Khoa Khác", "AI, Web", 10)
+
+    # Seed 11 additional students (+1 existing TEST_SV = 12 students total):
+    # Make TEST_SV EXCELLENT (3.80, Data Science) + SV01 (3.90, AI) + SV02 (3.70, Web) = 3 EXCELLENT
+    test_sv_id = db.scalar(text("SELECT id FROM users WHERE username='official_test_student'"))
+    db.execute(text("UPDATE student_profiles SET gpa=3.80, skills='SQL, Data Science' WHERE user_id=:uid"), {"uid": test_sv_id})
+    db.commit()
+    approve_student(client, school)
+    preview_commit(
+        client,
+        "enrollments/import",
+        {"offering_id": school["offering"]["id"], "rows": [{"student_code": "TEST_SV"}]},
+    )
+
+    # Give one student GPA=None even though CV claims "GPA: 3.95" -> MUST stay in UNKNOWN tier
+    cv_ai_pdf = _make_pdf_bytes(["Curriculum Vitae", "Skills: Python, PyTorch, Machine Learning, NLP", "GitHub Project"])
+    cv_web_docx = _make_docx_bytes(["Ho so ca nhan", "Ky nang: React, TypeScript, FastAPI, Backend Web", "Kinh nghiem thuc tap"])
+    cv_fake_gpa = _make_pdf_bytes(["GPA: 3.95", "Skills: SQL, Power BI, Data Analysis"])
+
+    specs = [
+        ("SV01", "Nguyễn Xuất Sắc 1", 3.90, "AI, Deep Learning", cv_ai_pdf, PDF_MIME, "sv01.pdf"),
+        ("SV02", "Trần Xuất Sắc 2", 3.70, "React, FastAPI", cv_web_docx, DOCX_MIME, "sv02.docx"),
+        ("SV03", "Lê Giỏi 1", 3.50, "SQL, ETL", None, None, None),
+        ("SV04", "Phạm Giỏi 2", 3.40, "React, TypeScript", cv_web_docx, DOCX_MIME, "sv04.docx"),
+        ("SV05", "Hoàng Giỏi 3", 3.30, "Machine Learning, NLP", cv_ai_pdf, PDF_MIME, "sv05.pdf"),
+        ("SV06", "Vũ Khá 1", 3.00, "Power BI, SQL", None, None, None),
+        ("SV07", "Đặng Khá 2", 2.80, "Backend, FastAPI", None, None, None),
+        ("SV08", "Bùi Khá 3", 2.60, "PyTorch, AI", None, None, None),
+        ("SV09", "Đỗ Trung Bình 1", 2.30, "Web, HTML, CSS", None, None, None),
+        ("SV10", "Ngô Trung Bình 2", 2.10, "Data Science", None, None, None),
+        ("SV11", "Dương Chưa GPA", None, "SQL", cv_fake_gpa, PDF_MIME, "sv11.pdf"),
+    ]
+    seeded = {}
+    for code, name, gpa, skills, c_bytes, c_mime, c_name in specs:
+        seeded[code] = _seed_student_with_enrollment(
+            client, db, smtp, school, code, name, gpa, skills, c_bytes, c_mime, c_name, mem_storage
+        )
+
+    # Check Faculty CV download ACL (in-scope -> 200, out-of-scope -> 404)
+    login(client, faculty_user)
+    assert client.get(f"/api/v1/files/{seeded['SV01']['cv_file_id']}/download").status_code == 200
+    login(client, other_faculty_user)
+    assert client.get(f"/api/v1/files/{seeded['SV01']['cv_file_id']}/download").status_code == 404
+
+    # Preview auto-assign for 12 students across 3 faculty advisors (max=5)
+    login(client, faculty_user)
+    preview_res = client.post(
+        f"{BASE}/faculty/enrollments/auto-assign/preview",
+        json={
+            "offering_id": school["offering"]["id"],
+            "max_students_per_advisor": 5,
+            "mode": "UNASSIGNED_ONLY",
+            "excluded_advisor_ids": [],
+        },
+    )
+    assert preview_res.status_code == 200, preview_res.text
+    preview = preview_res.json()["data"]
+
+    assert preview["summary"]["total_active_enrollments"] == 12
+    assert preview["summary"]["assigned_count"] == 12
+    assert preview["summary"]["unassigned_count"] == 0
+
+    # Only the 3 advisors from fac0 appear
+    assert len(preview["advisor_summaries"]) == 3
+    for adv_sum in preview["advisor_summaries"]:
+        # Each of the 3 advisors receives exactly 1 EXCELLENT, 1 GOOD, 1 FAIR, total 4 students
+        assert adv_sum["tier_counts"]["EXCELLENT"] == 1
+        assert adv_sum["tier_counts"]["GOOD"] == 1
+        assert adv_sum["tier_counts"]["FAIR"] == 1
+        assert adv_sum["total_in_offering"] == 4
+
+    by_code = {p["student_code"]: p for p in preview["proposals"]}
+    # Official GPA only: SV11 has gpa=None despite CV text "GPA: 3.95"
+    assert by_code["SV11"]["gpa_tier"] == "UNKNOWN"
+    # CV read & expertise matching within EXCELLENT tier: SV01 (AI PDF) -> adv_ai, SV02 (Web DOCX) -> adv_web
+    assert by_code["SV01"]["cv_status"] == "READ"
+    assert by_code["SV01"]["advisor_id"] == str(adv_ai["id"])
+    assert by_code["SV02"]["cv_status"] == "READ"
+    assert by_code["SV02"]["advisor_id"] == str(adv_web["id"])
+    assert by_code["SV03"]["advisor_id"] == str(adv_data["id"])
+
+    # Commit preview assignments
+    commit_res = client.post(
+        f"{BASE}/faculty/enrollments/auto-assign/commit",
+        json={
+            "offering_id": school["offering"]["id"],
+            "max_students_per_advisor": 5,
+            "mode": "UNASSIGNED_ONLY",
+            "excluded_advisor_ids": [],
+            "assignments": [
+                {"enrollment_id": p["enrollment_id"], "advisor_id": p["advisor_id"]}
+                for p in preview["proposals"]
+            ],
+        },
+    )
+    assert commit_res.status_code == 200, commit_res.text
+    assert commit_res.json()["data"]["updated_count"] == 12
+
+    # Notifications & Audit logs created
+    assert (
+        db.scalar(text("SELECT count(*) FROM notifications WHERE type='ENROLLMENT_ADVISOR_ASSIGNED'"))
+        == 12
+    )
+    assert db.scalar(text("SELECT count(*) FROM notifications WHERE type='ADVISOR_ASSIGNED'")) == 3
+    assert (
+        db.scalar(text("SELECT count(*) FROM audit_logs WHERE action='AUTO_ASSIGN_ADVISORS'"))
+        == 1
+    )
+
+
+def test_auto_assign_caps_exclusion_shortage_and_rebalance(client, db, smtp, school, create_user):
+    fac0 = school["faculties"][0]["id"]
+    faculty_user = create_user("FACULTY", faculty=fac0)
+
+    # adv1 has per-staff max_supervisions=2 (lower than input 5 -> effective_cap = 2 under Plan Option 1)
+    adv1 = _create_advisor(client, school, create_user, fac0, "GV_CAP1", "TS. Trần Hạn Mức", "AI", 2)
+    adv2 = _create_advisor(client, school, create_user, fac0, "GV_CAP2", "TS. Nguyễn Rảnh", "Web", 10)
+
+    approve_student(client, school)
+    preview_commit(
+        client,
+        "enrollments/import",
+        {"offering_id": school["offering"]["id"], "rows": [{"student_code": "TEST_SV"}]},
+    )
+    db.execute(
+        text("UPDATE student_profiles SET gpa=3.8 WHERE student_code='TEST_SV'")
+    )
+    db.commit()
+
+    s1 = _seed_student_with_enrollment(client, db, smtp, school, "SV_C1", "SV Giỏi C1", 3.4)
+    s2 = _seed_student_with_enrollment(client, db, smtp, school, "SV_C2", "SV Khá C2", 2.9)
+    _seed_student_with_enrollment(client, db, smtp, school, "SV_C3", "SV Khá C3", 2.7)
+
+    login(client, faculty_user)
+
+    # Exclude adv2 and cap=5 -> only adv1 participates with effective_cap=min(5, 2)=2 for 4 students -> 2 assigned, 2 unassigned
+    short_prev = client.post(
+        f"{BASE}/faculty/enrollments/auto-assign/preview",
+        json={
+            "offering_id": school["offering"]["id"],
+            "max_students_per_advisor": 5,
+            "mode": "UNASSIGNED_ONLY",
+            "excluded_advisor_ids": [str(adv2["id"])],
+        },
+    ).json()["data"]
+    assert short_prev["summary"]["assigned_count"] == 2
+    assert short_prev["summary"]["unassigned_count"] == 2
+    adv1_sum = [a for a in short_prev["advisor_summaries"] if a["advisor_id"] == str(adv1["id"])][0]
+    assert adv1_sum["effective_cap"] == 2
+
+    # Commit exceeding cap manually (3 distinct students to adv1 whose cap=2) -> 409 ADVISOR_QUOTA_EXCEEDED
+    test_sv_eid = str(
+        db.scalar(
+            text("SELECT ce.id FROM course_enrollments ce JOIN student_profiles sp ON sp.user_id=ce.student_id WHERE sp.student_code='TEST_SV'")
+        )
+    )
+    bad_commit = client.post(
+        f"{BASE}/faculty/enrollments/auto-assign/commit",
+        json={
+            "offering_id": school["offering"]["id"],
+            "max_students_per_advisor": 5,
+            "mode": "UNASSIGNED_ONLY",
+            "excluded_advisor_ids": [str(adv2["id"])],
+            "assignments": [
+                {"enrollment_id": test_sv_eid, "advisor_id": str(adv1["id"])},
+                {"enrollment_id": s1["enrollment_id"], "advisor_id": str(adv1["id"])},
+                {"enrollment_id": s2["enrollment_id"], "advisor_id": str(adv1["id"])},
+            ],
+        },
+    )
+    assert bad_commit.status_code == 409
+
+    # Assign s1 to adv1 manually and mark s1 as having an ACTIVE thesis_assignment; assign s2 to adv1 without thesis
+    client.patch(f"{BASE}/faculty/enrollments/{s1['enrollment_id']}/staff", json={"advisor_id": str(adv1["id"])})
+    client.patch(f"{BASE}/faculty/enrollments/{s2['enrollment_id']}/staff", json={"advisor_id": str(adv1["id"])})
+    tid = uuid4()
+    db.execute(
+        text("INSERT INTO thesis_topics(id, offering_id, title, creator_id, status) VALUES (:tid, :oid, 'Đề tài khóa', :cid, 'APPROVED')"),
+        {"tid": tid, "oid": school["offering"]["id"], "cid": s1["user_id"]},
+    )
+    db.execute(
+        text("INSERT INTO thesis_assignments(id, enrollment_id, offering_id, topic_id, advisor_id, status, defense_eligibility) VALUES (:aid, :eid, :oid, :tid, :adv, 'ACTIVE', 'PENDING')"),
+        {"aid": uuid4(), "eid": s1["enrollment_id"], "oid": school["offering"]["id"], "tid": tid, "adv": adv1["id"]},
+    )
+    db.commit()
+
+    # Rebalance mode keeps s1 fixed (has active thesis), rebalances s2 + 2 unassigned across adv1 & adv2
+    rebal = client.post(
+        f"{BASE}/faculty/enrollments/auto-assign/preview",
+        json={
+            "offering_id": school["offering"]["id"],
+            "max_students_per_advisor": 3,
+            "mode": "REBALANCE_WITHOUT_ASSIGNMENT",
+            "excluded_advisor_ids": [],
+        },
+    ).json()["data"]
+    assert rebal["summary"]["fixed_count"] == 1
+    assert rebal["summary"]["target_count"] == 3
+    assert rebal["summary"]["assigned_count"] == 3
+    assert all(p["enrollment_id"] != s1["enrollment_id"] for p in rebal["proposals"])
+
+
+def test_bulk_assign_excel_export_import_and_submission_no_reviewer(
+    client, db, smtp, school, create_user
+):
+    from openpyxl import Workbook, load_workbook
+
+    fac0 = school["faculties"][0]["id"]
+    faculty_user = create_user("FACULTY", faculty=fac0)
+    adv1 = _create_advisor(client, school, create_user, fac0, "GV_XL1", "TS. Excel 1", "AI", 5)
+    adv2 = _create_advisor(client, school, create_user, fac0, "GV_XL2", "TS. Excel 2", "Web", 5)
+
+    approve_student(client, school)
+    preview_commit(
+        client,
+        "enrollments/import",
+        {"offering_id": school["offering"]["id"], "rows": [{"student_code": "TEST_SV"}]},
+    )
+    s1 = _seed_student_with_enrollment(client, db, smtp, school, "SV_XL1", "SV Excel 1", 3.65)
+    test_sv_eid = str(
+        db.scalar(
+            text(
+                "SELECT ce.id FROM course_enrollments ce JOIN student_profiles sp ON sp.user_id=ce.student_id WHERE sp.student_code='TEST_SV'"
+            )
+        )
+    )
+    test_sv_uid = db.scalar(text("SELECT id FROM users WHERE username='official_test_student'"))
+
+    login(client, faculty_user)
+    # 1. Bulk assign both students to adv1
+    bulk_res = client.post(
+        f"{BASE}/faculty/enrollments/bulk-assign",
+        json={
+            "enrollment_ids": [test_sv_eid, s1["enrollment_id"]],
+            "advisor_id": str(adv1["id"]),
+            "reason": "Phân công hàng loạt kiểm thử",
+        },
+    )
+    assert bulk_res.status_code == 200, bulk_res.text
+    assert len(bulk_res.json()["data"]) == 2
+    assert all(row["assigned_advisor_id"] == str(adv1["id"]) for row in bulk_res.json()["data"])
+
+    # 2. Export Excel template (GVHD-only columns, no reviewer columns)
+    tpl = client.get(
+        f"{BASE}/faculty/enrollments/export-template",
+        params={"offering_id": school["offering"]["id"]},
+    )
+    assert tpl.status_code == 200
+    wb = load_workbook(io.BytesIO(tpl.content))
+    assert "PhanCongGV" in wb.sheetnames and "DanhSachGiangVien" in wb.sheetnames
+    headers = [str(c).lower() for c in next(wb["PhanCongGV"].iter_rows(values_only=True))]
+    assert "advisor_staff_code" in headers
+    assert "gpa" in headers and "gpa_tier" in headers
+    assert "reviewer_staff_code" not in headers
+
+    # 3. Invalid Excel rolls back cleanly
+    bad_wb = Workbook()
+    bad_ws = bad_wb.active
+    bad_ws.title = "PhanCongGV"
+    bad_ws.append(["student_code", "advisor_staff_code", "reason"])
+    bad_ws.append(["SV_XL1", "NO_SUCH_GV", "Lỗi mã GV"])
+    bad_buf = io.BytesIO()
+    bad_wb.save(bad_buf)
+    bad_res = client.post(
+        f"{BASE}/faculty/enrollments/import-excel",
+        data={"offering_id": school["offering"]["id"]},
+        files={
+            "file": (
+                "bad.xlsx",
+                bad_buf.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert bad_res.status_code == 422
+    assert bad_res.json()["error"]["code"] == "IMPORT_VALIDATION_FAILED"
+
+    # 4. Valid Excel reassigns SV_XL1 to adv2
+    good_wb = Workbook()
+    good_ws = good_wb.active
+    good_ws.title = "PhanCongGV"
+    good_ws.append(["student_code", "advisor_staff_code", "reason"])
+    good_ws.append(["SV_XL1", "GV_XL2", "Chuyển sang GV_XL2"])
+    good_buf = io.BytesIO()
+    good_wb.save(good_buf)
+    good_res = client.post(
+        f"{BASE}/faculty/enrollments/import-excel",
+        data={"offering_id": school["offering"]["id"]},
+        files={
+            "file": (
+                "good.xlsx",
+                good_buf.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert good_res.status_code == 200, good_res.text
+    assert good_res.json()["data"]["updated_count"] == 1
+    assert good_res.json()["data"]["items"][0]["assigned_advisor_id"] == str(adv2["id"])
+
+    # 5. Create active thesis & submit report -> verify NO reviewer_assignments created
+    tid = uuid4()
+    aid = uuid4()
+    fid = uuid4()
+    db.execute(
+        text(
+            "INSERT INTO thesis_topics(id, offering_id, title, creator_id, status) VALUES (:tid, :oid, 'Đề tài XL', :cid, 'APPROVED')"
+        ),
+        {"tid": tid, "oid": school["offering"]["id"], "cid": test_sv_uid},
+    )
+    db.execute(
+        text(
+            "INSERT INTO thesis_assignments(id, enrollment_id, offering_id, topic_id, advisor_id, status, defense_eligibility) VALUES (:aid, :eid, :oid, :tid, :adv, 'ACTIVE', 'PENDING')"
+        ),
+        {"aid": aid, "eid": test_sv_eid, "oid": school["offering"]["id"], "tid": tid, "adv": adv1["id"]},
+    )
+    db.execute(
+        text(
+            """INSERT INTO files(id, owner_id, object_key, sha256, original_name, mime_type, size_bytes, status, visibility, scanned_at)
+               VALUES (:id, :owner, :key, :sha, 'BaoCao.pdf', 'application/pdf', 1200, 'READY', 'PRIVATE', now())"""
+        ),
+        {"id": fid, "owner": test_sv_uid, "key": f"private/{test_sv_uid}/{fid.hex}", "sha": fid.hex * 2},
+    )
+    db.commit()
+
+    login(client, {"id": test_sv_uid, "username": "official_test_student"})
+    my_staff = client.get(f"{BASE}/my-staff").json()["data"]
+    assert my_staff["assigned_advisor"]["user_id"] == str(adv1["id"])
+    assert my_staff["assigned_reviewer"] is None
+
+    sub = client.post(
+        f"{BASE}/assignments/{aid}/submissions",
+        json={"report_file_id": str(fid)},
+    )
+    assert sub.status_code == 201, sub.text
+    assert db.scalar(text("SELECT count(*) FROM reviewer_assignments")) == 0
+    assert (
+        db.scalar(
+            text("SELECT count(*) FROM notifications WHERE type IN ('REVIEWER_ASSIGNED','ENROLLMENT_REVIEWER_ASSIGNED')")
+        )
+        == 0
+    )

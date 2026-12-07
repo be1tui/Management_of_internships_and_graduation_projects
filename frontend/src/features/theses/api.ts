@@ -2,7 +2,6 @@ import { apiClient } from '../../lib/api-client';
 import type {
   AdvisorEvaluation,
   ApiResponse,
-  ReviewerAssignment,
   RubricCriterionItem,
   StaffProfile,
   ThesisAssignment,
@@ -31,21 +30,29 @@ export interface StudentMyStaff {
   assigned_reviewer: AssignedStaffMember | null;
 }
 
+export type GpaTierCode = 'EXCELLENT' | 'GOOD' | 'FAIR' | 'AVERAGE' | 'WEAK' | 'UNKNOWN';
+
 export interface FacultyEnrollmentRow {
   enrollment_id: string;
   offering_id: string;
+  faculty_id: string;
   student_id: string;
   offering_name: string;
   student_name: string;
   student_email?: string | null;
   student_code: string;
+  gpa?: number | null;
+  gpa_tier?: GpaTierCode;
+  gpa_tier_label?: string;
+  skills?: string | null;
+  program_name?: string | null;
+  latest_cv_file_id?: string | null;
+  latest_cv_file_name?: string | null;
+  latest_cv_version?: number | null;
   class_code?: string | null;
   assigned_advisor_id?: string | null;
   advisor_name?: string | null;
   advisor_title?: string | null;
-  assigned_reviewer_id?: string | null;
-  reviewer_name?: string | null;
-  reviewer_title?: string | null;
   proposal_id?: string | null;
   proposal_status?: string | null;
   proposed_title?: string | null;
@@ -61,11 +68,16 @@ export interface AdvisorStudentRow {
   student_id: string;
   student_name: string;
   student_code: string;
+  gpa?: number | null;
+  gpa_tier?: GpaTierCode;
+  gpa_tier_label?: string;
+  skills?: string | null;
+  program_name?: string | null;
+  latest_cv_file_id?: string | null;
+  latest_cv_file_name?: string | null;
   class_code?: string | null;
   student_email?: string | null;
   assigned_advisor_id: string;
-  assigned_reviewer_id?: string | null;
-  reviewer_name?: string | null;
   proposal_id?: string | null;
   proposal_status?: string | null;
   proposed_title?: string | null;
@@ -75,22 +87,90 @@ export interface AdvisorStudentRow {
   eligibility_reason?: string | null;
 }
 
-export interface ReviewerStudentRow {
+export type AutoAssignMode = 'UNASSIGNED_ONLY' | 'REBALANCE_WITHOUT_ASSIGNMENT';
+
+export interface AutoAssignAdvisorSummary {
+  advisor_id: string;
+  staff_code: string;
+  full_name: string;
+  title?: string | null;
+  expertise?: string | null;
+  max_supervisions: number | null;
+  other_offering_supervisions: number;
+  effective_cap: number;
+  excluded: boolean;
+  existing_count: number;
+  assigned_new_count: number;
+  total_in_offering: number;
+  tier_counts: Record<GpaTierCode, number>;
+}
+
+export interface AutoAssignProposalItem {
   enrollment_id: string;
+  student_id: string;
+  student_code: string;
+  student_name: string;
+  class_code?: string | null;
+  program_name?: string | null;
+  gpa: number | null;
+  gpa_tier: GpaTierCode;
+  gpa_tier_label: string;
+  skills?: string | null;
+  has_cv: boolean;
+  cv_file_id?: string | null;
+  cv_file_name?: string | null;
+  cv_status: 'READ' | 'UNREADABLE' | 'NO_CV';
+  extracted_keywords: string[];
+  profile_score: number;
+  previous_advisor_id?: string | null;
+  advisor_id: string;
+  advisor_code: string;
+  advisor_name: string;
+  advisor_title?: string | null;
+  match_score: number;
+  matched_keywords: string[];
+  reason: string;
+}
+
+export interface AutoAssignUnassignedItem {
+  enrollment_id: string;
+  student_id: string;
+  student_code: string;
+  student_name: string;
+  class_code?: string | null;
+  gpa: number | null;
+  gpa_tier: GpaTierCode;
+  gpa_tier_label: string;
+  cv_status: string;
+  reason: string;
+}
+
+export interface AutoAssignPreviewResponse {
   offering_id: string;
   offering_name: string;
-  student_id: string;
-  student_name: string;
-  student_code: string;
-  class_code?: string | null;
-  student_email?: string | null;
-  assigned_advisor_id?: string | null;
-  advisor_name?: string | null;
-  assignment_id?: string | null;
-  topic_title?: string | null;
-  submission_status?: string | null;
-  reviewer_assignment_id?: string | null;
-  review_status?: string | null;
+  faculty_id: string;
+  faculty_name: string;
+  max_students_per_advisor: number;
+  mode: AutoAssignMode;
+  excluded_advisor_ids: string[];
+  summary: {
+    total_active_enrollments: number;
+    fixed_count: number;
+    target_count: number;
+    assigned_count: number;
+    unassigned_count: number;
+    tier_distribution: Record<GpaTierCode, number>;
+  };
+  advisor_summaries: AutoAssignAdvisorSummary[];
+  proposals: AutoAssignProposalItem[];
+  unassigned: AutoAssignUnassignedItem[];
+}
+
+export interface AutoAssignCommitResponse {
+  offering_id: string;
+  offering_name: string;
+  updated_count: number;
+  advisor_summaries: AutoAssignAdvisorSummary[];
 }
 
 export const thesesApi = {
@@ -99,13 +179,10 @@ export const thesesApi = {
     return res.data.data;
   },
 
-  async listAdvisors() {
-    const res = await apiClient.get<ApiResponse<StaffProfile[]>>('/thesis/advisors');
-    return res.data.data;
-  },
-
-  async listReviewers() {
-    const res = await apiClient.get<ApiResponse<StaffProfile[]>>('/thesis/reviewers');
+  async listAdvisors(offeringId?: string) {
+    const res = await apiClient.get<ApiResponse<StaffProfile[]>>('/thesis/advisors', {
+      params: offeringId ? { offering_id: offeringId } : undefined,
+    });
     return res.data.data;
   },
 
@@ -119,11 +196,6 @@ export const thesesApi = {
     return res.data.data;
   },
 
-  async listReviewerStudents() {
-    const res = await apiClient.get<ApiResponse<ReviewerStudentRow[]>>('/thesis/reviewer/students');
-    return res.data.data;
-  },
-
   async listFacultyEnrollments(offeringId?: string) {
     const res = await apiClient.get<ApiResponse<FacultyEnrollmentRow[]>>(
       '/thesis/faculty/enrollments',
@@ -134,7 +206,7 @@ export const thesesApi = {
 
   async assignEnrollmentStaff(
     enrollmentId: string,
-    payload: { advisor_id?: string | null; reviewer_id?: string | null; reason?: string },
+    payload: { advisor_id?: string | null; unassign_advisor?: boolean; reason?: string },
   ) {
     const res = await apiClient.patch<ApiResponse<FacultyEnrollmentRow>>(
       `/thesis/faculty/enrollments/${enrollmentId}/staff`,
@@ -145,12 +217,39 @@ export const thesesApi = {
 
   async bulkAssignEnrollmentStaff(payload: {
     enrollment_ids: string[];
-    advisor_id?: string | null;
-    reviewer_id?: string | null;
+    advisor_id: string;
     reason?: string;
   }) {
     const res = await apiClient.post<ApiResponse<FacultyEnrollmentRow[]>>(
       '/thesis/faculty/enrollments/bulk-assign',
+      payload,
+    );
+    return res.data.data;
+  },
+
+  async previewAutoAssign(payload: {
+    offering_id: string;
+    max_students_per_advisor: number;
+    mode: AutoAssignMode;
+    excluded_advisor_ids?: string[];
+  }) {
+    const res = await apiClient.post<ApiResponse<AutoAssignPreviewResponse>>(
+      '/thesis/faculty/enrollments/auto-assign/preview',
+      payload,
+    );
+    return res.data.data;
+  },
+
+  async commitAutoAssign(payload: {
+    offering_id: string;
+    max_students_per_advisor: number;
+    mode: AutoAssignMode;
+    excluded_advisor_ids?: string[];
+    assignments: Array<{ enrollment_id: string; advisor_id: string }>;
+    reason?: string;
+  }) {
+    const res = await apiClient.post<ApiResponse<AutoAssignCommitResponse>>(
+      '/thesis/faculty/enrollments/auto-assign/commit',
       payload,
     );
     return res.data.data;
@@ -345,36 +444,6 @@ export const thesesApi = {
   ) {
     const res = await apiClient.post<ApiResponse<AdvisorEvaluation>>(
       `/thesis/assignments/${assignmentId}/advisor-evaluation`,
-      payload,
-    );
-    return res.data.data;
-  },
-
-  async listReviewerAssignments(scope?: 'me' | 'faculty') {
-    const res = await apiClient.get<ApiResponse<ReviewerAssignment[]>>('/reviewer-assignments', {
-      params: { scope },
-    });
-    return res.data.data;
-  },
-
-  async assignReviewer(assignmentId: string, reviewerId: string) {
-    const res = await apiClient.post<ApiResponse<ReviewerAssignment>>('/reviewer-assignments', {
-      assignment_id: assignmentId,
-      reviewer_id: reviewerId,
-    });
-    return res.data.data;
-  },
-
-  async submitReviewerEvaluation(
-    reviewerAssignmentId: string,
-    payload: {
-      conclusion: 'ACCEPT' | 'REVISION_REQUIRED' | 'NOT_READY';
-      comments: string;
-      rubric_items: RubricCriterionItem[];
-    },
-  ) {
-    const res = await apiClient.post<ApiResponse<ReviewerAssignment>>(
-      `/reviewer-assignments/${reviewerAssignmentId}/evaluation`,
       payload,
     );
     return res.data.data;

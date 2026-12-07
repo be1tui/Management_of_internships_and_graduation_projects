@@ -4,11 +4,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import DomainError
 from app.core.pagination import Page
 from app.core.permissions import Principal, require_principal
 from app.db.session import get_db
 from app.modules.theses import (
     assignment_service,
+    auto_assign_service,
     proposal_service,
     submission_service,
     weekly_service,
@@ -16,6 +18,8 @@ from app.modules.theses import (
 from app.modules.theses.schemas import (
     AdvisorEvaluationCreate,
     AdvisorProposalReview,
+    AutoAssignCommitInput,
+    AutoAssignPreviewInput,
     BulkAssignEnrollmentStaffInput,
     DefenseEligibilityInput,
     EnrollmentStaffAssignInput,
@@ -45,10 +49,12 @@ def list_topics(
 
 @router.get("/thesis/advisors")
 def list_advisors(
+    offering_id: UUID | None = None,
+    faculty_id: UUID | None = None,
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    return {"data": proposal_service.list_advisors(db, principal)}
+    return {"data": proposal_service.list_advisors(db, principal, offering_id=offering_id, faculty_id=faculty_id)}
 
 
 @router.get("/thesis/proposals")
@@ -124,12 +130,20 @@ def set_defense_eligibility(
     }
 
 
+def _reviewer_flow_disabled():
+    raise DomainError(
+        410,
+        "REVIEWER_FLOW_DISABLED",
+        "Chức năng Giảng viên phản biện đang được tạm ngưng để thiết kế lại",
+    )
+
+
 @router.get("/thesis/reviewers")
 def list_reviewers(
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    return {"data": assignment_service.list_reviewers(db, principal)}
+    _reviewer_flow_disabled()
 
 
 @router.get("/thesis/my-staff")
@@ -153,7 +167,7 @@ def list_reviewer_students(
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    return {"data": assignment_service.list_reviewer_students(db, principal)}
+    _reviewer_flow_disabled()
 
 
 @router.get("/thesis/faculty/enrollments")
@@ -186,6 +200,24 @@ def bulk_assign_enrollment_staff(
     return {"data": assignment_service.bulk_assign_enrollment_staff(db, principal, payload)}
 
 
+@router.post("/thesis/faculty/enrollments/auto-assign/preview")
+def preview_auto_assign(
+    payload: AutoAssignPreviewInput,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": auto_assign_service.preview_auto_assign(db, principal, payload)}
+
+
+@router.post("/thesis/faculty/enrollments/auto-assign/commit")
+def commit_auto_assign(
+    payload: AutoAssignCommitInput,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": auto_assign_service.commit_auto_assign(db, principal, payload)}
+
+
 @router.get("/thesis/faculty/enrollments/export-template")
 def export_faculty_enrollment_template(
     offering_id: UUID | None = None,
@@ -196,7 +228,7 @@ def export_faculty_enrollment_template(
     return Response(
         content,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": 'attachment; filename="phan-cong-gvhd-gvpb-mau.xlsx"'},
+        headers={"Content-Disposition": 'attachment; filename="phan-cong-gvhd-mau.xlsx"'},
     )
 
 
@@ -320,8 +352,7 @@ def list_reviewer_assignments(
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    rows, total = submission_service.list_reviewer_assignments(db, principal, scope, page)
-    return {"data": rows, "meta": page.meta(total)}
+    _reviewer_flow_disabled()
 
 
 @router.post("/reviewer-assignments", status_code=201)
@@ -330,7 +361,7 @@ def assign_reviewer(
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    return {"data": submission_service.assign_reviewer(db, principal, payload)}
+    _reviewer_flow_disabled()
 
 
 @router.post("/reviewer-assignments/{ra_id}/evaluation", status_code=201)
@@ -340,4 +371,4 @@ def submit_reviewer_evaluation(
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    return {"data": submission_service.submit_reviewer_evaluation(db, principal, ra_id, payload)}
+    _reviewer_flow_disabled()

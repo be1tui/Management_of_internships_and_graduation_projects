@@ -245,19 +245,19 @@ export function ThesisPage() {
         </span>
       </div>
 
-      {/* Khoa-assigned Advisor & Reviewer Card (always visible at top before proposal approval) */}
+      {/* Khoa-assigned Advisor Card (always visible at top before proposal approval) */}
       {!activeAssignment && (
         <Card>
           <CardHeader>
             <div className="flex items-center gap-2">
               <UserCheck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-              <h2 className="text-base font-semibold">Giảng viên được Khoa phân công</h2>
+              <h2 className="text-base font-semibold">Giảng viên hướng dẫn được Khoa phân công</h2>
             </div>
             {myStaff?.offering_name && (
               <span className="text-xs text-slate-500">{myStaff.offering_name}</span>
             )}
           </CardHeader>
-          <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+          <CardContent className="text-sm">
             <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 Giảng viên hướng dẫn (GVHD)
@@ -296,45 +296,6 @@ export function ThesisPage() {
                 <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
                   Khoa chưa phân công Giảng viên hướng dẫn cho bạn.
                 </p>
-              )}
-            </div>
-
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Giảng viên phản biện độc lập (GVPB)
-              </p>
-              {myStaff?.assigned_reviewer ? (
-                <>
-                  <p className="font-semibold text-slate-900 dark:text-slate-100">
-                    {myStaff.assigned_reviewer.title ? `${myStaff.assigned_reviewer.title} ` : ''}
-                    {myStaff.assigned_reviewer.full_name}
-                  </p>
-                  {myStaff.assigned_reviewer.expertise && (
-                    <p className="text-xs text-slate-500">{myStaff.assigned_reviewer.expertise}</p>
-                  )}
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300 pt-1">
-                    {myStaff.assigned_reviewer.email && (
-                      <a
-                        className="inline-flex items-center gap-1 text-indigo-600 hover:underline dark:text-indigo-400"
-                        href={`mailto:${myStaff.assigned_reviewer.email}`}
-                      >
-                        <Mail className="h-3.5 w-3.5" />
-                        {myStaff.assigned_reviewer.email}
-                      </a>
-                    )}
-                    {myStaff.assigned_reviewer.phone && (
-                      <a
-                        className="inline-flex items-center gap-1 text-indigo-600 hover:underline dark:text-indigo-400"
-                        href={`tel:${myStaff.assigned_reviewer.phone}`}
-                      >
-                        <Phone className="h-3.5 w-3.5" />
-                        {myStaff.assigned_reviewer.phone}
-                      </a>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <p className="text-xs text-slate-400">Khoa chưa phân công Giảng viên phản biện.</p>
               )}
             </div>
           </CardContent>
@@ -609,15 +570,6 @@ export function ThesisPage() {
                   ) : (
                     <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
                       Khoa chưa phân công Giảng viên hướng dẫn cho bạn. Vui lòng chờ Khoa phân công trước khi nộp đề xuất đề tài.
-                    </p>
-                  )}
-                  {myStaff?.assigned_reviewer && (
-                    <p className="text-xs text-slate-500 pt-1">
-                      Giảng viên phản biện (Khoa phân công):{' '}
-                      <strong className="text-slate-700 dark:text-slate-200">
-                        {myStaff.assigned_reviewer.title ? `${myStaff.assigned_reviewer.title} ` : ''}
-                        {myStaff.assigned_reviewer.full_name}
-                      </strong>
                     </p>
                   )}
                 </div>

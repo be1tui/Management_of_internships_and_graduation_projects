@@ -211,7 +211,7 @@ export function findDefenseScheduleConflicts(
     ) {
       conflicts.push({
         type: 'ADVISOR_REVIEWER',
-        message: `GVHD/GVPB trùng lịch tham dự phiên của ${s.student_name}.`,
+        message: `GVHD trùng lịch tham dự phiên của ${s.student_name}.`,
         conflicting_schedule_id: s.id,
       });
     }

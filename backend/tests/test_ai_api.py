@@ -328,15 +328,15 @@ def test_role_boundaries_and_recheck_reconcile(client, db, similarity_fixture, c
                 "reason": "Cán bộ kiểm thử Phase 6",
             },
         )
-    login(client, setup["faculty"])
-    assignment_review = client.post(
-        "/api/v1/reviewer-assignments",
-        json={
-            "assignment_id": assignment,
-            "reviewer_id": str(reviewer["id"]),
-        },
+    ra_id = str(uuid4())
+    db.execute(
+        text("""
+        INSERT INTO public.reviewer_assignments(id, assignment_id, reviewer_id, submission_version_id, status)
+        VALUES (:id, :aid, :rid, :vid, 'ASSIGNED')
+    """),
+        {"id": ra_id, "aid": assignment, "rid": reviewer["id"], "vid": v1},
     )
-    assert assignment_review.status_code == 201, assignment_review.text
+    db.commit()
     login(client, setup["student"])
     second = client.post(path, json={"report_file_id": file_id})
     assert second.status_code == 201, second.text
@@ -348,7 +348,7 @@ def test_role_boundaries_and_recheck_reconcile(client, db, similarity_fixture, c
         text("""
         UPDATE public.reviewer_assignments SET status='CANCELLED' WHERE id=:id
     """),
-        {"id": assignment_review.json()["data"]["id"]},
+        {"id": ra_id},
     )
     db.commit()
     assert client.get(f"{VERSION}/{v1}/similarity-report").status_code == 404

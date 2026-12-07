@@ -294,52 +294,33 @@ def test_proposal_full_workflow_revision_acl_and_assignment_creation(client, db,
     assert adv1_row["active_supervisions"] == 1
 
 
-def test_faculty_bulk_assign_reviewer_rule_and_auto_reviewer(client, db, thesis_setup):
+def test_faculty_bulk_assign_advisor_and_disabled_reviewer_flow(client, db, thesis_setup):
     adv1 = thesis_setup["advisor1"]
     adv2 = thesis_setup["advisor2"]
     student = thesis_setup["student"]
 
-    # Ensure adv2 also has active REVIEWER role
-    reviewer_role_id = db.scalar(text("SELECT id FROM roles WHERE code='REVIEWER'"))
-    db.execute(
-        text(
-            """INSERT INTO user_roles(user_id, role_id)
-               VALUES (:uid, :rid) ON CONFLICT DO NOTHING"""
-        ),
-        {"uid": adv2["id"], "rid": reviewer_role_id},
-    )
-    db.commit()
-
     login(client, thesis_setup["faculty"])
-    reviewers = client.get(f"{BASE}/reviewers").json()["data"]
-    assert any(r["user_id"] == str(adv2["id"]) for r in reviewers)
+    rev_disabled = client.get(f"{BASE}/reviewers")
+    assert rev_disabled.status_code == 410
+    assert rev_disabled.json()["error"]["code"] == "REVIEWER_FLOW_DISABLED"
 
     enrollments = client.get(f"{BASE}/faculty/enrollments").json()["data"]
     eid = enrollments[0]["enrollment_id"]
 
-    # Cannot assign same person as both GVHD and GVPB -> 422/409
-    same_staff = client.post(
-        f"{BASE}/faculty/enrollments/bulk-assign",
-        json={"enrollment_ids": [eid], "advisor_id": str(adv1["id"]), "reviewer_id": str(adv1["id"])},
-    )
-    assert same_staff.status_code in (409, 422)
-
-    # Bulk assign GVHD=adv1 and GVPB=adv2
+    # Bulk assign GVHD=adv1
     bulk_ok = client.post(
         f"{BASE}/faculty/enrollments/bulk-assign",
         json={
             "enrollment_ids": [eid],
             "advisor_id": str(adv1["id"]),
-            "reviewer_id": str(adv2["id"]),
             "reason": "Phân công đầu học kỳ",
         },
     )
     assert bulk_ok.status_code == 200, bulk_ok.text
     row = bulk_ok.json()["data"][0]
     assert row["assigned_advisor_id"] == str(adv1["id"])
-    assert row["assigned_reviewer_id"] == str(adv2["id"])
 
-    # Notifications sent to GVHD, GVPB, and Student
+    # Notifications sent to GVHD and Student (no REVIEWER notifications)
     assert (
         db.scalar(
             text("SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='ADVISOR_ASSIGNED'"),
@@ -349,19 +330,18 @@ def test_faculty_bulk_assign_reviewer_rule_and_auto_reviewer(client, db, thesis_
     )
     assert (
         db.scalar(
-            text("SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='REVIEWER_ASSIGNED'"),
-            {"uid": adv2["id"]},
+            text(
+                "SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='ENROLLMENT_ADVISOR_ASSIGNED'"
+            ),
+            {"uid": student["id"]},
         )
         == 1
     )
     assert (
         db.scalar(
-            text(
-                "SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type IN ('ENROLLMENT_ADVISOR_ASSIGNED','ENROLLMENT_REVIEWER_ASSIGNED')"
-            ),
-            {"uid": student["id"]},
+            text("SELECT count(*) FROM notifications WHERE type IN ('REVIEWER_ASSIGNED','ENROLLMENT_REVIEWER_ASSIGNED')")
         )
-        == 2
+        == 0
     )
 
     # Student can propose using PDF without specifying advisor_id (auto-uses Khoa's assigned advisor)
@@ -388,12 +368,11 @@ def test_faculty_bulk_assign_reviewer_rule_and_auto_reviewer(client, db, thesis_
     assert fac.status_code == 200, fac.text
     assignment_id = fac.json()["data"]["assignment_id"]
 
-    # Reviewer sees pre-assigned student even before final submission
+    # Reviewer endpoint is disabled -> 410
     login(client, adv2)
-    rev_students = client.get(f"{BASE}/reviewer/students").json()["data"]
-    assert len(rev_students) == 1 and rev_students[0]["student_id"] == str(student["id"])
+    assert client.get(f"{BASE}/reviewer/students").status_code == 410
 
-    # Student submits thesis report -> reviewer_assignments auto-created for pre-assigned GVPB (adv2)
+    # Student submits thesis report -> NO reviewer_assignments auto-created
     login(client, student)
     sub = client.post(
         f"{BASE}/assignments/{assignment_id}/submissions",
@@ -405,7 +384,7 @@ def test_faculty_bulk_assign_reviewer_rule_and_auto_reviewer(client, db, thesis_
         text("SELECT reviewer_id FROM reviewer_assignments WHERE submission_version_id=:svid"),
         {"svid": sv_id},
     )
-    assert str(assigned_rev) == str(adv2["id"])
+    assert assigned_rev is None
     assert (
         db.scalar(
             text("SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='THESIS_SUBMISSION_SUBMITTED'"),
@@ -413,21 +392,15 @@ def test_faculty_bulk_assign_reviewer_rule_and_auto_reviewer(client, db, thesis_
         )
         == 1
     )
-    assert (
-        db.scalar(
-            text("SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='REVIEWER_ASSIGNED'"),
-            {"uid": adv2["id"]},
-        )
-        >= 2
-    )
 
-    # Faculty re-applies/updates reviewer after submission without SQL error
+    # Faculty can reassign advisor via enrollment staff endpoint
     login(client, thesis_setup["faculty"])
-    re_rev = client.patch(
+    re_adv = client.patch(
         f"{BASE}/faculty/enrollments/{eid}/staff",
-        json={"reviewer_id": str(adv2["id"]), "reason": "Xác nhận lại GVPB"},
+        json={"advisor_id": str(adv2["id"]), "reason": "Điều chỉnh GVHD"},
     )
-    assert re_rev.status_code == 200, re_rev.text
+    assert re_adv.status_code == 200, re_adv.text
+    assert re_adv.json()["data"]["assigned_advisor_id"] == str(adv2["id"])
 
 
 def test_faculty_export_and_import_enrollment_staff_excel(client, db, thesis_setup):
@@ -436,24 +409,10 @@ def test_faculty_export_and_import_enrollment_staff_excel(client, db, thesis_set
     from openpyxl import Workbook, load_workbook
 
     adv1 = thesis_setup["advisor1"]
-    adv2 = thesis_setup["advisor2"]
     student = thesis_setup["student"]
-
-    reviewer_role_id = db.scalar(text("SELECT id FROM roles WHERE code='REVIEWER'"))
-    db.execute(
-        text(
-            """INSERT INTO user_roles(user_id, role_id)
-               VALUES (:uid, :rid) ON CONFLICT DO NOTHING"""
-        ),
-        {"uid": adv2["id"], "rid": reviewer_role_id},
-    )
-    db.commit()
 
     adv1_code = db.scalar(
         text("SELECT staff_code FROM staff_profiles WHERE user_id=:uid"), {"uid": adv1["id"]}
-    )
-    adv2_code = db.scalar(
-        text("SELECT staff_code FROM staff_profiles WHERE user_id=:uid"), {"uid": adv2["id"]}
     )
     student_code = db.scalar(
         text("SELECT student_code FROM student_profiles WHERE user_id=:uid"), {"uid": student["id"]}
@@ -461,21 +420,23 @@ def test_faculty_export_and_import_enrollment_staff_excel(client, db, thesis_set
 
     login(client, thesis_setup["faculty"])
 
-    # 1. Export template contains student row and staff directory sheet
+    # 1. Export template contains student row (without GVPB columns) and staff directory sheet
     tpl = client.get(f"{BASE}/faculty/enrollments/export-template")
     assert tpl.status_code == 200
     wb = load_workbook(BytesIO(tpl.content))
     assert "PhanCongGV" in wb.sheetnames and "DanhSachGiangVien" in wb.sheetnames
     rows = list(wb["PhanCongGV"].iter_rows(values_only=True))
     assert rows[0][0] == "student_code"
+    assert "reviewer_staff_code" not in [str(c).lower() for c in rows[0]]
+    assert "gpa" in [str(c).lower() for c in rows[0]]
     assert any(r[0] == student_code for r in rows[1:])
 
-    # 2. Invalid Excel (GVPB == GVHD) rolls back and returns 422 with row errors
+    # 2. Invalid Excel (non-existent advisor code) rolls back and returns 422 with row errors
     bad_wb = Workbook()
     bad_ws = bad_wb.active
     bad_ws.title = "PhanCongGV"
-    bad_ws.append(["student_code", "advisor_staff_code", "reviewer_staff_code", "reason"])
-    bad_ws.append([student_code, adv1_code, adv1_code, "Trùng GV"])
+    bad_ws.append(["student_code", "advisor_staff_code", "reason"])
+    bad_ws.append([student_code, "INVALID_CODE", "Mã GV sai"])
     bad_buf = BytesIO()
     bad_wb.save(bad_buf)
     bad_res = client.post(
@@ -492,12 +453,12 @@ def test_faculty_export_and_import_enrollment_staff_excel(client, db, thesis_set
     assert bad_res.json()["error"]["code"] == "IMPORT_VALIDATION_FAILED"
     assert len(bad_res.json()["error"]["details"]["errors"]) == 1
 
-    # 3. Valid Excel assigns GVHD + GVPB, updates advisor load & sends notifications
+    # 3. Valid Excel assigns GVHD, updates advisor load & sends notifications
     good_wb = Workbook()
     good_ws = good_wb.active
     good_ws.title = "PhanCongGV"
-    good_ws.append(["student_code", "advisor_staff_code", "reviewer_staff_code", "reason"])
-    good_ws.append([student_code, adv1_code, adv2_code, "Import đầu kỳ"])
+    good_ws.append(["student_code", "advisor_staff_code", "reason"])
+    good_ws.append([student_code, adv1_code, "Import đầu kỳ"])
     good_buf = BytesIO()
     good_wb.save(good_buf)
     good_res = client.post(
@@ -514,7 +475,6 @@ def test_faculty_export_and_import_enrollment_staff_excel(client, db, thesis_set
     payload = good_res.json()["data"]
     assert payload["updated_count"] == 1
     assert payload["items"][0]["assigned_advisor_id"] == str(adv1["id"])
-    assert payload["items"][0]["assigned_reviewer_id"] == str(adv2["id"])
 
     advs = client.get(f"{BASE}/advisors").json()["data"]
     adv1_row = [a for a in advs if a["user_id"] == str(adv1["id"])][0]
