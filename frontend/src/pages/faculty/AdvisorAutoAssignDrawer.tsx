@@ -21,8 +21,9 @@ import { formatGpa } from '../../lib/business-rules';
 import { useToast } from '../../hooks/use-toast';
 import { Button } from '../../components/ui/button';
 import { FormField, Input } from '../../components/ui/input';
+import { DEFAULT_MAX_SUPERVISIONS } from './advisor-view-utils';
 
-export const DEFAULT_MAX_SUPERVISIONS = 15;
+export { DEFAULT_MAX_SUPERVISIONS };
 
 export const TIER_BADGE_STYLE: Record<GpaTierCode, string> = {
   EXCELLENT:

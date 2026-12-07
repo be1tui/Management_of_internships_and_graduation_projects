@@ -4,8 +4,11 @@ import {
   CheckSquare,
   ChevronDown,
   Download,
+  Eye,
   FileSpreadsheet,
   FileText,
+  Filter,
+  GraduationCap,
   SlidersHorizontal,
   UserCheck,
   UserMinus,
@@ -29,21 +32,33 @@ import { Button } from '../../components/ui/button';
 import { FormField, Select } from '../../components/ui/input';
 import {
   AdvisorAutoAssignDrawer,
-  DEFAULT_MAX_SUPERVISIONS,
   TierPill,
   type OfferingOption,
 } from './AdvisorAutoAssignDrawer';
-
-type FilterMode = 'ALL' | 'UNASSIGNED_ADVISOR' | 'ASSIGNED';
-type TierFilter = 'ALL' | GpaTierCode;
+import {
+  DEFAULT_MAX_SUPERVISIONS,
+  buildAdvisorTierStats,
+  computeAdvisorCapacitySummary,
+  createEmptyTierCounts,
+  filterAdvisorsByLoad,
+  filterFacultyEnrollments,
+  resolveAdvisorMaxCap,
+  type AdvisorLoadFilter,
+  type StudentStatusFilter,
+  type TierFilter,
+  type WorkspaceView,
+} from './advisor-view-utils';
 
 export function FacultyAdvisorsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
   const [offeringFilter, setOfferingFilter] = useState<string>('ALL');
-  const [statusFilter, setStatusFilter] = useState<FilterMode>('ALL');
+  const [activeView, setActiveView] = useState<WorkspaceView>('STUDENTS');
+  const [statusFilter, setStatusFilter] = useState<StudentStatusFilter>('ALL');
   const [tierFilter, setTierFilter] = useState<TierFilter>('ALL');
+  const [advisorFilter, setAdvisorFilter] = useState<string>('ALL');
+  const [advisorLoadFilter, setAdvisorLoadFilter] = useState<AdvisorLoadFilter>('ALL');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkAdvisorId, setBulkAdvisorId] = useState<string>('');
   const [aiDrawerOpen, setAiDrawerOpen] = useState<boolean>(false);
@@ -98,32 +113,24 @@ export function FacultyAdvisorsPage() {
     return { total, assigned, unassigned, pct };
   }, [enrollments]);
 
-  const advisorTierStats = useMemo(() => {
-    const map = new Map<string, Record<GpaTierCode, number>>();
-    for (const e of enrollments) {
-      if (!e.assigned_advisor_id) continue;
-      const current = map.get(e.assigned_advisor_id) ?? {
-        EXCELLENT: 0,
-        GOOD: 0,
-        FAIR: 0,
-        AVERAGE: 0,
-        WEAK: 0,
-        UNKNOWN: 0,
-      };
-      current[e.gpa_tier ?? 'UNKNOWN'] += 1;
-      map.set(e.assigned_advisor_id, current);
-    }
-    return map;
-  }, [enrollments]);
+  const advisorTierStats = useMemo(() => buildAdvisorTierStats(enrollments), [enrollments]);
 
-  const filteredEnrollments = useMemo(() => {
-    return enrollments.filter((e) => {
-      if (statusFilter === 'UNASSIGNED_ADVISOR' && e.assigned_advisor_id) return false;
-      if (statusFilter === 'ASSIGNED' && !e.assigned_advisor_id) return false;
-      if (tierFilter !== 'ALL' && (e.gpa_tier ?? 'UNKNOWN') !== tierFilter) return false;
-      return true;
-    });
-  }, [enrollments, statusFilter, tierFilter]);
+  const advisorSummary = useMemo(() => computeAdvisorCapacitySummary(advisors), [advisors]);
+
+  const filteredEnrollments = useMemo(
+    () =>
+      filterFacultyEnrollments(enrollments, {
+        statusFilter,
+        tierFilter,
+        advisorFilter,
+      }),
+    [enrollments, statusFilter, tierFilter, advisorFilter],
+  );
+
+  const filteredAdvisors = useMemo(
+    () => filterAdvisorsByLoad(advisors, advisorLoadFilter),
+    [advisors, advisorLoadFilter],
+  );
 
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ['faculty-enrollments'] });
@@ -418,6 +425,175 @@ export function FacultyAdvisorsPage() {
     },
   ];
 
+  const advisorColumns: DataColumn<StaffProfile>[] = [
+    {
+      key: 'full_name',
+      header: 'Giảng viên',
+      sortable: true,
+      sortValue: (a) => a.full_name ?? '',
+      exportValue: (a) => `${a.title ? `${a.title} ` : ''}${a.full_name}`,
+      render: (a) => (
+        <div className="space-y-0.5">
+          <p className="font-medium text-slate-900 dark:text-slate-100">
+            {a.title ? `${a.title} ` : ''}
+            {a.full_name}
+          </p>
+          <p className="text-xs text-slate-500">{a.staff_code}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'expertise',
+      header: 'Chuyên môn',
+      sortable: true,
+      sortValue: (a) => a.expertise ?? '',
+      render: (a) => (
+        <p
+          className="max-w-[260px] truncate text-xs text-slate-600 dark:text-slate-300"
+          title={a.expertise || undefined}
+        >
+          {a.expertise || 'Chưa cập nhật chuyên môn'}
+        </p>
+      ),
+    },
+    {
+      key: 'load',
+      header: 'Định mức & Tải',
+      sortable: true,
+      sortValue: (a) => a.current_supervisions ?? 0,
+      exportValue: (a) => `${a.current_supervisions ?? 0}/${resolveAdvisorMaxCap(a.max_supervisions)}`,
+      render: (a) => {
+        const current = a.current_supervisions ?? 0;
+        const maxCap = resolveAdvisorMaxCap(a.max_supervisions);
+        const remaining = Math.max(0, maxCap - current);
+        const ratio = maxCap > 0 ? current / maxCap : 0;
+        const pct = Math.min(100, Math.round(ratio * 100));
+        return (
+          <div className="w-36 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between gap-2 tabular-nums">
+              <span
+                className={`font-semibold ${
+                  ratio >= 1
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : ratio >= 0.85
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-slate-900 dark:text-slate-100'
+                }`}
+              >
+                {current} / {maxCap} SV
+              </span>
+              <span className="text-[11px] text-slate-500">
+                {remaining > 0 ? `Còn ${remaining} chỗ` : 'Đủ định mức'}
+              </span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full transition-all ${
+                  ratio >= 1
+                    ? 'bg-rose-500'
+                    : ratio >= 0.85
+                      ? 'bg-amber-500'
+                      : 'bg-slate-800 dark:bg-indigo-500'
+                }`}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      key: 'excellent',
+      header: 'XS',
+      align: 'center',
+      sortable: true,
+      sortValue: (a) => (advisorTierStats.get(a.user_id) ?? createEmptyTierCounts()).EXCELLENT,
+      render: (a) => (
+        <span className="tabular-nums text-xs font-medium text-emerald-700 dark:text-emerald-400">
+          {(advisorTierStats.get(a.user_id) ?? createEmptyTierCounts()).EXCELLENT}
+        </span>
+      ),
+    },
+    {
+      key: 'good',
+      header: 'Giỏi',
+      align: 'center',
+      sortable: true,
+      sortValue: (a) => (advisorTierStats.get(a.user_id) ?? createEmptyTierCounts()).GOOD,
+      render: (a) => (
+        <span className="tabular-nums text-xs font-medium text-indigo-700 dark:text-indigo-400">
+          {(advisorTierStats.get(a.user_id) ?? createEmptyTierCounts()).GOOD}
+        </span>
+      ),
+    },
+    {
+      key: 'fair',
+      header: 'Khá',
+      align: 'center',
+      sortable: true,
+      sortValue: (a) => (advisorTierStats.get(a.user_id) ?? createEmptyTierCounts()).FAIR,
+      render: (a) => (
+        <span className="tabular-nums text-xs font-medium text-sky-700 dark:text-sky-400">
+          {(advisorTierStats.get(a.user_id) ?? createEmptyTierCounts()).FAIR}
+        </span>
+      ),
+    },
+    {
+      key: 'other',
+      header: 'Khác',
+      align: 'center',
+      sortable: true,
+      sortValue: (a) => {
+        const t = advisorTierStats.get(a.user_id) ?? createEmptyTierCounts();
+        return t.AVERAGE + t.WEAK + t.UNKNOWN;
+      },
+      render: (a) => {
+        const t = advisorTierStats.get(a.user_id) ?? createEmptyTierCounts();
+        return (
+          <span className="tabular-nums text-xs text-slate-500">
+            {t.AVERAGE + t.WEAK + t.UNKNOWN}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      hideable: false,
+      render: (a) => {
+        const t = advisorTierStats.get(a.user_id) ?? createEmptyTierCounts();
+        const inViewCount = t.EXCELLENT + t.GOOD + t.FAIR + t.AVERAGE + t.WEAK + t.UNKNOWN;
+        return (
+          <div className="inline-flex items-center justify-end gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setAdvisorFilter(a.user_id);
+                setStatusFilter('ALL');
+                setActiveView('STUDENTS');
+              }}
+            >
+              <Filter className="h-3.5 w-3.5" />
+              Lọc bảng SV
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setAdvisorDetail(a)}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              Xem SV ({inViewCount})
+            </Button>
+          </div>
+        );
+      },
+    },
+  ];
+
   return (
     <div className="space-y-5 pb-16">
       <PageHeader
@@ -431,6 +607,7 @@ export function FacultyAdvisorsPage() {
               onChange={(e) => {
                 setOfferingFilter(e.target.value);
                 setSelectedIds([]);
+                setAdvisorFilter('ALL');
               }}
               className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100"
             >
@@ -522,9 +699,13 @@ export function FacultyAdvisorsPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <button
           type="button"
-          onClick={() => setStatusFilter('ALL')}
+          onClick={() => {
+            setActiveView('STUDENTS');
+            setStatusFilter('ALL');
+            setAdvisorFilter('ALL');
+          }}
           className={`p-4 text-left transition-colors cursor-pointer border-b-2 ${
-            statusFilter === 'ALL'
+            activeView === 'STUDENTS' && statusFilter === 'ALL' && advisorFilter === 'ALL'
               ? 'border-b-slate-900 dark:border-b-indigo-400 bg-slate-50/70 dark:bg-slate-800/40'
               : 'border-b-transparent hover:bg-slate-50/60 dark:hover:bg-slate-800/30'
           }`}
@@ -539,9 +720,13 @@ export function FacultyAdvisorsPage() {
 
         <button
           type="button"
-          onClick={() => setStatusFilter('UNASSIGNED_ADVISOR')}
+          onClick={() => {
+            setActiveView('STUDENTS');
+            setStatusFilter('UNASSIGNED_ADVISOR');
+            setAdvisorFilter('ALL');
+          }}
           className={`p-4 text-left transition-colors cursor-pointer border-b-2 ${
-            statusFilter === 'UNASSIGNED_ADVISOR'
+            activeView === 'STUDENTS' && statusFilter === 'UNASSIGNED_ADVISOR'
               ? 'border-b-amber-600 dark:border-b-amber-400 bg-slate-50/70 dark:bg-slate-800/40'
               : 'border-b-transparent hover:bg-slate-50/60 dark:hover:bg-slate-800/30'
           }`}
@@ -556,9 +741,13 @@ export function FacultyAdvisorsPage() {
 
         <button
           type="button"
-          onClick={() => setStatusFilter('ASSIGNED')}
+          onClick={() => {
+            setActiveView('STUDENTS');
+            setStatusFilter('ASSIGNED');
+            setAdvisorFilter('ALL');
+          }}
           className={`p-4 text-left transition-colors cursor-pointer border-b-2 ${
-            statusFilter === 'ASSIGNED'
+            activeView === 'STUDENTS' && statusFilter === 'ASSIGNED'
               ? 'border-b-emerald-600 dark:border-b-emerald-400 bg-slate-50/70 dark:bg-slate-800/40'
               : 'border-b-transparent hover:bg-slate-50/60 dark:hover:bg-slate-800/30'
           }`}
@@ -571,11 +760,19 @@ export function FacultyAdvisorsPage() {
           </p>
         </button>
 
-        <div className="p-4 border-b-2 border-b-transparent">
+        <button
+          type="button"
+          onClick={() => setActiveView('ADVISORS')}
+          className={`p-4 text-left transition-colors cursor-pointer border-b-2 ${
+            activeView === 'ADVISORS'
+              ? 'border-b-slate-900 dark:border-b-indigo-400 bg-slate-50/70 dark:bg-slate-800/40'
+              : 'border-b-transparent hover:bg-slate-50/60 dark:hover:bg-slate-800/30'
+          }`}
+        >
           <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-            Tiến độ hoàn tất
+            Tiến độ &amp; Tải GVHD
           </p>
-          <div className="mt-3 flex items-center gap-2.5">
+          <div className="mt-2 flex items-center gap-2.5">
             <div className="flex-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
               <div
                 className="h-full bg-slate-900 dark:bg-indigo-500 transition-all"
@@ -586,130 +783,56 @@ export function FacultyAdvisorsPage() {
               {kpiStats.pct}%
             </span>
           </div>
-        </div>
+          <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
+            {advisorSummary.advisorCount} GVHD · còn {advisorSummary.remainingSlots}/
+            {advisorSummary.totalCapacity} chỗ
+          </p>
+        </button>
       </div>
 
-      {/* Advisor Quota Grid */}
-      <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Định mức hướng dẫn giảng viên ({advisors.length})
-          </h2>
-          <span className="text-xs text-slate-500">
-            Mặc định tối đa {DEFAULT_MAX_SUPERVISIONS} SV / GVHD nếu chưa thiết lập riêng
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-          {advisors.map((a) => {
-            const tiers = advisorTierStats.get(a.user_id) ?? {
-              EXCELLENT: 0,
-              GOOD: 0,
-              FAIR: 0,
-              AVERAGE: 0,
-              WEAK: 0,
-              UNKNOWN: 0,
-            };
-            const otherCnt = tiers.AVERAGE + tiers.WEAK + tiers.UNKNOWN;
-            const current = a.current_supervisions ?? 0;
-            const maxCap = a.max_supervisions ?? DEFAULT_MAX_SUPERVISIONS;
-            const ratio = maxCap > 0 ? current / maxCap : 0;
-            const loadPct = Math.min(100, Math.round(ratio * 100));
-            return (
-              <div
-                key={a.user_id}
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-xs space-y-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
-                      {a.title} {a.full_name}
-                    </p>
-                    <p className="mt-0.5 text-slate-500 truncate">
-                      {a.expertise || 'Chưa cập nhật chuyên môn'}
-                    </p>
-                  </div>
-                  <span
-                    className={`font-semibold tabular-nums shrink-0 ${
-                      ratio >= 1
-                        ? 'text-rose-600 dark:text-rose-400'
-                        : ratio >= 0.85
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-slate-700 dark:text-slate-300'
-                    }`}
-                  >
-                    {current}/{maxCap} SV
-                  </span>
-                </div>
-
-                <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                  <div
-                    className={`h-full transition-all ${
-                      ratio >= 1
-                        ? 'bg-rose-500'
-                        : ratio >= 0.85
-                          ? 'bg-amber-500'
-                          : 'bg-slate-800 dark:bg-indigo-500'
-                    }`}
-                    style={{ width: `${loadPct}%` }}
-                  />
-                </div>
-
-                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 tabular-nums">
-                  <span className="truncate">
-                    XS {tiers.EXCELLENT} · Giỏi {tiers.GOOD} · Khá {tiers.FAIR}
-                    {otherCnt > 0 ? ` · Khác ${otherCnt}` : ''}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setAdvisorDetail(a)}
-                    className="shrink-0 text-xs font-medium text-indigo-600 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300 cursor-pointer"
-                  >
-                    Xem danh sách
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Manual Workspace Card + Compact Option 3 Trigger */}
+      {/* Kiểu 1: Full-Width Dual-View Workspace (Sinh viên | Giảng viên) + Auto-Assign Trigger */}
       <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 px-4 py-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Select
-              aria-label="Lọc trạng thái phân công"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as FilterMode)}
-              className="w-auto min-w-[170px]"
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 px-4 py-3">
+          <div
+            role="tablist"
+            aria-label="Chuyển khung danh sách"
+            className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800/80 p-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'STUDENTS'}
+              onClick={() => setActiveView('STUDENTS')}
+              className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                activeView === 'STUDENTS'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
             >
-              <option value="ALL">Tất cả trạng thái ({enrollments.length})</option>
-              <option value="UNASSIGNED_ADVISOR">Chưa có GVHD ({kpiStats.unassigned})</option>
-              <option value="ASSIGNED">Đã phân công ({kpiStats.assigned})</option>
-            </Select>
+              <GraduationCap className="h-3.5 w-3.5" />
+              <span>Sinh viên</span>
+              <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-slate-700 dark:text-slate-300">
+                {enrollments.length}
+              </span>
+            </button>
 
-            <Select
-              aria-label="Lọc theo học lực GPA"
-              value={tierFilter}
-              onChange={(e) => setTierFilter(e.target.value as TierFilter)}
-              className="w-auto min-w-[175px]"
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'ADVISORS'}
+              onClick={() => setActiveView('ADVISORS')}
+              className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                activeView === 'ADVISORS'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
             >
-              <option value="ALL">Mọi học lực GPA</option>
-              <option value="EXCELLENT">Xuất sắc (≥ 3.60)</option>
-              <option value="GOOD">Giỏi (3.20 – 3.59)</option>
-              <option value="FAIR">Khá (2.50 – 3.19)</option>
-              <option value="AVERAGE">Trung bình (2.00 – 2.49)</option>
-              <option value="WEAK">Yếu (&lt; 2.00)</option>
-              <option value="UNKNOWN">Chưa cập nhật GPA</option>
-            </Select>
-
-            <Button type="button" size="sm" variant="outline" onClick={toggleAllVisible}>
-              {filteredEnrollments.length > 0 &&
-              filteredEnrollments.every((r) => selectedIds.includes(r.enrollment_id))
-                ? 'Bỏ chọn tất cả'
-                : 'Chọn tất cả'}
-            </Button>
+              <Users className="h-3.5 w-3.5" />
+              <span>Giảng viên</span>
+              <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-slate-700 dark:text-slate-300">
+                {advisors.length}
+              </span>
+            </button>
           </div>
 
           <button
@@ -727,18 +850,115 @@ export function FacultyAdvisorsPage() {
           </button>
         </div>
 
-        <div className="p-4">
-          <DataTable
-            data={filteredEnrollments}
-            columns={columns}
-            rowKey={(r) => r.enrollment_id}
-            searchPlaceholder="Tìm sinh viên, mã SV, kỹ năng, GVHD, đề tài..."
-          />
-        </div>
+        {activeView === 'STUDENTS' ? (
+          <div className="p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Select
+                  aria-label="Lọc trạng thái phân công"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as StudentStatusFilter)}
+                  className="w-auto min-w-[165px]"
+                >
+                  <option value="ALL">Tất cả trạng thái ({enrollments.length})</option>
+                  <option value="UNASSIGNED_ADVISOR">Chưa có GVHD ({kpiStats.unassigned})</option>
+                  <option value="ASSIGNED">Đã phân công ({kpiStats.assigned})</option>
+                </Select>
+
+                <Select
+                  aria-label="Lọc theo học lực GPA"
+                  value={tierFilter}
+                  onChange={(e) => setTierFilter(e.target.value as TierFilter)}
+                  className="w-auto min-w-[165px]"
+                >
+                  <option value="ALL">Mọi học lực GPA</option>
+                  <option value="EXCELLENT">Xuất sắc (≥ 3.60)</option>
+                  <option value="GOOD">Giỏi (3.20 – 3.59)</option>
+                  <option value="FAIR">Khá (2.50 – 3.19)</option>
+                  <option value="AVERAGE">Trung bình (2.00 – 2.49)</option>
+                  <option value="WEAK">Yếu (&lt; 2.00)</option>
+                  <option value="UNKNOWN">Chưa cập nhật GPA</option>
+                </Select>
+
+                <Select
+                  aria-label="Lọc theo giảng viên hướng dẫn"
+                  value={advisorFilter}
+                  onChange={(e) => setAdvisorFilter(e.target.value)}
+                  className="w-auto min-w-[190px]"
+                >
+                  <option value="ALL">Tất cả GVHD ({advisors.length})</option>
+                  {advisors.map((a) => (
+                    <option key={a.user_id} value={a.user_id}>
+                      {a.title ? `${a.title} ` : ''}
+                      {a.full_name} ({a.current_supervisions ?? 0}/
+                      {resolveAdvisorMaxCap(a.max_supervisions)})
+                    </option>
+                  ))}
+                </Select>
+
+                {advisorFilter !== 'ALL' && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setAdvisorFilter('ALL')}
+                  >
+                    Xóa lọc GV
+                  </Button>
+                )}
+              </div>
+
+              <Button type="button" size="sm" variant="outline" onClick={toggleAllVisible}>
+                {filteredEnrollments.length > 0 &&
+                filteredEnrollments.every((r) => selectedIds.includes(r.enrollment_id))
+                  ? 'Bỏ chọn tất cả'
+                  : 'Chọn tất cả'}
+              </Button>
+            </div>
+
+            <DataTable
+              data={filteredEnrollments}
+              columns={columns}
+              rowKey={(r) => r.enrollment_id}
+              pageSize={15}
+              searchPlaceholder="Tìm sinh viên, mã SV, kỹ năng, GVHD, đề tài..."
+            />
+          </div>
+        ) : (
+          <div className="p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <Select
+                aria-label="Lọc theo tải hướng dẫn"
+                value={advisorLoadFilter}
+                onChange={(e) => setAdvisorLoadFilter(e.target.value as AdvisorLoadFilter)}
+                className="w-auto min-w-[200px]"
+              >
+                <option value="ALL">Tất cả giảng viên ({advisors.length})</option>
+                <option value="AVAILABLE">Còn chỗ trống</option>
+                <option value="NEAR_FULL">Sắp đầy (≥ 85%)</option>
+                <option value="FULL">Đã đủ định mức</option>
+                <option value="EMPTY">Chưa phân sinh viên</option>
+              </Select>
+
+              <span className="text-xs text-slate-500">
+                Mặc định tối đa {DEFAULT_MAX_SUPERVISIONS} SV / GVHD nếu Khoa chưa thiết lập hạn mức riêng.
+              </span>
+            </div>
+
+            <DataTable
+              data={filteredAdvisors}
+              columns={advisorColumns}
+              rowKey={(a) => a.user_id}
+              pageSize={15}
+              searchPlaceholder="Tìm tên giảng viên, mã cán bộ, chuyên môn..."
+              emptyTitle="Không có giảng viên phù hợp"
+            />
+          </div>
+        )}
       </div>
 
-      {/* Floating Bulk Action Bar (appears only when >= 1 student selected) */}
-      {selectedIds.length > 0 && (
+      {/* Floating Bulk Action Bar (appears only when >= 1 student selected in Sinh viên view) */}
+      {activeView === 'STUDENTS' && selectedIds.length > 0 && (
         <div className="sticky bottom-3 z-20 rounded-xl border border-indigo-400 dark:border-indigo-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-4 py-3 shadow-xl flex flex-wrap items-center justify-between gap-3 text-xs">
           <span className="inline-flex items-center font-semibold text-slate-900 dark:text-slate-100">
             <Users className="h-4 w-4 mr-1.5 text-indigo-600 dark:text-indigo-400" />
@@ -783,6 +1003,7 @@ export function FacultyAdvisorsPage() {
         allEnrollments={allEnrollments}
         onCommitted={(assignedIds) => {
           setRecentlyAiIds(assignedIds);
+          setActiveView('STUDENTS');
           invalidateAll();
         }}
       />
