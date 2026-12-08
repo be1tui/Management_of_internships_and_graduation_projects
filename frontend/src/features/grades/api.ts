@@ -119,8 +119,10 @@ export const gradesApi = {
     return res.data.data;
   },
 
-  async listEnrollments() {
-    const res = await apiClient.get<ApiResponse<CourseEnrollment[]>>('/academic/enrollments');
+  async listEnrollments(params?: { offering_id?: string; page?: number; page_size?: number }) {
+    const res = await apiClient.get<ApiResponse<CourseEnrollment[]>>('/academic/enrollments', {
+      params,
+    });
     return res.data.data;
   },
 
