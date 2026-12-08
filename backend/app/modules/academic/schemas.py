@@ -58,6 +58,9 @@ class ProgramEdit(FacultyCreate, CatalogDecision):
 
 class StudentNameEdit(CatalogDecision):
     full_name: str = Field(min_length=1, max_length=200)
+    gpa: Decimal | None = Field(
+        default=None, ge=Decimal("0"), le=Decimal("4"), decimal_places=2
+    )
 
     @field_validator("full_name", mode="before")
     @classmethod
@@ -214,6 +217,9 @@ class StudentCreate(Input):
     student_code: str = Field(min_length=1, max_length=30)
     full_name: str = Field(min_length=1, max_length=200)
     class_id: UUID
+    gpa: Decimal | None = Field(
+        default=None, ge=Decimal("0"), le=Decimal("4"), decimal_places=2
+    )
     reason: str = Field(min_length=5, max_length=2000)
 
 
@@ -251,6 +257,16 @@ class StudentAccountRow(Input):
     full_name: str = Field(max_length=200)
     email: str = Field(max_length=250)
     username: str = Field(max_length=100)
+    gpa: str = Field(default="", max_length=20)
+
+    @field_validator("gpa", mode="before")
+    @classmethod
+    def normalize_gpa_input(cls, value):
+        if value is None:
+            return ""
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return str(value)
+        return value
 
 
 class StudentAccountsImport(Input):
@@ -270,6 +286,16 @@ class UnifiedStudentRow(Input):
     class_code: str = Field(max_length=50)
     eligible_status: str = Field(max_length=20)
     reason: str = Field(max_length=2000)
+    gpa: str = Field(default="", max_length=20)
+
+    @field_validator("gpa", mode="before")
+    @classmethod
+    def normalize_gpa_input(cls, value):
+        if value is None:
+            return ""
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return str(value)
+        return value
 
 
 class UnifiedStudentImport(Input):

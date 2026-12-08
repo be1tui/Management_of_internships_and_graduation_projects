@@ -1,5 +1,19 @@
 # Tiến độ triển khai DATN
 
+## Phân hệ kiểm tra tương đồng Word/PDF — 25/11/2026
+
+Phase 6 tích hợp API vào giao dịch học vụ và worker, gồm kiểm quyền theo version, verify có điều kiện, xuất báo cáo và redaction khi thu hồi nguồn. [Bằng chứng Phase 6](ai/test-evidence/phase-06.md).
+
+Phase 5 đã triển khai PostgreSQL queue và worker trên QA tự tạo, gồm lease/fencing, phục hồi, dependency và quota. [Bằng chứng Phase 5](ai/test-evidence/phase-05.md).
+
+Phase 4 đã triển khai engine lexical và truy hồi ứng viên theo snapshot PostgreSQL. Tập held-out tổng hợp và phép đo engine tham chiếu 1.000 tài liệu đạt. Phép thử 10.000 tài liệu trong RAM ghi OOM. [Bằng chứng Phase 4](ai/test-evidence/phase-04.md).
+
+Phase 3 áp dụng migration ai trên QA, hoàn tất vòng đời kho và CLI dry-run. 62 test backend và 8 test frontend đạt. Gate PARTIAL do verify_schema nghiêm ngặt sau pg_restore còn lỗi biểu diễn catalog. [Bằng chứng Phase 3](ai/test-evidence/phase-03.md).
+
+Phase 2 đã triển khai parser PDF/DOCX, chuẩn hóa tiếng Việt, ánh xạ vị trí và chạy cô lập trong Docker QA. Lượt cuối đạt 56 test backend và 8 test frontend. [Bằng chứng Phase 2](ai/test-evidence/phase-02.md).
+
+Phase 1 đã lập thiết kế nghiệp vụ, phân quyền, schema/API, quyền riêng tư và benchmark cho QA bằng tài liệu tự tạo. Toàn bộ nghiệp vụ AI trên dữ liệu thật giữ OFF chờ trường duyệt. [Bằng chứng và trạng thái gate](ai/test-evidence/phase-01.md).
+
 ## Trạng thái ngày 15/11/2026
 
 Chưa hoàn chỉnh V1; chưa được nghiệm thu. Không có backend ở baseline.
@@ -434,3 +448,7 @@ Không làm lại auth/baseline/học vụ/hồ sơ/role-scope-thời hạn/invi
 - Đã rà soát toàn bộ `frontend/src`, `backend/app` và `tests/e2e`, xác nhận không còn bất kỳ import hay tham chiếu nào tới `frontend/src/mocks/` (`db.ts`, `install-mock.ts`, `router.ts`).
 - Đã xóa sạch thư mục untracked `frontend/src/mocks/` khỏi working tree (không ảnh hưởng tới Frontend, Backend, API hay Database).
 - **Kiểm thử sau khi xóa**: `tsc --noEmit` **PASS**, `vite build` **PASS** (2.395 module), `npm.cmd test --prefix frontend` **8/8 PASS**.
+
+## Phân hệ AI kiểm tra tương đồng — Phase 8 (25/11/2026)
+
+Nghiệm thu MVP đang ở trạng thái **PARTIAL**. Hồi quy kỹ thuật áp dụng cho QA tổng hợp. Dữ liệu thật vẫn OFF và UAT cần xác nhận của người có quyền. Kết quả thực tế và các gate còn mở nằm trong [bằng chứng Phase 8](ai/test-evidence/phase-08.md).

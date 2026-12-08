@@ -28,12 +28,15 @@ try {
   const offering = (await response.json()).data;
   assert.equal(offering.status, 'DRAFT');
   const transition = async next => {
-    await page.getByRole('button', { name: `Chuyển sang ${next}`, exact: true }).click();
+    const label = { OPEN: 'Mở đăng ký', ACTIVE: 'Kích hoạt đợt' }[next];
+    await page.getByRole('button', { name: label, exact: true }).click();
     const approval = page.getByRole('dialog');
     await approval.locator('textarea').fill('Quyết định học vụ trong kiểm thử E2E');
     const changed = page.waitForResponse(r => r.url().endsWith(`/academic/offerings/${offering.id}/status`) && r.request().method() === 'PATCH');
     await approval.getByRole('button', { name: 'Xác nhận', exact: true }).click();
-    assert.equal((await changed).status(), 200);
+    const response = await changed;
+    assert.equal(response.status(), 200);
+    assert.equal((await response.json()).data.status, next);
   };
   await transition('OPEN');
   await page.goto('http://127.0.0.1:3001/training/policies');

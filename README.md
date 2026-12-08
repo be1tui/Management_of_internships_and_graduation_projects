@@ -56,6 +56,10 @@ E2E cần Edge: `npm.cmd ci --prefix tests/e2e`, sau đó `backend/.venv/Scripts
 
 ## Phạm vi và tài liệu
 
+Phân hệ kiểm tra tương đồng Word/PDF đang ở Phase 8 với dữ liệu tổng hợp trên QA. Trạng thái gate MVP, cách kiểm thử và vận hành nằm trong [bằng chứng nghiệm thu](docs/ai/test-evidence/phase-08.md) và [runbook AI](docs/ai/runbook.md).
+
+- [Thiết kế kiểm tra tương đồng Word/PDF và tiến độ nghiệm thu từng phase](docs/ai/plagiarism-implementation-plan.md).
+
 - [Vận hành, SMTP, bootstrap, backup/restore](docs/operations.md).
 - [Màn hình](docs/architecture/frontend-screen-map.md), [contract](docs/architecture/api-contract-matrix.md), [schema mapping](docs/architecture/schema-mapping.md), [quyết định/gap](docs/architecture/gap-decisions.md).
 - [Nghiệm thu](docs/testing/acceptance-matrix.md), [kết quả test thực tế](docs/testing/test-results.md).

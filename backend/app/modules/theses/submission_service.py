@@ -8,8 +8,13 @@ from sqlalchemy import text
 
 from app.core.exceptions import DomainError
 from app.core.permissions import lock_actor
+from app.modules.ai.corpus import require_qa
+from app.modules.ai.document import ParserError
+from app.modules.ai.operations import maybe_enqueue_submission, maybe_index_verified_submission
+from app.modules.ai.parser import QAParserSettings
+from app.modules.ai.reports import require_verify
 from app.modules.internships.external_service import faculty_scope
-from app.modules.theses.assignment_service import get_assignment
+from app.modules.theses.assignment_service import _notify, get_assignment
 
 SELECT_SUBMISSION = """
 SELECT ts.*,
@@ -203,7 +208,17 @@ def submit_thesis_final(db, principal, assignment_id, payload):
             "after": json.dumps({"revision_no": next_rev, "version_id": str(ver_id)}),
         },
     )
+    similarity = maybe_enqueue_submission(db, principal, ver_id, payload.report_file_id)
     result = get_thesis_submission(db, principal, assignment_id)
+    if similarity:
+        result["similarity"] = similarity
+    _notify(
+        db,
+        assignment["advisor_id"],
+        "THESIS_SUBMISSION_SUBMITTED",
+        f"Sinh viên {assignment['student_name']} ({assignment['student_code']}) đã nộp quyển ĐATN cuối kỳ (v{next_rev})",
+        {"assignment_id": str(assignment_id), "submission_id": str(sub_id), "version_id": str(ver_id)},
+    )
     db.commit()
     return result
 
@@ -242,6 +257,28 @@ def verify_thesis_submission(db, principal, submission_id, payload):
     if sub["status"] != "SUBMITTED":
         raise DomainError(409, "INVALID_STATUS", "Chỉ xác minh bài nộp đang ở trạng thái SUBMITTED")
 
+    ai_report = None
+    policy = QAParserSettings()
+    if (
+        payload.decision == "VERIFIED"
+        and policy.ai_plagiarism_enabled
+        and policy.ai_require_review_before_verify
+    ):
+        try:
+            require_qa(db)
+        except ParserError:
+            pass
+        else:
+            digest = db.scalar(
+                text("""
+                SELECT f.sha256 FROM public.thesis_submission_versions v
+                JOIN public.files f ON f.id=v.report_file_id WHERE v.id=:id
+            """),
+                {"id": sub["current_version_id"]},
+            )
+            if policy.ai_allow_all_dev_files or digest in policy.ai_parser_qa_checksums:
+                ai_report = require_verify(db, principal, sub["current_version_id"], payload)
+
     db.execute(
         text(
             """UPDATE thesis_submissions
@@ -261,10 +298,20 @@ def verify_thesis_submission(db, principal, submission_id, payload):
             "actor": principal.user_id,
             "reason": payload.reason,
             "before": json.dumps({"status": "SUBMITTED"}),
-            "after": json.dumps({"status": payload.decision}),
+            "after": json.dumps(
+                {
+                    "status": payload.decision,
+                    **({"similarity_report_id": str(ai_report)} if ai_report else {}),
+                }
+            ),
         },
     )
+    corpus_index = None
+    if payload.decision == "VERIFIED":
+        corpus_index = maybe_index_verified_submission(db, principal, sub["current_version_id"])
     result = get_thesis_submission(db, principal, sub["assignment_id"])
+    if corpus_index:
+        result["corpus_index"] = corpus_index
     db.commit()
     return result
 

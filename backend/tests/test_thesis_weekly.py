@@ -28,6 +28,15 @@ def thesis_setup(request):
 
 @pytest.fixture
 def assigned_setup(client, thesis_setup):
+    login(client, thesis_setup["faculty"])
+    enrollments = client.get(f"{BASE}/faculty/enrollments").json()["data"]
+    assert len(enrollments) >= 1
+    assign_res = client.patch(
+        f"{BASE}/faculty/enrollments/{enrollments[0]['enrollment_id']}/staff",
+        json={"advisor_id": str(thesis_setup["advisor1"]["id"])},
+    )
+    assert assign_res.status_code == 200, assign_res.text
+
     login(client, thesis_setup["student"])
     p = client.post(
         f"{BASE}/proposals",
@@ -188,4 +197,18 @@ def test_assignment_reassign_weekly_versions_review_and_eligibility(client, db, 
     assert (
         db.scalar(text("SELECT count(*) FROM notifications WHERE type='WEEKLY_REPORT_REVIEWED'"))
         == 2
+    )
+    assert (
+        db.scalar(
+            text("SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='WEEKLY_REPORT_SUBMITTED'"),
+            {"uid": adv2["id"]},
+        )
+        == 2
+    )
+    assert (
+        db.scalar(
+            text("SELECT count(*) FROM notifications WHERE recipient_id=:uid AND type='DEFENSE_ELIGIBILITY_SET'"),
+            {"uid": student["id"]},
+        )
+        == 1
     )

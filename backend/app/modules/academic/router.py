@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -12,6 +12,7 @@ from app.db.session import get_db
 from app.modules.academic import repository, schemas, service, staff_profiles, student_profiles
 from app.modules.academic.catalog_changes import change_catalog
 from app.modules.academic.import_files import (
+    build_unified_student_template_xlsx,
     parse_eligibility_file,
     parse_enrollment_file,
     parse_unified_student_file,
@@ -188,6 +189,8 @@ def list_students(
         "-full_name",
         "class_code",
         "-class_code",
+        "gpa",
+        "-gpa",
         "account_status",
         "-account_status",
     ] = "student_code",
@@ -354,6 +357,17 @@ def my_eligibility(
         {"id": principal.user_id},
     ).mappings()
     return {"data": [dict(r) for r in rows]}
+
+
+@router.get("/student-onboarding/template")
+def download_unified_template(principal: Principal = Depends(training)):
+    return Response(
+        content=build_unified_student_template_xlsx(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": 'attachment; filename="mau_import_sinh_vien_1_file.xlsx"'
+        },
+    )
 
 
 @router.post("/student-onboarding/import-file")

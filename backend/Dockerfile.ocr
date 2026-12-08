@@ -1,0 +1,45 @@
+FROM python:3.12-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
+    HOME=/tmp \
+    PADDLE_HOME=/opt/paddle \
+    PADDLEX_HOME=/opt/paddlex \
+    PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True \
+    OMP_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgomp1 \
+    libgl1 \
+    libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir \
+    "paddlepaddle>=3.0.0,<3.1.0" \
+    "paddleocr>=3.0.0,<3.1.0" \
+    "pypdfium2>=4.30.0" \
+    "numpy>=1.26.0,<2.3.0" \
+    "pillow>=11.0.0" \
+    "pydantic>=2.10.0" \
+    "pydantic-settings>=2.6.0"
+
+RUN pip install --no-cache-dir --upgrade "paddleocr>=3.1.0,<3.4.0"
+
+# Pre-download PaddleOCR 3.x Vietnamese & Latin models during image build so runtime can run with network_mode=none.
+RUN mkdir -p /opt/paddle /opt/paddlex \
+    && python -c "import numpy as np; from paddleocr import PaddleOCR; ocr = PaddleOCR(lang='vi', use_doc_orientation_classify=False, use_doc_unwarping=False, use_textline_orientation=False); ocr.predict(np.zeros((64, 128, 3), dtype=np.uint8))" \
+    && mv /tmp/.paddlex /opt/paddlex/.paddlex
+
+COPY app ./app
+
+RUN useradd --uid 10001 --create-home datn \
+    && install -d -o datn -g datn -m 0700 /run/datn-ai \
+    && chmod -R a+rX /opt/paddle /opt/paddlex
+
+USER datn
+CMD ["python", "-m", "app.modules.ai.ocr"]

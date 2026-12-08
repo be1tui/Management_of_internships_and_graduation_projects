@@ -1,0 +1,19 @@
+{
+  "candidate_pairs": 100,
+  "cold_seconds": 0.5962314230000629,
+  "engine_revision": "lexical-v1",
+  "fixture_revision": "vi-synthetic-groups-v1",
+  "index_build_seconds": 1.1030824639999537,
+  "matches": 104,
+  "max_seconds": 0.6442471489999662,
+  "p50_seconds": 0.5562253600000986,
+  "p95_seconds": 0.6422173660000681,
+  "pages": 100,
+  "peak_process_bytes": 239620096,
+  "repeats": 20,
+  "result": "SUCCEEDED",
+  "size": 1000,
+  "source_tokens": 72000,
+  "target_chunks": 300,
+  "target_tokens": 50000
+}

@@ -23,7 +23,7 @@ MIMES = {
 }
 RULES = {
     "CV": ({".pdf", ".docx"}, 10 * MB),
-    "TOPIC_DOCX": ({".docx"}, 20 * MB),
+    "TOPIC_DOCX": ({".docx", ".pdf"}, 20 * MB),
     "COMPANY_FORM": ({".pdf", ".docx", ".png", ".jpg", ".jpeg"}, 15 * MB),
     "REPORT": ({".pdf", ".docx"}, 30 * MB),
     "WEEKLY_EVIDENCE": ({".pdf", ".docx", ".png", ".jpg", ".jpeg", ".zip"}, 30 * MB),
@@ -144,13 +144,20 @@ def inspect_pdf(content):
     forbidden = {
         "/JavaScript",
         "/JS",
-        "/OpenAction",
         "/AA",
         "/EmbeddedFiles",
         "/EmbeddedFile",
         "/Launch",
         "/RichMedia",
         "/XFA",
+    }
+    forbidden_actions = {
+        "/JavaScript",
+        "/Launch",
+        "/URI",
+        "/SubmitForm",
+        "/ImportData",
+        "/Named",
     }
     while stack:
         node = stack.pop()
@@ -163,11 +170,17 @@ def inspect_pdf(content):
                 raise ValueError("Excessive PDF objects")
             node = node.get_object()
         if isinstance(node, DictionaryObject):
-            if forbidden.intersection(node.keys()) or str(node.get("/S", "")) in {
-                "/JavaScript",
-                "/Launch",
-            }:
+            if forbidden.intersection(node.keys()) or str(node.get("/S", "")) in forbidden_actions:
                 raise ValueError("Active PDF content")
+            if "/OpenAction" in node:
+                action = node["/OpenAction"]
+                if isinstance(action, IndirectObject):
+                    action = action.get_object()
+                if isinstance(action, DictionaryObject):
+                    if str(action.get("/S", "")) != "/GoTo":
+                        raise ValueError("Active PDF OpenAction")
+                elif not isinstance(action, ArrayObject):
+                    raise ValueError("Invalid PDF OpenAction")
             stack.extend(node.values())
         elif isinstance(node, ArrayObject):
             stack.extend(node)

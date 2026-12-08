@@ -58,6 +58,12 @@ export function StudentDashboardPage() {
     enabled: Boolean(data?.thesis.assignment?.advisor_id),
   });
 
+  const { data: myStaff } = useQuery({
+    queryKey: ['thesis-my-staff', me?.user.id],
+    queryFn: () => thesesApi.getMyStaff(),
+    enabled: Boolean(data?.enrollment),
+  });
+
   if (isLoading || !data) {
     return (
       <div className="space-y-4">
@@ -86,9 +92,11 @@ export function StudentDashboardPage() {
       </div>
     );
   }
-  const assignedAdvisor = advisors.find(
+  const assignedAdvisor = myStaff?.assigned_advisor ?? advisors.find(
     (advisor) => advisor.user_id === thesis.assignment?.advisor_id,
   );
+  const advisorDisplayName =
+    myStaff?.assigned_advisor?.full_name ?? thesis.assignment?.advisor_name ?? 'Chưa phân công';
 
   const ttSteps: StepItem[] = [
     {
@@ -160,7 +168,7 @@ export function StudentDashboardPage() {
     },
     {
       key: 'final',
-      label: 'Nộp quyển & Phản biện',
+      label: 'Nộp quyển & Xét điều kiện',
       description: thesis.assignment?.defense_eligibility === 'READY' ? 'Đủ điều kiện' : 'Đang hoàn thiện',
       state: thesis.defense_schedule ? 'done' : thesis.assignment ? 'current' : 'upcoming',
     },
@@ -318,10 +326,10 @@ export function StudentDashboardPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-slate-500 dark:text-slate-400">Giảng viên hướng dẫn:</span>
                 <span className="font-medium text-slate-800 dark:text-slate-200">
-                  {thesis.assignment?.advisor_name ?? 'Chưa phân công'}
+                  {advisorDisplayName}
                 </span>
               </div>
-              {thesis.assignment && (
+              {(thesis.assignment || myStaff?.assigned_advisor) && (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-slate-500 dark:text-slate-400">Email:</span>

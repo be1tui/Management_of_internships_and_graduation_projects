@@ -76,10 +76,10 @@ export const gradesApi = {
     return res.data.data;
   },
 
-  async getAcademicOfferings() {
+  async getAcademicOfferings({ signal }: { signal?: AbortSignal } = {}) {
     const res = await apiClient.get<
       ApiResponse<{ terms: AcademicTerm[]; offerings: CourseOffering[]; policies: GradingPolicy[] }>
-    >('/academic/offerings');
+    >('/academic/offerings', { signal });
     return res.data.data;
   },
 
@@ -119,8 +119,10 @@ export const gradesApi = {
     return res.data.data;
   },
 
-  async listEnrollments() {
-    const res = await apiClient.get<ApiResponse<CourseEnrollment[]>>('/academic/enrollments');
+  async listEnrollments(params?: { offering_id?: string; page?: number; page_size?: number }) {
+    const res = await apiClient.get<ApiResponse<CourseEnrollment[]>>('/academic/enrollments', {
+      params,
+    });
     return res.data.data;
   },
 

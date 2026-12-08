@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarDays, Gavel, Plus } from 'lucide-react';
 import { defensesApi } from '../../features/defenses/api';
+import { PanelBindingButton } from '../../features/similarity/RoleSimilarity';
 import { thesesApi } from '../../features/theses/api';
 import { findDefenseScheduleConflicts } from '../../lib/business-rules';
 import { formatDateTimeVN } from '../../lib/format';
@@ -138,7 +139,7 @@ export function FacultyDefensesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Hội đồng & Xếp lịch bảo vệ ĐATN"
-        description="Kiểm tra xung đột thời gian nửa mở [start, end) cho phòng, sinh viên, thành viên hội đồng và GVHD/GVPB."
+        description="Kiểm tra xung đột thời gian nửa mở [start, end) cho phòng, sinh viên, thành viên hội đồng và GVHD."
       />
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
@@ -300,9 +301,12 @@ export function FacultyDefensesPage() {
                 </p>
               </div>
               {s.status === 'SCHEDULED' && (
-                <Button variant="outline" size="sm" onClick={() => setRescheduleTarget(s)}>
-                  Hoãn / Đổi lịch
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <PanelBindingButton schedule={s} />
+                  <Button variant="outline" size="sm" onClick={() => setRescheduleTarget(s)}>
+                    Hoãn / Đổi lịch
+                  </Button>
+                </div>
               )}
             </div>
           ))}

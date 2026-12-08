@@ -57,7 +57,7 @@ function StaffWorkflow({ facultyId }: { facultyId: string }) {
     { key: 'full_name', header: 'Họ tên', sortable: true, render: r => r.full_name ?? '—' },
     { key: 'email', header: 'Email / Tài khoản', render: r => <div>{r.email}<br />{r.username} · {r.account_status}</div> },
     { key: 'title', header: 'Chức danh', render: r => r.title ?? '—' },
-    { key: 'max_supervisions', header: 'Giới hạn hướng dẫn', sortable: true, render: r => r.max_supervisions === null ? 'Chưa xác định' : r.max_supervisions },
+    { key: 'max_supervisions', header: 'Giới hạn hướng dẫn', sortable: true, render: r => r.max_supervisions === null ? '15 (mặc định)' : r.max_supervisions },
     { key: 'actions', header: 'Thao tác', render: r => <Button variant="outline" size="sm" disabled={saving.isPending || profiles.isFetching} onClick={() => { setEditing(r); setUserId(r.user_id); setCode(r.staff_code); setName(r.full_name ?? ''); setTitle(r.title ?? ''); setExpertise(r.expertise ?? ''); setLimit(r.max_supervisions === null ? '' : String(r.max_supervisions)); setError(null); }}>Sửa hồ sơ cán bộ</Button> },
   ];
   return <div className="space-y-6">

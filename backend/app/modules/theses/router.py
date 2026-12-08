@@ -1,14 +1,16 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import DomainError
 from app.core.pagination import Page
 from app.core.permissions import Principal, require_principal
 from app.db.session import get_db
 from app.modules.theses import (
     assignment_service,
+    auto_assign_service,
     proposal_service,
     submission_service,
     weekly_service,
@@ -16,7 +18,11 @@ from app.modules.theses import (
 from app.modules.theses.schemas import (
     AdvisorEvaluationCreate,
     AdvisorProposalReview,
+    AutoAssignCommitInput,
+    AutoAssignPreviewInput,
+    BulkAssignEnrollmentStaffInput,
     DefenseEligibilityInput,
+    EnrollmentStaffAssignInput,
     FacultyProposalApprove,
     ProposalCreate,
     ReassignAdvisorInput,
@@ -43,10 +49,12 @@ def list_topics(
 
 @router.get("/thesis/advisors")
 def list_advisors(
+    offering_id: UUID | None = None,
+    faculty_id: UUID | None = None,
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    return {"data": proposal_service.list_advisors(db, principal)}
+    return {"data": proposal_service.list_advisors(db, principal, offering_id=offering_id, faculty_id=faculty_id)}
 
 
 @router.get("/thesis/proposals")
@@ -119,6 +127,160 @@ def set_defense_eligibility(
 ):
     return {
         "data": assignment_service.set_defense_eligibility(db, principal, assignment_id, payload)
+    }
+
+
+def _reviewer_flow_disabled():
+    raise DomainError(
+        410,
+        "REVIEWER_FLOW_DISABLED",
+        "Chức năng Giảng viên phản biện đang được tạm ngưng để thiết kế lại",
+    )
+
+
+@router.get("/thesis/reviewers")
+def list_reviewers(
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    _reviewer_flow_disabled()
+
+
+@router.get("/thesis/my-staff")
+def get_my_staff(
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": assignment_service.get_student_my_staff(db, principal)}
+
+
+@router.get("/thesis/advisor/students")
+def list_advisor_students(
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": assignment_service.list_advisor_students(db, principal)}
+
+
+@router.get("/thesis/reviewer/students")
+def list_reviewer_students(
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    _reviewer_flow_disabled()
+
+
+@router.get("/thesis/faculty/enrollments")
+def list_faculty_enrollments(
+    offering_id: UUID | None = None,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": assignment_service.list_faculty_enrollments(db, principal, offering_id)}
+
+
+@router.get("/thesis/faculty/advisor-history")
+def list_faculty_advisor_history(
+    offering_id: UUID | None = None,
+    enrollment_id: UUID | None = None,
+    action: Literal[
+        "ENROLLMENT_ADVISOR_ASSIGNED",
+        "ENROLLMENT_ADVISOR_REASSIGNED",
+        "ENROLLMENT_ADVISOR_UNASSIGNED",
+    ]
+    | None = None,
+    source: Literal[
+        "MANUAL",
+        "BULK",
+        "EXCEL",
+        "AUTO_ASSIGN",
+        "ASSIGNMENT_REASSIGN",
+    ]
+    | None = None,
+    advisor_id: UUID | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {
+        "data": assignment_service.list_advisor_assignment_history(
+            db,
+            principal,
+            offering_id=offering_id,
+            enrollment_id=enrollment_id,
+            action=action,
+            source=source,
+            advisor_id=advisor_id,
+            limit=limit,
+        )
+    }
+
+
+@router.patch("/thesis/faculty/enrollments/{enrollment_id}/staff")
+def assign_enrollment_staff(
+    enrollment_id: UUID,
+    payload: EnrollmentStaffAssignInput,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {
+        "data": assignment_service.assign_enrollment_staff(db, principal, enrollment_id, payload)
+    }
+
+
+@router.post("/thesis/faculty/enrollments/bulk-assign")
+def bulk_assign_enrollment_staff(
+    payload: BulkAssignEnrollmentStaffInput,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": assignment_service.bulk_assign_enrollment_staff(db, principal, payload)}
+
+
+@router.post("/thesis/faculty/enrollments/auto-assign/preview")
+def preview_auto_assign(
+    payload: AutoAssignPreviewInput,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": auto_assign_service.preview_auto_assign(db, principal, payload)}
+
+
+@router.post("/thesis/faculty/enrollments/auto-assign/commit")
+def commit_auto_assign(
+    payload: AutoAssignCommitInput,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": auto_assign_service.commit_auto_assign(db, principal, payload)}
+
+
+@router.get("/thesis/faculty/enrollments/export-template")
+def export_faculty_enrollment_template(
+    offering_id: UUID | None = None,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    content = assignment_service.export_enrollment_staff_template(db, principal, offering_id)
+    return Response(
+        content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="phan-cong-gvhd-mau.xlsx"'},
+    )
+
+
+@router.post("/thesis/faculty/enrollments/import-excel")
+def import_faculty_enrollment_excel(
+    file: Annotated[UploadFile, File()],
+    offering_id: Annotated[UUID | None, Form()] = None,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    content = file.file.read(2 * 1024 * 1024 + 1)
+    return {
+        "data": assignment_service.import_enrollment_staff_excel(
+            db, principal, file.filename or "", content, offering_id
+        )
     }
 
 
@@ -227,8 +389,7 @@ def list_reviewer_assignments(
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    rows, total = submission_service.list_reviewer_assignments(db, principal, scope, page)
-    return {"data": rows, "meta": page.meta(total)}
+    _reviewer_flow_disabled()
 
 
 @router.post("/reviewer-assignments", status_code=201)
@@ -237,7 +398,7 @@ def assign_reviewer(
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    return {"data": submission_service.assign_reviewer(db, principal, payload)}
+    _reviewer_flow_disabled()
 
 
 @router.post("/reviewer-assignments/{ra_id}/evaluation", status_code=201)
@@ -247,4 +408,4 @@ def submit_reviewer_evaluation(
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    return {"data": submission_service.submit_reviewer_evaluation(db, principal, ra_id, payload)}
+    _reviewer_flow_disabled()

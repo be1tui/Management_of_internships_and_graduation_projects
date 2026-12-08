@@ -9,7 +9,7 @@ from sqlalchemy import text
 from app.core.exceptions import DomainError
 from app.core.permissions import lock_actor
 from app.modules.internships.external_service import faculty_scope
-from app.modules.theses.assignment_service import get_assignment
+from app.modules.theses.assignment_service import _notify, get_assignment
 
 SELECT_WEEKLY = """
 SELECT wr.*,
@@ -37,31 +37,65 @@ LEFT JOIN weekly_report_versions v ON v.id = wr.current_version_id
 """
 
 
+def _enrich_version_children(db, version_id):
+    evs = db.execute(
+        text(
+            """SELECT ev.*, f.original_name file_name, f.size_bytes
+            FROM weekly_report_evidences ev
+            LEFT JOIN files f ON f.id = ev.file_id
+            WHERE ev.report_version_id = :vid
+            ORDER BY ev.created_at"""
+        ),
+        {"vid": version_id},
+    ).mappings()
+    evidences = []
+    for e in evs:
+        item = dict(e)
+        item["type"] = "FILE" if item.get("file_id") else "GITHUB"
+        evidences.append(item)
+    revs = db.execute(
+        text(
+            """SELECT r.*, sp.full_name reviewer_name
+            FROM weekly_reviews r
+            JOIN staff_profiles sp ON sp.user_id = r.reviewer_id
+            WHERE r.report_version_id = :vid
+            ORDER BY r.reviewed_at DESC"""
+        ),
+        {"vid": version_id},
+    ).mappings()
+    return evidences, [dict(r) for r in revs]
+
+
 def _enrich_report(db, row):
     data = dict(row)
+    if data.get("due_at"):
+        data["week_end"] = data["due_at"]
+        data["week_start"] = data["due_at"] - timedelta(days=6)
+    ver_rows = db.execute(
+        text(
+            """SELECT * FROM weekly_report_versions
+               WHERE report_id = :wrid
+               ORDER BY revision_no ASC, created_at ASC"""
+        ),
+        {"wrid": data["id"]},
+    ).mappings()
+    versions = []
+    for vr in ver_rows:
+        vd = dict(vr)
+        v_evs, v_revs = _enrich_version_children(db, vd["id"])
+        vd["evidences"] = v_evs
+        vd["reviews"] = v_revs
+        versions.append(vd)
+    data["versions"] = versions
     if data.get("current_version_id"):
-        evs = db.execute(
-            text(
-                """SELECT ev.*, f.original_name file_name, f.size_bytes
-                FROM weekly_report_evidences ev
-                LEFT JOIN files f ON f.id = ev.file_id
-                WHERE ev.report_version_id = :vid
-                ORDER BY ev.created_at"""
-            ),
-            {"vid": data["current_version_id"]},
-        ).mappings()
-        data["evidences"] = [dict(e) for e in evs]
-        revs = db.execute(
-            text(
-                """SELECT r.*, sp.full_name reviewer_name
-                FROM weekly_reviews r
-                JOIN staff_profiles sp ON sp.user_id = r.reviewer_id
-                WHERE r.report_version_id = :vid
-                ORDER BY r.reviewed_at DESC"""
-            ),
-            {"vid": data["current_version_id"]},
-        ).mappings()
-        data["reviews"] = [dict(r) for r in revs]
+        cur = next((v for v in versions if v["id"] == data["current_version_id"]), None)
+        if cur:
+            data["evidences"] = cur["evidences"]
+            data["reviews"] = cur["reviews"]
+        else:
+            evs, revs = _enrich_version_children(db, data["current_version_id"])
+            data["evidences"] = evs
+            data["reviews"] = revs
     else:
         data["evidences"] = []
         data["reviews"] = []
@@ -135,8 +169,8 @@ def create_weekly_version(db, principal, assignment_id, week_no, payload):
     lock_actor(db, principal)
     if not principal.has_role("STUDENT"):
         raise DomainError(403, "FORBIDDEN", "Chỉ sinh viên mới được nộp báo cáo tuần")
-    if week_no < 1 or week_no > 30:
-        raise DomainError(422, "INVALID_WEEK", "Số tuần không hợp lệ (1..30)")
+    if week_no < 1 or week_no > 7:
+        raise DomainError(422, "INVALID_WEEK", "Báo cáo tuần ĐATN gồm 7 tuần (Tuần 1..7)")
 
     assignment = get_assignment(db, assignment_id, lock=True)
     if assignment["student_id"] != principal.user_id:
@@ -170,7 +204,7 @@ def create_weekly_version(db, principal, assignment_id, week_no, payload):
         .first()
     )
     if not report:
-        base_start = assignment["start_at"] or datetime.now(timezone.utc)
+        base_start = assignment.get("created_at") or assignment["start_at"] or datetime.now(timezone.utc)
         due_at = base_start + timedelta(days=7 * week_no)
         report_id = uuid4()
         db.execute(
@@ -276,6 +310,14 @@ def create_weekly_version(db, principal, assignment_id, week_no, payload):
     )
     row = db.execute(text(SELECT_WEEKLY + " WHERE wr.id=:rid"), {"rid": report_id}).mappings().one()
     result = _enrich_report(db, row)
+    if payload.submit_now:
+        _notify(
+            db,
+            assignment["advisor_id"],
+            "WEEKLY_REPORT_SUBMITTED",
+            f"Sinh viên {assignment['student_name']} ({assignment['student_code']}) đã nộp báo cáo Tuần {week_no}",
+            {"assignment_id": str(assignment_id), "report_id": str(report_id), "week_no": week_no},
+        )
     db.commit()
     return result
 

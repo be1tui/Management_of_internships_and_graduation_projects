@@ -1,24 +1,31 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, CheckCircle2, Info, Mail, Phone } from 'lucide-react';
+import { AlertTriangle, BookOpen, CheckCircle2, Info, Mail, Phone, UserCheck } from 'lucide-react';
+import { useAuth } from '../../features/auth/auth-context';
 import { thesesApi } from '../../features/theses/api';
+import { DraftPanel } from '../../features/similarity/DraftPanel';
+import { SimilarityButton } from '../../features/similarity/ReportPanel';
+import { useSimilarityScope } from '../../features/similarity/state';
 import { topicProposalSchema, type TopicProposalValues } from '../../lib/validators';
 import { formatDateTimeVN } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Stepper, type StepItem } from '../../components/common/Stepper';
+import { GithubEvidenceItem } from '../../components/common/GithubEvidenceItem';
 import { FileUploadDropzone, type UploadedFileItem } from '../../components/files/FileUploadDropzone';
 import { FilePreview } from '../../components/files/FilePreview';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader } from '../../components/ui/card';
-import { FormField, Input, Select, Textarea } from '../../components/ui/input';
+import { FormField, Input, Textarea } from '../../components/ui/input';
 
 export function ThesisPage() {
   const { toast } = useToast();
+  const { me } = useAuth();
   const queryClient = useQueryClient();
+  const similarityScope = useSimilarityScope();
 
   const [docxFiles, setDocxFiles] = useState<UploadedFileItem[]>([]);
   const [finalReportFiles, setFinalReportFiles] = useState<UploadedFileItem[]>([]);
@@ -26,6 +33,8 @@ export function ThesisPage() {
   const [githubUrl, setGithubUrl] = useState('');
   const [commitSha, setCommitSha] = useState('');
   const [productUrl, setProductUrl] = useState('');
+  const prefilledRevisionRef = useRef<string | null>(null);
+  const proposalFormRef = useRef<HTMLDivElement | null>(null);
 
   const { data: proposals = [] } = useQuery({
     queryKey: ['thesis-proposals', 'student'],
@@ -42,6 +51,11 @@ export function ThesisPage() {
     queryFn: () => thesesApi.listAdvisors(),
   });
 
+  const { data: myStaff } = useQuery({
+    queryKey: ['thesis-my-staff', me?.user.id],
+    queryFn: () => thesesApi.getMyStaff(),
+  });
+
   const { data: topics = [] } = useQuery({
     queryKey: ['thesis-topics'],
     queryFn: () => thesesApi.listTopics(),
@@ -49,9 +63,9 @@ export function ThesisPage() {
 
   const activeAssignment = assignments[0] ?? null;
   const activeProposal = proposals[0] ?? null;
-  const assignedAdvisor = advisors.find(
-    (advisor) => advisor.user_id === activeAssignment?.advisor_id,
-  );
+  const assignedAdvisor =
+    myStaff?.assigned_advisor ??
+    advisors.find((advisor) => advisor.user_id === activeAssignment?.advisor_id);
 
   const { data: finalSubmission } = useQuery({
     queryKey: ['thesis-submission', activeAssignment?.id],
@@ -63,6 +77,7 @@ export function ThesisPage() {
     register,
     handleSubmit,
     setValue,
+    reset,
     formState: { errors },
   } = useForm<TopicProposalValues>({
     resolver: zodResolver(topicProposalSchema),
@@ -80,31 +95,77 @@ export function ThesisPage() {
     },
   });
 
+  const isEditingRevision = activeProposal?.status === 'CHANGES_REQUESTED';
+  const latestProposalVersion = activeProposal?.versions?.length
+    ? activeProposal.versions[activeProposal.versions.length - 1]
+    : null;
+
+  useEffect(() => {
+    if (!isEditingRevision || !activeProposal || !latestProposalVersion) {
+      prefilledRevisionRef.current = null;
+      return;
+    }
+    const key = `${activeProposal.id}:${latestProposalVersion.id}`;
+    if (prefilledRevisionRef.current === key) return;
+    prefilledRevisionRef.current = key;
+    reset({
+      advisor_id: activeProposal.advisor_id ?? '',
+      proposed_title: latestProposalVersion.proposed_title ?? '',
+      english_title: latestProposalVersion.english_title ?? '',
+      problem_statement: latestProposalVersion.problem_statement ?? '',
+      objectives: latestProposalVersion.objectives ?? '',
+      scope: latestProposalVersion.scope ?? '',
+      features: latestProposalVersion.features ?? '',
+      technology_stack: latestProposalVersion.technology_stack ?? '',
+      preliminary_plan: latestProposalVersion.preliminary_plan ?? '',
+      keywords: latestProposalVersion.keywords ?? '',
+    });
+    if (latestProposalVersion.docx_file_id) {
+      setDocxFiles([
+        {
+          file_id: latestProposalVersion.docx_file_id,
+          name: latestProposalVersion.docx_file_name || 'de-cuong-hien-tai.docx',
+          size_bytes: 0,
+          mime_type: 'application/octet-stream',
+        },
+      ]);
+    }
+  }, [isEditingRevision, activeProposal, latestProposalVersion, reset]);
+
   const proposeMutation = useMutation({
     mutationFn: (vals: TopicProposalValues) => {
+      if (!myStaff?.assigned_advisor?.user_id) {
+        throw new Error('Khoa chưa phân công Giảng viên hướng dẫn cho bạn.');
+      }
       if (!docxFiles[0]?.file_id) {
-        throw new Error('Vui lòng tải lên tệp thuyết minh đề cương (DOCX) trước khi nộp.');
+        throw new Error('Vui lòng tải lên tệp thuyết minh đề cương (DOCX/PDF) trước khi nộp.');
       }
       return thesesApi.createProposal({
-        advisor_id: vals.advisor_id || advisors[0]?.user_id || '',
+        advisor_id: myStaff.assigned_advisor.user_id,
         proposed_title: vals.proposed_title,
-        objectives: vals.problem_statement
-          ? `${vals.objectives}\n\nVấn đề giải quyết: ${vals.problem_statement}`
-          : vals.objectives,
+        english_title: vals.english_title || undefined,
+        problem_statement: vals.problem_statement,
+        objectives: vals.objectives,
         scope: vals.scope,
         features: vals.features,
         technology_stack: vals.technology_stack,
+        keywords: vals.keywords,
+        preliminary_plan: vals.preliminary_plan,
         docx_file_id: docxFiles[0].file_id,
         submit_now: true,
+        proposal_id: isEditingRevision ? activeProposal?.id : undefined,
       });
     },
     onSuccess: () => {
       toast({
-        title: 'Đã nộp đề xuất đề tài (2 cấp xét duyệt)',
+        title: isEditingRevision
+          ? 'Đã nộp lại bản chỉnh sửa đề xuất đề tài'
+          : 'Đã nộp đề xuất đề tài (2 cấp xét duyệt)',
         description: 'Đề xuất đã được gửi tới GVHD thẩm định trước khi trình Khoa phê duyệt.',
         variant: 'success',
       });
       setDocxFiles([]);
+      reset();
       void queryClient.invalidateQueries({ queryKey: ['thesis-proposals'] });
     },
     onError: (err: Error) => {
@@ -130,6 +191,7 @@ export function ThesisPage() {
       setFinalReportFiles([]);
       setSlideFiles([]);
       void queryClient.invalidateQueries({ queryKey: ['thesis-submission'] });
+      void queryClient.invalidateQueries({ queryKey: similarityScope });
     },
     onError: (err: Error) => {
       toast({ title: 'Không thể nộp hồ sơ cuối kỳ', description: err.message, variant: 'error' });
@@ -182,6 +244,63 @@ export function ThesisPage() {
           Hệ thống áp dụng mô hình đề tài cá nhân (1 sinh viên / 1 đề tài) và yêu cầu đặc tả chi tiết định dạng <strong>.DOCX</strong> khi nộp đề xuất mới hoặc sửa đổi đề tài.
         </span>
       </div>
+
+      {/* Khoa-assigned Advisor Card (always visible at top before proposal approval) */}
+      {!activeAssignment && (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <UserCheck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+              <h2 className="text-base font-semibold">Giảng viên hướng dẫn được Khoa phân công</h2>
+            </div>
+            {myStaff?.offering_name && (
+              <span className="text-xs text-slate-500">{myStaff.offering_name}</span>
+            )}
+          </CardHeader>
+          <CardContent className="text-sm">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Giảng viên hướng dẫn (GVHD)
+              </p>
+              {myStaff?.assigned_advisor ? (
+                <>
+                  <p className="font-semibold text-slate-900 dark:text-slate-100">
+                    {myStaff.assigned_advisor.title ? `${myStaff.assigned_advisor.title} ` : ''}
+                    {myStaff.assigned_advisor.full_name}
+                  </p>
+                  {myStaff.assigned_advisor.expertise && (
+                    <p className="text-xs text-slate-500">{myStaff.assigned_advisor.expertise}</p>
+                  )}
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300 pt-1">
+                    {myStaff.assigned_advisor.email && (
+                      <a
+                        className="inline-flex items-center gap-1 text-indigo-600 hover:underline dark:text-indigo-400"
+                        href={`mailto:${myStaff.assigned_advisor.email}`}
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                        {myStaff.assigned_advisor.email}
+                      </a>
+                    )}
+                    {myStaff.assigned_advisor.phone && (
+                      <a
+                        className="inline-flex items-center gap-1 text-indigo-600 hover:underline dark:text-indigo-400"
+                        href={`tel:${myStaff.assigned_advisor.phone}`}
+                      >
+                        <Phone className="h-3.5 w-3.5" />
+                        {myStaff.assigned_advisor.phone}
+                      </a>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                  Khoa chưa phân công Giảng viên hướng dẫn cho bạn.
+                </p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Active Assignment */}
       {activeAssignment && (
@@ -252,7 +371,39 @@ export function ThesisPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <Stepper steps={proposalSteps} />
-            {activeProposal.versions.length > 0 && (
+            {(activeProposal.status === 'CHANGES_REQUESTED' || activeProposal.status === 'REJECTED') &&
+              activeProposal.advisor_feedback && (
+                <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/80 dark:bg-amber-950/30 p-3.5 text-xs space-y-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2 text-amber-800 dark:text-amber-300">
+                      <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+                      <div>
+                        <p className="font-semibold">
+                          {activeProposal.status === 'CHANGES_REQUESTED'
+                            ? 'GVHD yêu cầu chỉnh sửa đề xuất:'
+                            : 'Lý do từ chối từ GVHD:'}
+                        </p>
+                        <p className="mt-0.5 text-slate-700 dark:text-slate-200">
+                          {activeProposal.advisor_feedback}
+                        </p>
+                      </div>
+                    </div>
+                    {activeProposal.status === 'CHANGES_REQUESTED' && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          proposalFormRef.current?.scrollIntoView({ behavior: 'smooth' })
+                        }
+                      >
+                        Chỉnh sửa & nộp lại
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+            {Boolean(activeProposal.versions?.length) && (
               <div className="space-y-2 pt-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Lịch sử phiên bản đề xuất ({activeProposal.versions.length})
@@ -304,17 +455,17 @@ export function ThesisPage() {
                       </span>
                     </div>
                     <FilePreview fileId={v.report_file_id} fileName={v.report_file_name} />
+                    <SimilarityButton versionId={v.id} title={`Phiên bản v${v.revision_no}`} action="STUDENT_EXPLANATION" />
                     {v.slide_file_name && <FilePreview fileId={v.slide_file_id ?? undefined} fileName={v.slide_file_name} />}
                     {v.github_url && (
-                      <p className="text-slate-600 dark:text-slate-300">
-                        GitHub: <span className="font-mono">{v.github_url}</span>
-                        {v.commit_sha ? ` (commit ${v.commit_sha})` : ''}
-                      </p>
+                      <GithubEvidenceItem githubUrl={v.github_url} commitSha={v.commit_sha} />
                     )}
                   </div>
                 ))}
               </div>
             )}
+
+            <DraftPanel key={activeAssignment.id} assignmentId={activeAssignment.id} />
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
               <FileUploadDropzone
@@ -370,18 +521,30 @@ export function ThesisPage() {
       )}
 
       {/* Proposal submission / topic suggestions */}
-      {(!activeAssignment || activeProposal?.status === 'CHANGES_REQUESTED') && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {!activeAssignment &&
+        (!activeProposal ||
+          activeProposal.status === 'CHANGES_REQUESTED' ||
+          activeProposal.status === 'REJECTED') && (
+        <div ref={proposalFormRef} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <Card className="lg:col-span-2">
             <CardHeader>
-              <h2 className="text-sm font-semibold">Đề xuất đề tài mới (Kèm file đặc tả .DOCX)</h2>
+              <h2 className="text-sm font-semibold">
+                {isEditingRevision
+                  ? `Chỉnh sửa đề xuất & Nộp lại phiên bản v${(latestProposalVersion?.revision_no ?? 1) + 1}`
+                  : 'Đề xuất đề tài mới (Kèm file đặc tả .DOCX / .PDF)'}
+              </h2>
             </CardHeader>
             <CardContent>
+              {isEditingRevision && activeProposal?.advisor_feedback && (
+                <div className="mb-4 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-300">
+                  <strong>Góp ý cần sửa từ GVHD:</strong> {activeProposal.advisor_feedback}
+                </div>
+              )}
               <form
                 onSubmit={handleSubmit((vals) => {
                   if (docxFiles.length === 0) {
                     toast({
-                      title: 'Thiếu file đặc tả đề tài (.DOCX)',
+                      title: 'Thiếu file đặc tả đề tài (.DOCX hoặc .PDF)',
                       variant: 'warning',
                     });
                     return;
@@ -390,15 +553,26 @@ export function ThesisPage() {
                 })}
                 className="space-y-4"
               >
-                <FormField label="Giảng viên hướng dẫn dự kiến" error={errors.advisor_id?.message} required>
-                  <Select {...register('advisor_id')}>
-                    {advisors.map((a) => (
-                      <option key={a.user_id} value={a.user_id}>
-                        {a.title} {a.full_name} ({a.current_supervisions ?? 0}/{a.max_supervisions ?? 10} SV)
-                      </option>
-                    ))}
-                  </Select>
-                </FormField>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 text-sm space-y-1">
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    Giảng viên hướng dẫn (Khoa phân công)
+                  </p>
+                  {myStaff?.assigned_advisor ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">
+                        {myStaff.assigned_advisor.title ? `${myStaff.assigned_advisor.title} ` : ''}
+                        {myStaff.assigned_advisor.full_name}
+                      </span>
+                      {myStaff.assigned_advisor.email && (
+                        <span className="text-xs text-slate-500">{myStaff.assigned_advisor.email}</span>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                      Khoa chưa phân công Giảng viên hướng dẫn cho bạn. Vui lòng chờ Khoa phân công trước khi nộp đề xuất đề tài.
+                    </p>
+                  )}
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <FormField label="Tên đề tài tiếng Việt" error={errors.proposed_title?.message} required>
@@ -437,14 +611,16 @@ export function ThesisPage() {
 
                 <FileUploadDropzone
                   category="TOPIC_DOCX"
-                  label="Tệp đề cương chi tiết (.DOCX)"
+                  label="Tệp đề cương chi tiết (.DOCX / .PDF)"
                   files={docxFiles}
                   onChange={setDocxFiles}
                 />
 
                 <div className="flex justify-end">
                   <Button type="submit" loading={proposeMutation.isPending}>
-                    Nộp đề xuất cho GVHD
+                    {isEditingRevision
+                      ? `Nộp lại phiên bản v${(latestProposalVersion?.revision_no ?? 1) + 1} cho GVHD`
+                      : 'Nộp đề xuất cho GVHD'}
                   </Button>
                 </div>
               </form>
@@ -472,7 +648,6 @@ export function ThesisPage() {
                     size="sm"
                     onClick={() => {
                       setValue('proposed_title', t.title);
-                      setValue('advisor_id', t.creator_id);
                       setValue('scope', t.scope || '');
                       setValue('technology_stack', t.technology_stack || '');
                       setValue('keywords', t.keywords || '');

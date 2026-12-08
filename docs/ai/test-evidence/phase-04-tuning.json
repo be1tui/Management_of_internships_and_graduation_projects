@@ -1,0 +1,100 @@
+{
+  "confidence_intervals_95": {
+    "exact_recall": [
+      1.0,
+      1.0
+    ],
+    "near_f1": [
+      0.9987546699875467,
+      1.0
+    ],
+    "same_topic_fpr": [
+      0,
+      0.1
+    ]
+  },
+  "coverage": {
+    "SUCCEEDED": 120,
+    "segments_expected": 60,
+    "segments_predicted": 89
+  },
+  "engine_revision": "lexical-v1",
+  "fixture_revision": "vi-synthetic-groups-v1",
+  "gates": {
+    "coverage": true,
+    "exact_recall": true,
+    "near_f1": true,
+    "same_topic_fpr": true
+  },
+  "manifest_sha256": "21de0383391974a79e510b68857b7c3087bbee4ef30ab9ef0ce544c2be991f78",
+  "mean_absolute_percent_error": 0.1497186492065041,
+  "per_group": {
+    "exact": {
+      "f1": 0.9985207100591716,
+      "fn": 0,
+      "fp": 2,
+      "positive": 30,
+      "precision": 0.9970457902511078,
+      "predicted_positive": 30,
+      "recall": 1.0,
+      "samples": 30,
+      "tn": 1852,
+      "tp": 675
+    },
+    "near": {
+      "f1": 0.9996045867931989,
+      "fn": 0,
+      "fp": 1,
+      "positive": 30,
+      "precision": 0.9992094861660079,
+      "predicted_positive": 30,
+      "recall": 1.0,
+      "samples": 30,
+      "tn": 1943,
+      "tp": 1264
+    },
+    "same_topic": {
+      "f1": 0.0,
+      "fn": 0,
+      "fp": 8,
+      "pair_fpr": 0.03333333333333333,
+      "positive": 0,
+      "precision": 0.0,
+      "predicted_positive": 1,
+      "recall": null,
+      "samples": 30,
+      "tn": 1927,
+      "tp": 0
+    },
+    "unrelated": {
+      "f1": null,
+      "fn": 0,
+      "fp": 0,
+      "pair_fpr": 0.0,
+      "positive": 0,
+      "precision": null,
+      "predicted_positive": 0,
+      "recall": null,
+      "samples": 30,
+      "tn": 1830,
+      "tp": 0
+    }
+  },
+  "retrieval_denominator": 60,
+  "retrieval_hits": {
+    "1": 60,
+    "20": 60,
+    "5": 60
+  },
+  "segment_counts": {
+    "fn": 0,
+    "fp": 29,
+    "tp": 60
+  },
+  "source_attribution": {
+    "correct": 60,
+    "evaluated": 60
+  },
+  "source_groups": 120,
+  "split": "tuning"
+}

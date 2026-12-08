@@ -492,3 +492,146 @@ def test_notifications_owner_scope_and_idempotent_read(client, db, create_user):
     assert len(client.get("/api/v1/notifications").json()["data"]) == 1
     first = client.patch(f"/api/v1/notifications/{nid}/read").json()["data"]["read_at"]
     assert client.patch(f"/api/v1/notifications/{nid}/read").json()["data"]["read_at"] == first
+
+
+def test_admin_invite_creates_staff_profile_and_full_name(client, db, create_user, smtp):
+    admin = create_user("ADMIN")
+    faculty_id = str(
+        db.scalar(
+            text("INSERT INTO faculties(code,name) VALUES ('CNTT_INV','Khoa CNTT') RETURNING id")
+        )
+    )
+    db.commit()
+    login(client, admin)
+    payload = {
+        "username": "gv.nguyenvanan",
+        "email": "an.nguyen@example.org",
+        "full_name": "Nguyễn Văn An",
+        "phone": "0912345678",
+        "staff_code": "GV_AN_01",
+        "faculty_id": faculty_id,
+        "title": "TS.",
+        "max_supervisions": 12,
+        "expertise": "Trí tuệ nhân tạo",
+        "reason": "Mời giảng viên hướng dẫn đồ án",
+        "roles": [{"role_code": "ADVISOR", "faculty_id": faculty_id}],
+    }
+    res = client.post("/api/v1/admin/users/invite", json=payload)
+    assert res.status_code == 201, res.text
+    data = res.json()["data"]
+    assert data["full_name"] == "Nguyễn Văn An"
+    assert data["username"] == "gv.nguyenvanan"
+    assert data["phone"] == "0912345678"
+    profile = (
+        db.execute(
+            text("SELECT staff_code, full_name, title, max_supervisions, expertise FROM staff_profiles WHERE user_id=:uid"),
+            {"uid": data["id"]},
+        )
+        .mappings()
+        .one()
+    )
+    assert profile["staff_code"] == "GV_AN_01"
+    assert profile["full_name"] == "Nguyễn Văn An"
+    assert profile["title"] == "TS."
+    assert profile["max_supervisions"] == 12
+    assert profile["expertise"] == "Trí tuệ nhân tạo"
+
+
+def test_admin_bulk_import_excel_multi_role(client, db, create_user, smtp):
+    import io
+
+    from openpyxl import Workbook
+
+    admin = create_user("ADMIN")
+    db.execute(text("INSERT INTO faculties(code,name) VALUES ('CNTT_XL','Khoa CNTT Excel')"))
+    db.commit()
+    login(client, admin)
+
+    tpl = client.get("/api/v1/admin/users/import-template")
+    assert tpl.status_code == 200
+    assert "spreadsheetml" in tpl.headers["content-type"]
+
+    wb = Workbook()
+    ws = wb.active
+    ws.append(
+        [
+            "username",
+            "email",
+            "full_name",
+            "roles",
+            "faculty_code",
+            "offering_code",
+            "staff_code",
+            "title",
+            "phone",
+            "max_supervisions",
+            "expertise",
+        ]
+    )
+    ws.append(
+        [
+            "gv.multi.role",
+            "multi.role@example.org",
+            "Lê Văn Đa Vai Trò",
+            "ADVISOR;REVIEWER;PANEL",
+            "CNTT_XL",
+            "",
+            "GV_MULTI_01",
+            "PGS.TS.",
+            "0909123456",
+            "8",
+            "An toàn thông tin",
+        ]
+    )
+    ws.append(
+        [
+            "dt.excel.user",
+            "dt.excel@example.org",
+            "Phạm Thị Đào Tạo",
+            "TRAINING",
+            "",
+            "",
+            "",
+            "ThS.",
+            "0908111222",
+            "",
+            "",
+        ]
+    )
+    buf = io.BytesIO()
+    wb.save(buf)
+    xlsx_bytes = buf.getvalue()
+
+    preview = client.post(
+        "/api/v1/admin/users/import-file",
+        files={"file": ("users.xlsx", xlsx_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"reason": "Import thử nghiệm nhiều vai trò", "mode": "PREVIEW"},
+    )
+    assert preview.status_code == 200, preview.text
+    pdata = preview.json()["data"]
+    assert pdata["valid_count"] == 2 and pdata["invalid_count"] == 0
+
+    commit = client.post(
+        "/api/v1/admin/users/import-file",
+        files={"file": ("users.xlsx", xlsx_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"reason": "Import chính thức nhiều vai trò", "mode": "COMMIT"},
+    )
+    assert commit.status_code == 200, commit.text
+    assert commit.json()["data"]["imported_count"] == 2
+
+    roles = db.scalars(
+        text("""
+        SELECT r.code FROM user_roles ur
+        JOIN users u ON u.id=ur.user_id
+        JOIN roles r ON r.id=ur.role_id
+        WHERE u.username='gv.multi.role'
+        ORDER BY r.code
+    """)
+    ).all()
+    assert roles == ["ADVISOR", "PANEL", "REVIEWER"]
+    assert (
+        db.scalar(
+            text("SELECT full_name FROM staff_profiles WHERE staff_code='GV_MULTI_01'")
+        )
+        == "Lê Văn Đa Vai Trò"
+    )

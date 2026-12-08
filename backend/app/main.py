@@ -7,6 +7,7 @@ from app.core.logging import RequestLoggingMiddleware
 from app.modules.academic.account_router import router as academic_accounts_router
 from app.modules.academic.router import router as academic_router
 from app.modules.admin.router import router as admin_router
+from app.modules.ai.router import router as ai_router
 from app.modules.auth.router import router as auth_router
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.defenses.router import router as defense_router
@@ -48,6 +49,7 @@ def create_app():
     app.include_router(academic_router)
     app.include_router(academic_accounts_router)
     app.include_router(theses_router)
+    app.include_router(ai_router)
     app.include_router(defense_router)
     app.include_router(dashboard_router)
     app.include_router(reports_router)
