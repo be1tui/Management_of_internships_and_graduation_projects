@@ -25,7 +25,7 @@ def upgrade():
         .all()
     )
     if tables:
-        verify_schema(connection)
+        verify_schema(connection, manifest_name="da-baseline-manifest.json")
         return
     # Retain order, extensions, constraints, functions, DO blocks and role-only seed.
     # Alembic owns the transaction; strip only the outer transaction directives.
@@ -34,7 +34,7 @@ def upgrade():
     ddl = re.sub(r"(?m)^COMMIT;\s*$", "", ddl, count=1)
     with connection.connection.driver_connection.cursor() as cursor:
         cursor.execute(ddl, prepare=False)
-    verify_schema(connection)
+    verify_schema(connection, manifest_name="da-baseline-manifest.json")
 
 
 def downgrade():

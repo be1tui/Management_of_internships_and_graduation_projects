@@ -81,11 +81,14 @@ def me_read(db: Session, uid: UUID):
     editable = ["phone", "alternate_email", "contact_address", "bio"]
     if student:
         editable.append("skills")
+    student_dict = dict(student) if student else None
+    if student_dict and student_dict.get("gpa") is not None:
+        student_dict["gpa"] = float(student_dict["gpa"])
     return {
         "user": user_read(db, uid),
         "roles": active_roles(db, uid),
         "field_editable": editable,
-        "student_profile": dict(student) if student else None,
+        "student_profile": student_dict,
         "staff_profile": dict(staff) if staff else None,
         "enterprise_profile": dict(enterprise) if enterprise else None,
         "settings": settings_read(db, uid),

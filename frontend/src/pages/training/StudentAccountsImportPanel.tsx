@@ -1,12 +1,19 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Download } from 'lucide-react';
 import { academicApi, type AccountImportResult } from '../../features/academic/api';
 import { extractApiErrorMessage } from '../../lib/api-client';
+import { formatGpa } from '../../lib/business-rules';
 import { useToast } from '../../hooks/use-toast';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Card, CardContent, CardHeader } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { FormField, Input, Select, Textarea } from '../../components/ui/input';
+
+const SAMPLE_ACCOUNTS_CSV =
+  'student_code,full_name,email,username,gpa\n' +
+  '00110001,Nguyễn Văn An,an.00110001@sv.datn.edu.vn,sv_00110001,3.45\n' +
+  '00110002,Trần Thị Bình,binh.00110002@sv.datn.edu.vn,sv_00110002,2.85\n';
 
 export function StudentAccountsImportPanel() {
   const { toast } = useToast();
@@ -54,11 +61,55 @@ export function StudentAccountsImportPanel() {
       }
     } finally { setSending(false); }
   };
+  const downloadCsvTemplate = () => {
+    const blob = new Blob(['\uFEFF' + SAMPLE_ACCOUNTS_CSV], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'mau_tai_khoan_sinh_vien.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+  const downloadExcelTemplate = useMutation({
+    mutationFn: () => academicApi.downloadStudentAccountsTemplate(),
+    onSuccess: (blob) => {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'mau_tai_khoan_sinh_vien.xlsx';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    },
+    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
+  });
   const busy = mutation.isPending || sending;
   const created = result?.created_user_ids ?? [];
   return (
     <div className="space-y-6">
-      <PageHeader title="Cấp tài khoản sinh viên từ danh sách chính thức" description="Kiểm tra CSV/XLSX trước khi nhập hồ sơ INVITED. Việc gửi lời mời và xác minh email diễn ra riêng; không tự ghi danh hoặc phê duyệt eligibility." />
+      <PageHeader
+        title="Cấp tài khoản sinh viên từ danh sách chính thức"
+        description="Kiểm tra CSV/XLSX trước khi nhập hồ sơ INVITED (có thể kèm cột gpa thang 4.0). Việc gửi lời mời và xác minh email diễn ra riêng; không tự ghi danh hoặc phê duyệt eligibility."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={downloadCsvTemplate}>
+              <Download className="h-4 w-4" />
+              Tải file CSV mẫu
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={downloadExcelTemplate.isPending}
+              onClick={() => downloadExcelTemplate.mutate()}
+            >
+              <Download className="h-4 w-4" />
+              Tải file Excel mẫu (.xlsx)
+            </Button>
+          </div>
+        }
+      />
       <Card>
         <CardHeader><h2 className="text-sm font-semibold">{result ? 'Kết quả nhập hồ sơ' : preview ? 'Đối chiếu trước khi ghi dữ liệu' : 'Danh sách đã được kiểm chứng'}</h2></CardHeader>
         <CardContent className="space-y-4">
@@ -75,17 +126,17 @@ export function StudentAccountsImportPanel() {
             {catalog.data?.classes?.length === 0 && <p className="text-xs text-slate-500">Chưa có lớp trong phạm vi được cấp. Cần tạo danh mục học vụ trước khi nhập hồ sơ.</p>}
             <FormField label="Nguồn danh sách / lý do nhập" required><Input aria-label="Nguồn danh sách / lý do nhập" value={reason} onChange={event => { setReason(event.target.value); invalidatePreview(); }} /></FormField>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={verified} onChange={event => { setVerified(event.target.checked); invalidatePreview(); }} />Tôi đã đối chiếu danh sách với hồ sơ chính thức của nhà trường</label>
-            <p className="text-xs text-slate-500">CSV UTF-8 hoặc XLSX, tối đa 500 hồ sơ/2 MB. Header bắt buộc: <code>student_code,full_name,email,username</code>. Mã SV phải là text để giữ số 0 đầu; không có mật khẩu trong file.</p>
+            <p className="text-xs text-slate-500">CSV UTF-8 hoặc XLSX, tối đa 500 hồ sơ/2 MB. Header: <code>student_code,full_name,email,username,gpa</code> (cột <code>gpa</code> thang 4.0 là tùy chọn; file 4 cột cũ vẫn hợp lệ). Mã SV phải là text để giữ số 0 đầu; không có mật khẩu trong file.</p>
             <Input aria-label="Tệp danh sách tài khoản" type="file" accept=".csv,.xlsx" onChange={event => { setFile(event.target.files?.[0] ?? null); invalidatePreview(); }} />
             {file && <p className="text-xs">Tệp đã chọn: {file.name}</p>}
-            <Textarea aria-label="Nội dung CSV tài khoản" rows={6} value={csv} onChange={event => { setCsv(event.target.value); setFile(null); invalidatePreview(); }} placeholder="student_code,full_name,email,username" />
+            <Textarea aria-label="Nội dung CSV tài khoản" rows={6} value={csv} onChange={event => { setCsv(event.target.value); setFile(null); invalidatePreview(); }} placeholder="student_code,full_name,email,username,gpa" />
             <Button disabled={!classId || reason.trim().length < 5 || !verified || (!file && !csv.trim())} loading={mutation.isPending} onClick={() => mutation.mutate('PREVIEW')}>Kiểm tra hồ sơ từ máy chủ</Button>
           </fieldset>}
           {preview && !result && <>
             <p className="text-sm">{preview.rows?.length ?? 0} hồ sơ · {preview.error_count} dòng có lỗi · chưa ghi tài khoản hoặc gửi email.</p>
             <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800"><table className="w-full text-left text-xs">
-              <thead><tr>{['Dòng', 'Mã SV', 'Họ tên', 'Email', 'Tên đăng nhập', 'Đối chiếu'].map(label => <th key={label} className="px-3 py-2">{label}</th>)}</tr></thead>
-              <tbody>{preview.rows?.map(row => <tr key={row.line} className="border-t border-slate-100 dark:border-slate-800"><td className="px-3 py-2">{row.line}</td><td className="px-3 py-2">{row.student_code}</td><td className="px-3 py-2">{row.full_name}</td><td className="px-3 py-2">{row.email}</td><td className="px-3 py-2">{row.username}</td><td className="px-3 py-2">{row.errors.length ? row.errors.join('; ') : row.action === 'CREATE' ? 'Sẽ tạo hồ sơ INVITED' : 'Đã tồn tại, giữ nguyên'}</td></tr>)}</tbody>
+              <thead><tr>{['Dòng', 'Mã SV', 'Họ tên', 'Email', 'Tên đăng nhập', 'GPA', 'Đối chiếu'].map(label => <th key={label} className="px-3 py-2">{label}</th>)}</tr></thead>
+              <tbody>{preview.rows?.map(row => <tr key={row.line} className="border-t border-slate-100 dark:border-slate-800"><td className="px-3 py-2">{row.line}</td><td className="px-3 py-2">{row.student_code}</td><td className="px-3 py-2">{row.full_name}</td><td className="px-3 py-2">{row.email}</td><td className="px-3 py-2">{row.username}</td><td className="px-3 py-2 tabular-nums">{formatGpa(row.gpa)}</td><td className="px-3 py-2">{row.errors.length ? row.errors.join('; ') : row.action === 'CREATE' ? 'Sẽ tạo hồ sơ INVITED' : 'Đã tồn tại, giữ nguyên'}</td></tr>)}</tbody>
             </table></div>
             <Button disabled={!preview.preview_token || preview.error_count > 0 || busy} loading={mutation.isPending} onClick={() => mutation.mutate('COMMIT')}>Xác nhận nhập tài khoản chính thức</Button>
           </>}

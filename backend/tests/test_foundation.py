@@ -9,6 +9,7 @@ from alembic import command
 from app.core.config import Settings
 from app.core.pagination import Page
 from app.db.base import get_models
+from app.db.revision import migration_heads
 from app.db.schema_verification import BASELINE_DIR, EXPECTED_ROLES, schema_snapshot, verify_schema
 from app.main import create_app
 from tests.conftest import migration_config
@@ -52,7 +53,7 @@ def test_exact_baseline_and_empty_business_data(db):
     for name, *_ in snapshot["tables"]:
         if name != "roles":
             assert db.scalar(text(f'SELECT count(*) FROM "{name}"')) == 0
-    assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0002_vinh_grading_and_rubrics"
+    assert set(db.scalars(text("SELECT version_num FROM alembic_version"))) == migration_heads()
     cols = {(tbl, col) for tbl, col, *_ in snapshot["columns"]}
     assert ("reviewer_evaluations", "score") in cols
     assert ("grading_policies", "weight_advisor") in cols

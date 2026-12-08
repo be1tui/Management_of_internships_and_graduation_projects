@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   canTransitionGradeStatus,
+  classifyGpaTier,
   computeFinalGrades,
   computeRubricScore,
   evaluatePasswordStrength,
   findDefenseScheduleConflicts,
+  formatGpa,
   roundHalfUp,
   validateFileUpload,
 } from './business-rules';
@@ -256,4 +258,15 @@ test('scoreToVietnameseWords converts scores 0..10 accurately to Vietnamese text
   assert.equal(scoreToVietnameseWords(8.25), 'Tám phẩy hai lăm');
   assert.equal(scoreToVietnameseWords(10), 'Mười');
   assert.equal(scoreToVietnameseWords(null), 'Chưa có điểm');
+});
+
+test('GPA formatting and academic tier classification on scale 4.0', () => {
+  assert.equal(formatGpa(null), '—');
+  assert.equal(formatGpa(3.5), '3.50');
+  assert.equal(classifyGpaTier(null), 'Chưa cập nhật');
+  assert.equal(classifyGpaTier(3.75), 'Xuất sắc');
+  assert.equal(classifyGpaTier(3.2), 'Giỏi');
+  assert.equal(classifyGpaTier(2.85), 'Khá');
+  assert.equal(classifyGpaTier(2.1), 'Trung bình');
+  assert.equal(classifyGpaTier(1.85), 'Yếu');
 });

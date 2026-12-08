@@ -6,6 +6,7 @@ import { Lock, Mail, Save, X } from 'lucide-react';
 import { useAuth } from '../../features/auth/auth-context';
 import { authApi } from '../../features/auth/api';
 import { profileSchema, type ProfileValues } from '../../lib/validators';
+import { classifyGpaTier, formatGpa } from '../../lib/business-rules';
 import { useToast } from '../../hooks/use-toast';
 import { useUnsavedWarning } from '../../hooks/use-unsaved-warning';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -120,6 +121,16 @@ export function ProfilePage() {
                 </FormField>
                 <FormField label="Chương trình đào tạo" readOnlyLocked>
                   <Input value={me.student_profile.program_name} disabled />
+                </FormField>
+                <FormField label="GPA tích lũy (thang 4.0)" readOnlyLocked>
+                  <Input
+                    value={
+                      me.student_profile.gpa != null
+                        ? `${formatGpa(me.student_profile.gpa)} / 4.00 (${classifyGpaTier(me.student_profile.gpa)})`
+                        : 'Chưa cập nhật'
+                    }
+                    disabled
+                  />
                 </FormField>
               </>
             )}

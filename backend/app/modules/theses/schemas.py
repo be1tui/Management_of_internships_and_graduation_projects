@@ -1,6 +1,6 @@
 """Schemas cho module Đồ án tốt nghiệp (Phase 5A)."""
 
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
@@ -11,18 +11,30 @@ from app.modules.auth.schemas import Input
 class ProposalCreate(Input):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    advisor_id: UUID
+    advisor_id: UUID | None = None
     proposed_title: str = Field(min_length=5, max_length=255)
+    english_title: str | None = Field(default=None, max_length=300)
+    problem_statement: str | None = Field(default=None, max_length=5000)
     objectives: str = Field(min_length=10, max_length=5000)
     scope: str = Field(min_length=5, max_length=5000)
     features: str | None = Field(default=None, max_length=5000)
     technology_stack: str | None = Field(default=None, max_length=2000)
+    keywords: str | None = Field(default=None, max_length=1000)
+    preliminary_plan: str | None = Field(default=None, max_length=5000)
     docx_file_id: UUID
     enrollment_id: UUID | None = None
     submit_now: bool = True
     proposal_id: UUID | None = None
 
-    @field_validator("features", "technology_stack", mode="before")
+    @field_validator(
+        "english_title",
+        "problem_statement",
+        "features",
+        "technology_stack",
+        "keywords",
+        "preliminary_plan",
+        mode="before",
+    )
     @classmethod
     def blanks(cls, v):
         return None if isinstance(v, str) and not v.strip() else v
@@ -72,7 +84,86 @@ class ReassignAdvisorInput(Input):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     advisor_id: UUID
-    reason: str = Field(default="Điều chỉnh giảng viên hướng dẫn", min_length=5, max_length=2000)
+    reason: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def blank_reason(cls, v):
+        if isinstance(v, str):
+            v = v.strip()
+            return v or None
+        return v
+
+
+class EnrollmentStaffAssignInput(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    advisor_id: UUID | None = None
+    unassign_advisor: bool = False
+    reason: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def blank_reason(cls, v):
+        if isinstance(v, str):
+            v = v.strip()
+            return v or None
+        return v
+
+    @model_validator(mode="after")
+    def require_advisor_or_unassign(self):
+        if self.unassign_advisor and self.advisor_id is not None:
+            raise ValueError("Không thể vừa chọn GVHD vừa yêu cầu gỡ phân công")
+        if not self.unassign_advisor and self.advisor_id is None:
+            raise ValueError("Cần chọn GVHD hoặc bật unassign_advisor để cập nhật")
+        return self
+
+
+class BulkAssignEnrollmentStaffInput(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    enrollment_ids: list[UUID] = Field(min_length=1, max_length=200)
+    advisor_id: UUID
+    reason: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def blank_reason(cls, v):
+        if isinstance(v, str):
+            v = v.strip()
+            return v or None
+        return v
+
+
+class AutoAssignPreviewInput(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    offering_id: UUID
+    max_students_per_advisor: int = Field(default=15, ge=1, le=100)
+    mode: Literal["UNASSIGNED_ONLY"] = "UNASSIGNED_ONLY"
+    excluded_advisor_ids: list[UUID] = Field(default_factory=list, max_length=200)
+
+
+class AutoAssignCommitItem(Input):
+    model_config = ConfigDict(extra="forbid")
+
+    enrollment_id: UUID
+    advisor_id: UUID
+
+
+class AutoAssignCommitInput(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    offering_id: UUID
+    max_students_per_advisor: int = Field(default=15, ge=1, le=100)
+    mode: Literal["UNASSIGNED_ONLY"] = "UNASSIGNED_ONLY"
+    excluded_advisor_ids: list[UUID] = Field(default_factory=list, max_length=200)
+    assignments: list[AutoAssignCommitItem] = Field(min_length=1, max_length=500)
+    reason: str = Field(
+        default="Khoa phân công GVHD tự động theo GPA, CV và hồ sơ",
+        min_length=5,
+        max_length=2000,
+    )
 
 
 class DefenseEligibilityInput(Input):
@@ -141,6 +232,12 @@ class ThesisSubmissionVerify(Input):
 
     decision: Literal["VERIFIED", "CHANGES_REQUESTED"]
     reason: str = Field(min_length=5, max_length=2000)
+    expected_version_id: UUID | None = None
+    expected_report_id: UUID | None = None
+    expected_generation: Annotated[int, Field(ge=1)] | None = None
+    expected_revisions: (
+        dict[Literal["active", "historical"], Annotated[int, Field(ge=0)]] | None
+    ) = None
 
 
 class RubricItemInput(Input):

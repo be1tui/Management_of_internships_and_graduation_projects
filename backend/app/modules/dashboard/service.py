@@ -95,11 +95,17 @@ def _student_dashboard(db, principal):
         raw_eval = (
             db.execute(
                 text(
-                    """SELECT id, placement_id, uploaded_by_role, status, signer_name,
-                              signed_file_id, submitted_at, verified_at, created_at
-                       FROM company_evaluations
-                       WHERE placement_id = :pid
-                       ORDER BY created_at DESC
+                    """SELECT c.id, c.placement_id,
+                              a.after_json->>'uploaded_by_role' uploaded_by_role,
+                              c.status, c.evaluator_name, c.signed_file_id,
+                              c.verified_at, c.created_at
+                       FROM company_evaluations c
+                       LEFT JOIN audit_logs a
+                              ON a.entity = 'company_evaluations'
+                             AND a.entity_id = c.id
+                             AND a.action = 'COMPANY_FORM_UPLOADED'
+                       WHERE c.placement_id = :pid
+                       ORDER BY c.created_at DESC
                        LIMIT 1"""
                 ),
                 {"pid": placement["id"]},
@@ -514,7 +520,10 @@ def _enterprise_dashboard(db, principal):
     )
     published_postings = db.scalar(
         text(
-            "SELECT count(*) FROM internship_postings WHERE enterprise_id = :eid AND status = 'PUBLISHED'"
+            """SELECT count(*)
+               FROM internship_postings ip
+               JOIN enterprise_partnerships ep ON ep.id = ip.partnership_id
+               WHERE ep.enterprise_id = :eid AND ip.status = 'PUBLISHED'"""
         ),
         {"eid": eid},
     )
@@ -523,7 +532,8 @@ def _enterprise_dashboard(db, principal):
             """SELECT count(*)
                FROM internship_applications ia
                JOIN internship_postings ip ON ip.id = ia.posting_id
-               WHERE ip.enterprise_id = :eid AND ia.status IN ('APPLIED', 'IN_REVIEW')"""
+               JOIN enterprise_partnerships ep ON ep.id = ip.partnership_id
+               WHERE ep.enterprise_id = :eid AND ia.status IN ('APPLIED', 'IN_REVIEW')"""
         ),
         {"eid": eid},
     )
@@ -532,7 +542,8 @@ def _enterprise_dashboard(db, principal):
             """SELECT count(*)
                FROM internship_applications ia
                JOIN internship_postings ip ON ip.id = ia.posting_id
-               WHERE ip.enterprise_id = :eid AND ia.status = 'RESERVED'
+               JOIN enterprise_partnerships ep ON ep.id = ip.partnership_id
+               WHERE ep.enterprise_id = :eid AND ia.status = 'RESERVED'
                  AND ia.reserved_until > now()"""
         ),
         {"eid": eid},

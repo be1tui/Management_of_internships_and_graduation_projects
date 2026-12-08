@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.exceptions import DomainError
 from app.core.permissions import lock_actor
 from app.modules.internships.external_service import faculty_scope
+from app.modules.theses.assignment_service import _notify
 
 
 def _panel_dto(db, row):
@@ -529,6 +530,37 @@ def create_schedule(db, principal, payload):
         ) from exc
 
     result = _schedule_dto(db, _get_schedule(db, schedule_id))
+    _notify(
+        db,
+        result["student_id"],
+        "DEFENSE_SCHEDULED",
+        f"Khoa đã xếp lịch bảo vệ ĐATN tại phòng {payload.room}",
+        {"schedule_id": str(schedule_id), "assignment_id": str(payload.assignment_id), "room": payload.room},
+    )
+    notified_staff = set()
+    if result.get("advisor_id"):
+        _notify(
+            db,
+            result["advisor_id"],
+            "DEFENSE_SCHEDULED",
+            f"Sinh viên {result['student_name']} ({result['student_code']}) đã có lịch bảo vệ tại phòng {payload.room}",
+            {"schedule_id": str(schedule_id), "assignment_id": str(payload.assignment_id)},
+        )
+        notified_staff.add(str(result["advisor_id"]))
+    panel_members = db.execute(
+        text("SELECT staff_id FROM panel_members WHERE panel_id=:pid"),
+        {"pid": payload.panel_id},
+    ).scalars()
+    for mid in panel_members:
+        if str(mid) not in notified_staff:
+            _notify(
+                db,
+                mid,
+                "DEFENSE_SCHEDULED",
+                f"Bạn có lịch chấm Hội đồng bảo vệ ĐATN cho sinh viên {result['student_name']} ({result['student_code']}) tại phòng {payload.room}",
+                {"schedule_id": str(schedule_id), "panel_id": str(payload.panel_id)},
+            )
+            notified_staff.add(str(mid))
     db.commit()
     return result
 

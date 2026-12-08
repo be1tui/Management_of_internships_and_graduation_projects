@@ -188,6 +188,7 @@ def test_defense_panel_schedule_conflict_scores_minutes_and_close(
     # Chair scores
     login(client, chair)
     assert client.get(f"{BASE}/schedules", params={"scope": "council"}).json()["meta"]["total"] == 1
+    assert db.scalar(text("SELECT count(*) FROM notifications WHERE type='DEFENSE_SCHEDULED'")) >= 2
     sc_res = client.post(
         f"{BASE}/schedules/{sched_id}/scores",
         json={

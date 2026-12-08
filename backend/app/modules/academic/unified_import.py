@@ -1,6 +1,8 @@
 """Unified 1-file student onboarding: accounts/profiles + eligibility + enrollment."""
 
+import json
 import re
+from decimal import Decimal
 
 from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy import text
@@ -8,6 +10,7 @@ from sqlalchemy import text
 from app.core.exceptions import DomainError
 from app.core.security import now
 from app.modules.academic import repository as repo
+from app.modules.academic.import_files import parse_gpa_cell
 from app.modules.academic.service import (
     make_preview_token,
     state_digest,
@@ -83,6 +86,10 @@ def _inspect_unified_rows(db, principal, payload, lock=False):
         if len(values["reason"]) < 5:
             errors.append("Lý do tối thiểu 5 ký tự")
 
+        parsed_gpa, gpa_error = parse_gpa_cell(values.get("gpa", ""))
+        if gpa_error:
+            errors.append(gpa_error)
+
         for key in seen:
             val = values[key] if key == "student_code" else values[key].casefold()
             if val in seen[key]:
@@ -102,7 +109,7 @@ def _inspect_unified_rows(db, principal, payload, lock=False):
             db.execute(
                 text(
                     """SELECT u.id,u.username,u.email,u.status,u.updated_at,
-                    sp.student_code,sp.full_name,sp.class_id,sp.status profile_status,
+                    sp.student_code,sp.full_name,sp.class_id,sp.gpa,sp.status profile_status,
                     sp.updated_at profile_updated_at,
                     EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
                         WHERE ur.user_id=u.id AND r.code='STUDENT'
@@ -163,6 +170,13 @@ def _inspect_unified_rows(db, principal, payload, lock=False):
             account_action = "INVALID"
             enrollment_action = "INVALID"
 
+        existing_gpa = (
+            float(matches[0]["gpa"])
+            if exact and matches[0]["gpa"] is not None
+            else None
+        )
+        next_gpa = float(parsed_gpa) if parsed_gpa is not None else None
+
         results.append(
             {
                 "line": index,
@@ -175,6 +189,8 @@ def _inspect_unified_rows(db, principal, payload, lock=False):
                 "faculty_id": offering["faculty_id"],
                 "eligible_status": values["eligible_status"],
                 "reason": values["reason"],
+                "gpa": next_gpa,
+                "existing_gpa": existing_gpa,
                 "student_id": existing_uid,
                 "account_action": account_action,
                 "enrollment_action": enrollment_action,
@@ -187,6 +203,8 @@ def _inspect_unified_rows(db, principal, payload, lock=False):
                 "account_action": account_action,
                 "enrollment_action": enrollment_action,
                 "student_id": str(existing_uid) if existing_uid else None,
+                "gpa": str(parsed_gpa) if parsed_gpa is not None else None,
+                "existing_gpa": str(matches[0]["gpa"]) if exact and matches[0]["gpa"] is not None else None,
                 "updated_at": str(matches[0]["updated_at"]) if exact else None,
                 "profile_updated_at": str(matches[0]["profile_updated_at"]) if exact else None,
             }
@@ -249,13 +267,14 @@ def import_unified_students(db, principal, payload):
             )
             db.execute(
                 text(
-                    "INSERT INTO student_profiles(user_id,student_code,class_id,full_name) VALUES (:uid,:student_code,:class_id,:full_name)"
+                    "INSERT INTO student_profiles(user_id,student_code,class_id,full_name,gpa) VALUES (:uid,:student_code,:class_id,:full_name,:gpa)"
                 ),
                 {
                     "uid": sid,
                     "student_code": row["student_code"],
                     "class_id": row["class_id"],
                     "full_name": row["full_name"],
+                    "gpa": Decimal(f"{row['gpa']:.2f}") if row["gpa"] is not None else None,
                 },
             )
             db.execute(
@@ -275,6 +294,23 @@ def import_unified_students(db, principal, payload):
             created_user_ids.append(sid)
         else:
             skipped_count += 1
+            if row["gpa"] is not None and row["gpa"] != row["existing_gpa"]:
+                db.execute(
+                    text("UPDATE student_profiles SET gpa=:gpa WHERE user_id=:uid"),
+                    {"gpa": Decimal(f"{row['gpa']:.2f}"), "uid": sid},
+                )
+                db.execute(
+                    text(
+                        """INSERT INTO audit_logs(actor_id,entity,entity_id,action,before_json,after_json)
+                        VALUES (:actor,'student_profiles',:id,'STUDENT_GPA_UPDATED',CAST(:before AS jsonb),CAST(:after AS jsonb))"""
+                    ),
+                    {
+                        "actor": principal.user_id,
+                        "id": sid,
+                        "before": json.dumps({"gpa": row["existing_gpa"]}),
+                        "after": json.dumps({"gpa": row["gpa"]}),
+                    },
+                )
 
         db.execute(
             text(

@@ -85,10 +85,11 @@ const ROLE_NAV: Record<UserRole, NavItem[]> = {
     { to: '/faculty/partnerships', label: 'Đối tác liên kết', icon: Shield },
     { to: '/faculty/postings', label: 'Kiểm duyệt tin tuyển', icon: Briefcase },
     { to: '/faculty/placements', label: 'Đơn vị thực tập', icon: FolderKanban },
-    { to: '/faculty/advisors', label: 'Phân công GVHD/GVPB', icon: UserCheck },
+    { to: '/faculty/advisors', label: 'Phân công GVHD', icon: UserCheck },
     { to: '/faculty/proposals', label: 'Phê duyệt đề tài', icon: BookOpen },
     { to: '/faculty/thesis-review', label: 'Xác minh ĐATN & GVPB', icon: ClipboardCheck },
     { to: '/faculty/defenses', label: 'Hội đồng & Lịch bảo vệ', icon: Gavel },
+    { to: '/faculty/similarity', label: 'Kiểm tra tương đồng', icon: FileCheck2 },
     { to: '/faculty/internship-grades', label: 'Xác minh & Điểm TT', icon: Award },
     { to: '/faculty/clo-report', label: 'Báo cáo CLO/PLO', icon: FileSpreadsheet },
   ],
@@ -100,6 +101,7 @@ const ROLE_NAV: Record<UserRole, NavItem[]> = {
     { to: '/training/grades', label: 'Bảng điểm & Công bố', icon: FileSpreadsheet },
     { to: '/training/appeals', label: 'Phúc khảo & Đính chính', icon: Scale },
     { to: '/training/clo-report', label: 'Báo cáo CLO/PLO', icon: Award },
+    { to: '/training/similarity', label: 'Thống kê tương đồng', icon: FileSpreadsheet },
   ],
   PANEL: [
     { to: '/council/schedules', label: 'Lịch bảo vệ', icon: CalendarDays },
@@ -108,6 +110,7 @@ const ROLE_NAV: Record<UserRole, NavItem[]> = {
   ],
   ADMIN: [
     { to: '/admin/users', label: 'Quản lý người dùng', icon: Users },
+    { to: '/admin/similarity', label: 'Vận hành tương đồng', icon: Activity },
     { to: '/admin/settings', label: 'Cấu hình hệ thống', icon: Settings },
     { to: '/admin/audit-logs', label: 'Nhật ký Audit', icon: FileText },
     { to: '/admin/system', label: 'Giám sát & Sao lưu', icon: Activity },
@@ -134,13 +137,21 @@ export function AppShell() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
 
-  const currentRole: UserRole = activeRole ?? me?.roles[0]?.role_code ?? 'STUDENT';
+  const visibleRoles = useMemo(
+    () => (me?.roles ?? []).filter((r) => r.role_code !== 'REVIEWER'),
+    [me?.roles],
+  );
+  const currentRole: UserRole =
+    activeRole && activeRole !== 'REVIEWER'
+      ? activeRole
+      : (visibleRoles[0]?.role_code ?? 'STUDENT');
   const navItems = useMemo(() => ROLE_NAV[currentRole] ?? [], [currentRole]);
 
   const { data: notifications = [] } = useQuery({
     queryKey: ['notifications', me?.user.id],
     queryFn: () => notificationsApi.list(),
     enabled: Boolean(me),
+    refetchInterval: 30_000,
   });
 
   const markReadMutation = useMutation({
@@ -369,7 +380,7 @@ export function AppShell() {
             </button>
 
             {/* Role Switcher */}
-            {me && me.roles.length > 0 && (
+            {me && visibleRoles.length > 0 && (
               <div className="relative">
                 <button
                   type="button"
@@ -386,7 +397,7 @@ export function AppShell() {
                     <p className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                       Vai trò đang làm việc
                     </p>
-                    {me.roles.map((r) => {
+                    {visibleRoles.map((r) => {
                       const active = r.role_code === currentRole;
                       return (
                         <button

@@ -4,6 +4,7 @@ import { CheckCircle2, Download, FileSpreadsheet, Mail, Upload } from 'lucide-re
 import { academicApi, type UnifiedStudentImportResult } from '../../features/academic/api';
 import { gradesApi } from '../../features/grades/api';
 import { extractApiErrorMessage } from '../../lib/api-client';
+import { formatGpa } from '../../lib/business-rules';
 import { useToast } from '../../hooks/use-toast';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Card, CardContent, CardHeader } from '../../components/ui/card';
@@ -11,8 +12,9 @@ import { Button } from '../../components/ui/button';
 import { FormField, Input, Select, Textarea } from '../../components/ui/input';
 
 const SAMPLE_CSV =
-  'student_code,full_name,email,username,class_code,eligible_status,reason\n' +
-  '21110001,Nguyễn Văn An,an.21110001@sv.datn.edu.vn,sv_21110001,D21CNTT01,APPROVED,Đủ điều kiện tham gia đợt\n';
+  'student_code,full_name,email,username,class_code,eligible_status,reason,gpa\n' +
+  '00110001,Nguyễn Văn An,an.00110001@sv.datn.edu.vn,sv_00110001,D21CNTT01,APPROVED,Đủ điều kiện tham gia đợt,3.45\n' +
+  '00110002,Trần Thị Bình,binh.00110002@sv.datn.edu.vn,sv_00110002,D21CNTT01,APPROVED,Đủ điều kiện tham gia đợt,2.85\n';
 
 export function UnifiedStudentImportPanel() {
   const { toast } = useToast();
@@ -107,6 +109,21 @@ export function UnifiedStudentImportPanel() {
     URL.revokeObjectURL(url);
   };
 
+  const downloadExcelTemplateMutation = useMutation({
+    mutationFn: () => academicApi.downloadUnifiedTemplate(),
+    onSuccess: (blob) => {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'mau_import_sinh_vien_1_file.xlsx';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    },
+    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
+  });
+
   const activeOfferings =
     offeringsQuery.data?.offerings.filter((o) => ['OPEN', 'ACTIVE'].includes(o.status)) ?? [];
   const busy = mutation.isPending || sending;
@@ -116,12 +133,24 @@ export function UnifiedStudentImportPanel() {
     <div className="space-y-6">
       <PageHeader
         title="Import sinh viên trọn gói (1 file duy nhất)"
-        description="Gộp cả 3 bước: Tạo tài khoản INVITED + Hồ sơ sinh viên + Xét điều kiện + Ghi danh vào đợt học phần trong 1 lần kiểm tra và xác nhận."
+        description="Gộp cả 3 bước: Tạo tài khoản INVITED + Hồ sơ sinh viên (kèm GPA) + Xét điều kiện + Ghi danh vào đợt học phần trong 1 lần kiểm tra và xác nhận."
         actions={
-          <Button type="button" variant="outline" size="sm" onClick={downloadTemplate}>
-            <Download className="h-4 w-4" />
-            Tải file CSV mẫu
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={downloadTemplate}>
+              <Download className="h-4 w-4" />
+              Tải file CSV mẫu
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={downloadExcelTemplateMutation.isPending}
+              onClick={() => downloadExcelTemplateMutation.mutate()}
+            >
+              <Download className="h-4 w-4" />
+              Tải file Excel mẫu (.xlsx)
+            </Button>
+          </div>
         }
       />
 
@@ -188,8 +217,10 @@ export function UnifiedStudentImportPanel() {
               </label>
 
               <p className="text-xs text-slate-500">
-                CSV UTF-8 hoặc XLSX (các ô định dạng Text, tối đa 500 dòng/2 MB). Header bắt buộc:{' '}
-                <code>student_code,full_name,email,username,class_code,eligible_status,reason</code>
+                CSV UTF-8 hoặc XLSX (tối đa 500 dòng/2 MB). Header:{' '}
+                <code>student_code,full_name,email,username,class_code,eligible_status,reason,gpa</code>{' '}
+                (cột <code>gpa</code> thang 4.0 từ 0.00–4.00 là tùy chọn; file 7 cột cũ vẫn tương thích,
+                không suy điều kiện từ GPA).
               </p>
 
               <div className="flex flex-wrap items-center gap-3">
@@ -244,7 +275,7 @@ export function UnifiedStudentImportPanel() {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800">
                     <tr>
-                      {['#', 'Mã SV', 'Họ tên', 'Lớp', 'Tài khoản', 'Điều kiện', 'Ghi danh', 'Kiểm tra'].map((h) => (
+                      {['#', 'Mã SV', 'Họ tên', 'Lớp', 'GPA', 'Tài khoản', 'Điều kiện', 'Ghi danh', 'Kiểm tra'].map((h) => (
                         <th key={h} className="px-3 py-2">
                           {h}
                         </th>
@@ -258,6 +289,7 @@ export function UnifiedStudentImportPanel() {
                         <td className="px-3 py-2 font-mono">{r.student_code}</td>
                         <td className="px-3 py-2">{r.full_name}</td>
                         <td className="px-3 py-2">{r.class_code}</td>
+                        <td className="px-3 py-2 tabular-nums">{formatGpa(r.gpa)}</td>
                         <td className="px-3 py-2">
                           {r.account_action === 'CREATE'
                             ? 'Tạo mới INVITED'

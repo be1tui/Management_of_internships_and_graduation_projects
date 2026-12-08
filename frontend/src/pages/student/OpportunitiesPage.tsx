@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, MapPin, Search, Users } from 'lucide-react';
+import { AlertCircle, Building2, CheckCircle2, MapPin, Search, Users } from 'lucide-react';
 import { internshipsApi } from '../../features/internships/api';
+import { extractApiErrorMessage } from '../../lib/api-client';
 import { formatDateVN } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import type { InternshipPosting } from '../../types';
@@ -28,6 +29,8 @@ export function OpportunitiesPage() {
   const [cvId, setCvId] = useState('');
   const [coverLetter, setCoverLetter] = useState('');
   const [consent, setConsent] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
+  const [applySuccess, setApplySuccess] = useState<string | null>(null);
 
   const { data: postingsRes, isLoading } = useQuery({
     queryKey: ['postings', 'student', search, workMode],
@@ -52,6 +55,9 @@ export function OpportunitiesPage() {
         consent_accepted: consent,
       }),
     onSuccess: () => {
+      const targetTitle = selected?.title ?? 'vị trí thực tập';
+      setApplyError(null);
+      setApplySuccess(`Đã gửi đơn ứng tuyển "${targetTitle}" thành công. Bạn có thể theo dõi phản hồi tại mục Đơn ứng tuyển.`);
       toast({
         title: 'Đã nộp đơn ứng tuyển thành công',
         description: 'Theo dõi trạng thái phản hồi từ doanh nghiệp tại mục Đơn ứng tuyển.',
@@ -61,11 +67,11 @@ export function OpportunitiesPage() {
       setCoverLetter('');
       setConsent(false);
       void queryClient.invalidateQueries({ queryKey: ['applications'] });
+      void queryClient.invalidateQueries({ queryKey: ['postings'] });
     },
     onError: (err: unknown) => {
-      const msg =
-        (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error
-          ?.message || 'Không thể nộp đơn ứng tuyển.';
+      const msg = extractApiErrorMessage(err) || 'Không thể nộp đơn ứng tuyển.';
+      setApplyError(msg);
       toast({ title: 'Ứng tuyển thất bại', description: msg, variant: 'error' });
     },
   });
@@ -79,6 +85,22 @@ export function OpportunitiesPage() {
         title="Cơ hội thực tập tại Doanh nghiệp liên kết"
         description="Các tin tuyển dụng đã được Khoa kiểm duyệt từ đối tác có thỏa thuận hợp tác còn hiệu lực."
       />
+
+      {applySuccess && (
+        <div className="flex items-start justify-between gap-3 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30 p-3.5 text-xs text-emerald-800 dark:text-emerald-300">
+          <div className="flex items-start gap-2">
+            <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
+            <span>{applySuccess}</span>
+          </div>
+          <button
+            type="button"
+            className="text-emerald-700 dark:text-emerald-300 hover:underline shrink-0"
+            onClick={() => setApplySuccess(null)}
+          >
+            Đóng
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[240px] max-w-md">
@@ -171,7 +193,14 @@ export function OpportunitiesPage() {
                   <span className="text-xs text-slate-500 tabular-nums">
                     Hạn nộp: {formatDateVN(p.due_at)}
                   </span>
-                  <Button size="sm" onClick={() => setSelected(p)}>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setApplyError(null);
+                      setApplySuccess(null);
+                      setSelected(p);
+                    }}
+                  >
                     Xem & Ứng tuyển
                   </Button>
                 </div>
@@ -183,19 +212,33 @@ export function OpportunitiesPage() {
 
       <EntityDrawer
         open={Boolean(selected)}
-        onOpenChange={(o) => !o && setSelected(null)}
+        onOpenChange={(o) => {
+          if (!o) {
+            setSelected(null);
+            setApplyError(null);
+          }
+        }}
         title={selected?.title ?? ''}
         subtitle={selected ? `${selected.enterprise_name} · ${selected.location}` : ''}
         footer={
           selected && (
             <>
-              <Button variant="outline" onClick={() => setSelected(null)}>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setSelected(null);
+                  setApplyError(null);
+                }}
+              >
                 Đóng
               </Button>
               <Button
                 disabled={!effectiveCvId || !consent}
                 loading={applyMutation.isPending}
-                onClick={() => applyMutation.mutate()}
+                onClick={() => {
+                  setApplyError(null);
+                  applyMutation.mutate();
+                }}
               >
                 Gửi đơn ứng tuyển
               </Button>
@@ -205,6 +248,15 @@ export function OpportunitiesPage() {
       >
         {selected && (
           <div className="space-y-5">
+            {applyError && (
+              <div className="flex items-start gap-2 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50/80 dark:bg-rose-950/30 p-3 text-xs text-rose-700 dark:text-rose-300">
+                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                <div>
+                  <p className="font-semibold">Gửi đơn ứng tuyển thất bại</p>
+                  <p className="mt-0.5">{applyError}</p>
+                </div>
+              </div>
+            )}
             <div className="rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-3.5 text-xs space-y-1.5">
               <p>
                 <span className="text-slate-500">Vị trí:</span>{' '}

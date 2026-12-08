@@ -114,12 +114,12 @@ export function LoginPage() {
                 >
                   Quên mật khẩu?
                 </Link>
-                <Link
+                {/* <Link
                   to="/account/activate"
                   className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:underline"
                 >
                 Kích hoạt qua lời mời
-                </Link>
+                </Link> */}
               </div>
 
               <Button type="submit" className="w-full" loading={isSubmitting}>

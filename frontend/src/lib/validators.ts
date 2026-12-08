@@ -111,7 +111,7 @@ export const topicProposalSchema = z.object({
   technology_stack: z.string().trim().min(3, 'Vui lòng nhập công nghệ dự kiến'),
   preliminary_plan: z.string().trim().min(10, 'Vui lòng nhập kế hoạch sơ bộ'),
   keywords: z.string().trim().min(2, 'Vui lòng nhập từ khóa'),
-  advisor_id: z.string().min(1, 'Vui lòng chọn giảng viên hướng dẫn'),
+  advisor_id: z.string().optional(),
 });
 
 export const externalCompanySchema = z.object({

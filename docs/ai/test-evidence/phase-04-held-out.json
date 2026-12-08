@@ -1,0 +1,100 @@
+{
+  "confidence_intervals_95": {
+    "exact_recall": [
+      1.0,
+      1.0
+    ],
+    "near_f1": [
+      0.9982784345231264,
+      0.9995397008055236
+    ],
+    "same_topic_fpr": [
+      0,
+      0
+    ]
+  },
+  "coverage": {
+    "SUCCEEDED": 400,
+    "segments_expected": 200,
+    "segments_predicted": 301
+  },
+  "engine_revision": "lexical-v1",
+  "fixture_revision": "vi-synthetic-groups-v1",
+  "gates": {
+    "coverage": true,
+    "exact_recall": true,
+    "near_f1": true,
+    "same_topic_fpr": true
+  },
+  "manifest_sha256": "cf71ace8896d30d13c1d6cb2ee88bb404a422d9ba14ecd04309ec48b70277a45",
+  "mean_absolute_percent_error": 0.06363187534969873,
+  "per_group": {
+    "exact": {
+      "f1": 0.9985748218527316,
+      "fn": 0,
+      "fp": 9,
+      "positive": 100,
+      "precision": 0.9971537001897534,
+      "predicted_positive": 100,
+      "recall": 1.0,
+      "samples": 100,
+      "tn": 6171,
+      "tp": 3153
+    },
+    "near": {
+      "f1": 0.9989642076188284,
+      "fn": 0,
+      "fp": 9,
+      "positive": 100,
+      "precision": 0.9979305587491377,
+      "predicted_positive": 100,
+      "recall": 1.0,
+      "samples": 100,
+      "tn": 6471,
+      "tp": 4340
+    },
+    "same_topic": {
+      "f1": null,
+      "fn": 0,
+      "fp": 0,
+      "pair_fpr": 0.0,
+      "positive": 0,
+      "precision": null,
+      "predicted_positive": 0,
+      "recall": null,
+      "samples": 100,
+      "tn": 6450,
+      "tp": 0
+    },
+    "unrelated": {
+      "f1": null,
+      "fn": 0,
+      "fp": 0,
+      "pair_fpr": 0.0,
+      "positive": 0,
+      "precision": null,
+      "predicted_positive": 0,
+      "recall": null,
+      "samples": 100,
+      "tn": 6100,
+      "tp": 0
+    }
+  },
+  "retrieval_denominator": 200,
+  "retrieval_hits": {
+    "1": 200,
+    "20": 200,
+    "5": 200
+  },
+  "segment_counts": {
+    "fn": 0,
+    "fp": 101,
+    "tp": 200
+  },
+  "source_attribution": {
+    "correct": 200,
+    "evaluated": 200
+  },
+  "source_groups": 400,
+  "split": "held-out"
+}

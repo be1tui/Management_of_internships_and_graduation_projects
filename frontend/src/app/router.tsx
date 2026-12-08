@@ -39,6 +39,9 @@ import { FacultyAdvisorsPage } from '../pages/faculty/FacultyAdvisorsPage';
 import { FacultyProposalsPage } from '../pages/faculty/FacultyProposalsPage';
 import { FacultyThesisReviewPage } from '../pages/faculty/FacultyThesisReviewPage';
 import { FacultyDefensesPage } from '../pages/faculty/FacultyDefensesPage';
+import { FacultySimilarityPage } from '../pages/faculty/FacultySimilarityPage';
+import { TrainingSimilarityPage } from '../features/similarity/RoleSimilarity';
+import { AdminSimilarityPage } from '../pages/admin/AdminSimilarityPage';
 import { FacultyInternshipGradesPage } from '../pages/faculty/FacultyInternshipGradesPage';
 import { TrainingOfferingsPage } from '../pages/training/TrainingOfferingsPage';
 import { TrainingImportPage } from '../pages/training/TrainingImportPage';
@@ -48,7 +51,6 @@ import { TrainingAppealsPage } from '../pages/training/TrainingAppealsPage';
 import { CouncilSchedulesPage } from '../pages/council/CouncilSchedulesPage';
 import { CouncilScoringPage } from '../pages/council/CouncilScoringPage';
 import { CouncilMinutesPage } from '../pages/council/CouncilMinutesPage';
-import { ReviewerAssignmentsPage } from '../pages/council/ReviewerAssignmentsPage';
 import { AdminUsersPage } from '../pages/admin/AdminUsersPage';
 import { AdminSettingsPage } from '../pages/admin/AdminSettingsPage';
 import { AdminAuditLogsPage } from '../pages/admin/AdminAuditLogsPage';
@@ -116,10 +118,6 @@ export const router = createBrowserRouter([
             ],
           },
           {
-            element: <RoleGuard allowedRoles={['REVIEWER']} />,
-            children: [{ path: '/reviewer/assignments', element: <ReviewerAssignmentsPage /> }],
-          },
-          {
             element: <RoleGuard allowedRoles={['FACULTY']} />,
             children: [
               { path: '/faculty/dashboard', element: <FacultyDashboardPage /> },
@@ -131,6 +129,7 @@ export const router = createBrowserRouter([
               { path: '/faculty/proposals', element: <FacultyProposalsPage /> },
               { path: '/faculty/thesis-review', element: <FacultyThesisReviewPage /> },
               { path: '/faculty/defenses', element: <FacultyDefensesPage /> },
+              { path: '/faculty/similarity', element: <FacultySimilarityPage /> },
               { path: '/faculty/internship-grades', element: <FacultyInternshipGradesPage /> },
               { path: '/faculty/clo-report', element: <CloPloReportPage /> },
             ],
@@ -145,6 +144,7 @@ export const router = createBrowserRouter([
               { path: '/training/grades', element: <TrainingGradesPage /> },
               { path: '/training/appeals', element: <TrainingAppealsPage /> },
               { path: '/training/clo-report', element: <CloPloReportPage /> },
+              { path: '/training/similarity', element: <TrainingSimilarityPage /> },
             ],
           },
           {
@@ -159,6 +159,7 @@ export const router = createBrowserRouter([
             element: <RoleGuard allowedRoles={['ADMIN']} />,
             children: [
               { path: '/admin/users', element: <AdminUsersPage /> },
+              { path: '/admin/similarity', element: <AdminSimilarityPage /> },
               { path: '/admin/settings', element: <AdminSettingsPage /> },
               { path: '/admin/audit-logs', element: <AdminAuditLogsPage /> },
               { path: '/admin/system', element: <AdminSystemPage /> },

@@ -587,3 +587,170 @@ def test_update_offering_details_and_state_locks(client, db, school):
     locked_closed = client.patch(patch_url, json=payload)
     assert locked_closed.status_code == 409
     assert locked_closed.json()["error"]["code"] == "OFFERING_LOCKED"
+
+
+def test_unified_import_with_gpa_validation_update_and_template(client, db, school):
+    import io
+
+    from openpyxl import Workbook
+
+    endpoint = "/api/v1/academic/student-onboarding/import-file"
+
+    # 1. Template download returns valid xlsx containing GPA column
+    tpl_resp = client.get("/api/v1/academic/student-onboarding/template")
+    assert tpl_resp.status_code == 200
+    assert (
+        tpl_resp.headers["content-type"]
+        == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    assert len(tpl_resp.content) > 500
+
+    # 2. Invalid GPA values produce per-row errors and never set preview_token
+    bad_csv = (
+        "student_code,full_name,email,username,class_code,eligible_status,reason,gpa\n"
+        "UGPA_BAD1,SV Một,ugpa_b1@example.com,sv_ugpa_b1,TEST_C,APPROVED,Đủ điều kiện,4.50\n"
+        "UGPA_BAD2,SV Hai,ugpa_b2@example.com,sv_ugpa_b2,TEST_C,APPROVED,Đủ điều kiện,-0.10\n"
+        "UGPA_BAD3,SV Ba,ugpa_b3@example.com,sv_ugpa_b3,TEST_C,APPROVED,Đủ điều kiện,3.456\n"
+        "UGPA_BAD4,SV Bốn,ugpa_b4@example.com,sv_ugpa_b4,TEST_C,APPROVED,Đủ điều kiện,abc\n"
+    ).encode("utf-8")
+    bad_preview = client.post(
+        endpoint,
+        data={"offering_id": school["offering"]["id"], "source_verified": "true", "mode": "PREVIEW"},
+        files={"file": ("bad_gpa.csv", bad_csv, "text/csv")},
+    )
+    assert bad_preview.status_code == 200, bad_preview.text
+    bad_data = bad_preview.json()["data"]
+    assert bad_data["error_count"] == 4
+    assert bad_data["preview_token"] is None
+    assert all(r["errors"] for r in bad_data["rows"])
+
+    # 3. Valid XLSX with numeric float GPA + high GPA REJECTED (never inferred to APPROVED)
+    book = Workbook()
+    book.active.append(
+        [
+            "student_code",
+            "full_name",
+            "email",
+            "username",
+            "class_code",
+            "eligible_status",
+            "reason",
+            "gpa",
+        ]
+    )
+    book.active.append(
+        [
+            "00901",
+            "Nguyễn Văn Giỏi",
+            "ugpa01@example.com",
+            "sv_ugpa01",
+            "TEST_C",
+            "APPROVED",
+            "Đủ điều kiện tham gia đợt",
+            3.65,
+        ]
+    )
+    book.active.append(
+        [
+            "00902",
+            "Trần Thị Không Đạt",
+            "ugpa02@example.com",
+            "sv_ugpa02",
+            "TEST_C",
+            "REJECTED",
+            "Nợ học phần tiên quyết",
+            3.95,
+        ]
+    )
+    buf = io.BytesIO()
+    book.save(buf)
+    book.close()
+
+    data = {"offering_id": school["offering"]["id"], "source_verified": "true", "mode": "PREVIEW"}
+    files = {"file": ("with_gpa.xlsx", buf.getvalue())}
+    prev = client.post(endpoint, data=data, files=files)
+    assert prev.status_code == 200, prev.text
+    pdata = prev.json()["data"]
+    assert pdata["error_count"] == 0
+    assert [r["gpa"] for r in pdata["rows"]] == [3.65, 3.95]
+
+    data.update(mode="COMMIT", preview_token=pdata["preview_token"])
+    com = client.post(endpoint, data=data, files=files)
+    assert com.status_code == 200, com.text
+    assert float(db.scalar(text("SELECT gpa FROM student_profiles WHERE student_code='00901'"))) == 3.65
+    assert float(db.scalar(text("SELECT gpa FROM student_profiles WHERE student_code='00902'"))) == 3.95
+    assert (
+        db.scalar(
+            text(
+                "SELECT e.status FROM student_eligibility_checks e JOIN student_profiles sp ON sp.user_id=e.student_id WHERE sp.student_code='00902'"
+            )
+        )
+        == "REJECTED"
+    )
+
+    # 4. Re-import 8-col CSV updates GPA & audits; re-import 7-col CSV preserves existing GPA
+    update_csv = (
+        "student_code,full_name,email,username,class_code,eligible_status,reason,gpa\n"
+        '00901,Nguyễn Văn Giỏi,ugpa01@example.com,sv_ugpa01,TEST_C,APPROVED,Cập nhật GPA mới,"3,78"\n'
+    ).encode("utf-8")
+    up_prev = client.post(
+        endpoint,
+        data={"offering_id": school["offering"]["id"], "source_verified": "true", "mode": "PREVIEW"},
+        files={"file": ("update_gpa.csv", update_csv, "text/csv")},
+    ).json()["data"]
+    assert up_prev["rows"][0]["gpa"] == 3.78
+    up_com = client.post(
+        endpoint,
+        data={
+            "offering_id": school["offering"]["id"],
+            "source_verified": "true",
+            "mode": "COMMIT",
+            "preview_token": up_prev["preview_token"],
+        },
+        files={"file": ("update_gpa.csv", update_csv, "text/csv")},
+    )
+    assert up_com.status_code == 200, up_com.text
+    assert float(db.scalar(text("SELECT gpa FROM student_profiles WHERE student_code='00901'"))) == 3.78
+    assert (
+        db.scalar(text("SELECT count(*) FROM audit_logs WHERE action='STUDENT_GPA_UPDATED'"))
+        == 1
+    )
+
+    legacy_csv = (
+        "student_code,full_name,email,username,class_code,eligible_status,reason\n"
+        "00901,Nguyễn Văn Giỏi,ugpa01@example.com,sv_ugpa01,TEST_C,APPROVED,Giữ nguyên GPA cũ\n"
+    ).encode("utf-8")
+    leg_prev = client.post(
+        endpoint,
+        data={"offering_id": school["offering"]["id"], "source_verified": "true", "mode": "PREVIEW"},
+        files={"file": ("legacy.csv", legacy_csv, "text/csv")},
+    ).json()["data"]
+    assert leg_prev["rows"][0]["gpa"] is None
+    leg_com = client.post(
+        endpoint,
+        data={
+            "offering_id": school["offering"]["id"],
+            "source_verified": "true",
+            "mode": "COMMIT",
+            "preview_token": leg_prev["preview_token"],
+        },
+        files={"file": ("legacy.csv", legacy_csv, "text/csv")},
+    )
+    assert leg_com.status_code == 200
+    assert float(db.scalar(text("SELECT gpa FROM student_profiles WHERE student_code='00901'"))) == 3.78
+
+    # 5. Single student creation accepts GPA
+    created_sv = post(
+        client,
+        "students",
+        {
+            "username": "single_gpa_sv",
+            "email": "single_gpa_sv@example.org",
+            "student_code": "SINGLE_GPA",
+            "full_name": "Sinh viên GPA lẻ",
+            "class_id": school["class"]["id"],
+            "gpa": "3.12",
+            "reason": "Nhập hồ sơ chính thức kèm GPA",
+        },
+    )
+    assert created_sv["gpa"] == 3.12

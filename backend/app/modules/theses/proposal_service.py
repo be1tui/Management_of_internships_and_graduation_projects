@@ -9,6 +9,11 @@ from app.core.exceptions import DomainError
 from app.core.permissions import lock_actor
 from app.modules.academic.catalog_changes import with_revision
 from app.modules.internships.external_service import faculty_scope
+from app.modules.theses.assignment_service import _notify
+from app.modules.theses.auto_assign_service import (
+    DEFAULT_MAX_SUPERVISIONS,
+    resolve_staff_max_supervisions,
+)
 
 SELECT_PROPOSAL = """
 SELECT tp.*,
@@ -23,10 +28,14 @@ SELECT tp.*,
     adv.staff_code advisor_code,
     v.revision_no,
     v.proposed_title,
+    v.english_title,
+    v.problem_statement,
     v.objectives,
     v.scope AS topic_scope,
     v.features,
     v.technology_stack,
+    v.keywords,
+    v.preliminary_plan,
     v.docx_file_id,
     v.submitted_at,
     f.original_name docx_file_name,
@@ -44,6 +53,38 @@ LEFT JOIN files f ON f.id = v.docx_file_id
 
 def _row_to_dict(row):
     return with_revision("topic_proposals", dict(row))
+
+
+def _attach_versions(db, items: list[dict]) -> list[dict]:
+    if not items:
+        return items
+    pids = [item["id"] for item in items]
+    ver_rows = (
+        db.execute(
+            text(
+                """SELECT v.id, v.proposal_id, v.revision_no, v.proposed_title,
+                          v.english_title, v.problem_statement,
+                          v.objectives, v.scope, v.features, v.technology_stack,
+                          v.keywords, v.preliminary_plan,
+                          v.docx_file_id, v.submitted_at, v.created_at,
+                          f.original_name AS docx_file_name, f.status AS docx_file_status
+                   FROM topic_proposal_versions v
+                   LEFT JOIN files f ON f.id = v.docx_file_id
+                   WHERE v.proposal_id = ANY(:pids)
+                   ORDER BY v.revision_no ASC, v.created_at ASC"""
+            ),
+            {"pids": pids},
+        )
+        .mappings()
+        .all()
+    )
+    by_pid: dict[str, list[dict]] = {}
+    for vr in ver_rows:
+        d = dict(vr)
+        by_pid.setdefault(str(d["proposal_id"]), []).append(d)
+    for item in items:
+        item["versions"] = by_pid.get(str(item["id"]), [])
+    return items
 
 
 def _audit(db, principal, entity_id, action, before, after, reason=None):
@@ -119,27 +160,111 @@ def list_topics(db, principal, page):
     return [dict(r) for r in rows], total
 
 
-def list_advisors(db, principal):
+def list_advisors(db, principal, offering_id=None, faculty_id=None):
     if not principal.roles:
         raise DomainError(403, "FORBIDDEN", "Cần vai trò hợp lệ")
+    target_faculty_id = faculty_id
+    params: dict = {}
+    if offering_id is not None:
+        off_row = (
+            db.execute(
+                text("SELECT id, faculty_id FROM course_offerings WHERE id = :oid"),
+                {"oid": offering_id},
+            )
+            .mappings()
+            .first()
+        )
+        if not off_row:
+            raise DomainError(404, "OFFERING_NOT_FOUND", "Không tìm thấy đợt học phần")
+        if principal.has_role("FACULTY") and not principal.has_role("ADMIN"):
+            allowed = db.scalar(
+                text(
+                    "SELECT EXISTS(SELECT 1 FROM course_offerings o WHERE o.id=:oid AND "
+                    + faculty_scope("o")
+                    + ")"
+                ),
+                {"oid": offering_id, "actor": principal.user_id},
+            )
+            if not allowed:
+                raise DomainError(404, "OFFERING_NOT_FOUND", "Không tìm thấy đợt học phần trong phạm vi Khoa")
+        target_faculty_id = off_row["faculty_id"]
+
+    conds = [
+        "u.status = 'ACTIVE'",
+        """EXISTS(
+            SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+            WHERE ur.user_id = sp.user_id AND r.code = 'ADVISOR'
+              AND (ur.valid_from IS NULL OR ur.valid_from <= now())
+              AND (ur.valid_to IS NULL OR ur.valid_to > now())
+              AND (ur.faculty_id IS NULL OR ur.faculty_id = sp.faculty_id)
+              AND (
+                  CASE
+                      WHEN CAST(:oid AS uuid) IS NOT NULL THEN (ur.offering_id IS NULL OR ur.offering_id = :oid)
+                      ELSE (
+                          ur.offering_id IS NULL OR EXISTS (
+                              SELECT 1 FROM course_offerings o_r
+                              WHERE o_r.id = ur.offering_id
+                                AND o_r.faculty_id = sp.faculty_id
+                                AND o_r.status IN ('OPEN', 'ACTIVE')
+                          )
+                      )
+                  END
+              )
+        )""",
+    ]
+    if target_faculty_id is not None:
+        conds.append("sp.faculty_id = :fid")
+        params["fid"] = target_faculty_id
+    elif principal.has_role("FACULTY") and not principal.has_role("ADMIN"):
+        params["actor"] = principal.user_id
+        conds.append(
+            """EXISTS (
+                SELECT 1 FROM user_roles ur_f JOIN roles r_f ON r_f.id = ur_f.role_id
+                LEFT JOIN course_offerings o_f ON o_f.id = ur_f.offering_id
+                WHERE ur_f.user_id = :actor AND r_f.code = 'FACULTY'
+                  AND (ur_f.valid_from IS NULL OR ur_f.valid_from <= now())
+                  AND (ur_f.valid_to IS NULL OR ur_f.valid_to > now())
+                  AND (ur_f.faculty_id IS NULL OR ur_f.faculty_id = sp.faculty_id)
+                  AND (ur_f.offering_id IS NULL OR o_f.faculty_id = sp.faculty_id)
+            )"""
+        )
+
+    offering_count_sql = (
+        """(SELECT count(*) FROM course_enrollments ce
+            JOIN course_offerings o2 ON o2.id = ce.offering_id
+            WHERE ce.assigned_advisor_id = sp.user_id
+              AND ce.status = 'ACTIVE'
+              AND o2.status IN ('OPEN', 'ACTIVE')
+              AND ce.offering_id = :oid)::int"""
+        if offering_id is not None
+        else "0::int"
+    )
+    params["oid"] = offering_id
+    params["default_max"] = DEFAULT_MAX_SUPERVISIONS
+
     rows = db.execute(
         text(
-            """SELECT sp.user_id, sp.staff_code, sp.full_name, sp.faculty_id, sp.title,
-                      sp.expertise, sp.max_supervisions, f.name faculty_name,
-                      (SELECT count(*) FROM thesis_assignments ta
-                       WHERE ta.advisor_id = sp.user_id AND ta.status = 'ACTIVE')::int active_supervisions
+            f"""SELECT sp.user_id, sp.staff_code, sp.full_name, sp.faculty_id, sp.title,
+                      sp.expertise, COALESCE(sp.max_supervisions, :default_max)::int AS max_supervisions,
+                      f.name faculty_name,
+                      (SELECT count(*) FROM course_enrollments ce
+                       JOIN course_offerings o2 ON o2.id = ce.offering_id
+                       WHERE ce.assigned_advisor_id = sp.user_id
+                         AND ce.status = 'ACTIVE'
+                         AND o2.status IN ('OPEN', 'ACTIVE'))::int active_supervisions,
+                      (SELECT count(*) FROM course_enrollments ce
+                       JOIN course_offerings o2 ON o2.id = ce.offering_id
+                       WHERE ce.assigned_advisor_id = sp.user_id
+                         AND ce.status = 'ACTIVE'
+                         AND o2.status IN ('OPEN', 'ACTIVE'))::int current_supervisions,
+                      {offering_count_sql} AS offering_supervisions
             FROM staff_profiles sp
             JOIN faculties f ON f.id = sp.faculty_id
             JOIN users u ON u.id = sp.user_id
-            WHERE u.status = 'ACTIVE'
-              AND EXISTS(
-                  SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-                  WHERE ur.user_id = sp.user_id AND r.code = 'ADVISOR'
-                    AND (ur.valid_from IS NULL OR ur.valid_from <= now())
-                    AND (ur.valid_to IS NULL OR ur.valid_to > now())
-              )
+            WHERE {" AND ".join(conds)}
             ORDER BY sp.full_name, sp.staff_code"""
-        )
+        ),
+        params,
     ).mappings()
     return [dict(r) for r in rows]
 
@@ -178,7 +303,8 @@ def list_proposals(db, principal, scope, page):
         ),
         params,
     ).mappings()
-    return [_row_to_dict(r) for r in rows], total
+    items = [_row_to_dict(r) for r in rows]
+    return _attach_versions(db, items), total
 
 
 def create_proposal(db, principal, payload):
@@ -237,6 +363,20 @@ def create_proposal(db, principal, payload):
             409, "ASSIGNMENT_EXISTS", "Bạn đã có đề tài ĐATN đang thực hiện trong đợt này"
         )
 
+    assigned_advisor_id = enrollment["assigned_advisor_id"]
+    if assigned_advisor_id is None:
+        raise DomainError(
+            409,
+            "ADVISOR_NOT_ASSIGNED",
+            "Khoa chưa phân công Giảng viên hướng dẫn cho bạn trong đợt này",
+        )
+    if payload.advisor_id is not None and payload.advisor_id != assigned_advisor_id:
+        raise DomainError(
+            409,
+            "ADVISOR_LOCKED_BY_FACULTY",
+            "Không thể tự chọn GVHD khác với giảng viên đã được Khoa phân công",
+        )
+
     # Kiểm tra advisor có hồ sơ staff ACTIVE + vai trò ADVISOR + còn hạn mức hướng dẫn
     advisor = (
         db.execute(
@@ -246,7 +386,7 @@ def create_proposal(db, principal, payload):
                 JOIN users u ON u.id = sp.user_id
                 WHERE sp.user_id = :aid FOR SHARE OF sp"""
             ),
-            {"aid": payload.advisor_id},
+            {"aid": assigned_advisor_id},
         )
         .mappings()
         .first()
@@ -262,23 +402,26 @@ def create_proposal(db, principal, payload):
                   AND (ur.valid_to IS NULL OR ur.valid_to > now())
             )"""
         ),
-        {"aid": payload.advisor_id},
+        {"aid": assigned_advisor_id},
     )
     if not has_advisor_role:
         raise DomainError(
             409, "ADVISOR_ROLE_INVALID", "Cán bộ được chọn không có vai trò GVHD còn hiệu lực"
         )
-    if advisor["max_supervisions"] is not None:
-        active_cnt = db.scalar(
-            text(
-                "SELECT count(*) FROM thesis_assignments WHERE advisor_id=:aid AND status='ACTIVE'"
-            ),
-            {"aid": payload.advisor_id},
+    staff_max = resolve_staff_max_supervisions(advisor["max_supervisions"])
+    active_cnt = db.scalar(
+        text(
+            """SELECT count(*) FROM thesis_assignments ta
+               JOIN course_offerings o2 ON o2.id = ta.offering_id
+               WHERE ta.advisor_id=:aid AND ta.status='ACTIVE'
+                 AND o2.status IN ('OPEN', 'ACTIVE')"""
+        ),
+        {"aid": assigned_advisor_id},
+    )
+    if active_cnt >= staff_max:
+        raise DomainError(
+            409, "ADVISOR_CAPACITY_FULL", "Giảng viên đã đủ số lượng hướng dẫn tối đa"
         )
-        if active_cnt >= advisor["max_supervisions"]:
-            raise DomainError(
-                409, "ADVISOR_CAPACITY_FULL", "Giảng viên đã đủ số lượng hướng dẫn tối đa"
-            )
 
     # Kiểm tra file DOCX chính chủ và READY
     docx = (
@@ -293,11 +436,11 @@ def create_proposal(db, principal, payload):
         raise DomainError(404, "FILE_NOT_FOUND", "Không tìm thấy file thuyết minh đề tài của bạn")
     if docx["status"] != "READY" or docx["scanned_at"] is None:
         raise DomainError(409, "FILE_NOT_READY", "File thuyết minh chưa quét đạt an toàn")
-    if (
-        docx["mime_type"]
-        != "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    ):
-        raise DomainError(422, "DOC_TYPE", "File thuyết minh đề tài phải là DOCX")
+    if docx["mime_type"] not in {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/pdf",
+    }:
+        raise DomainError(422, "DOC_TYPE", "File thuyết minh đề tài phải là DOCX hoặc PDF")
 
     new_status = "SUBMITTED" if payload.submit_now else "DRAFT"
 
@@ -326,11 +469,13 @@ def create_proposal(db, principal, payload):
         db.execute(
             text(
                 """INSERT INTO topic_proposal_versions(
-                    id, proposal_id, revision_no, proposed_title, objectives, scope,
-                    features, technology_stack, docx_file_id, created_by, submitted_at
+                    id, proposal_id, revision_no, proposed_title, english_title, problem_statement,
+                    objectives, scope, features, technology_stack, keywords, preliminary_plan,
+                    docx_file_id, created_by, submitted_at
                 ) VALUES (
-                    :vid, :pid, :rev, :title, :obj, :scope,
-                    :feat, :tech, :fid, :actor, :sub_at
+                    :vid, :pid, :rev, :title, :eng_title, :prob,
+                    :obj, :scope, :feat, :tech, :kw, :plan,
+                    :fid, :actor, :sub_at
                 )"""
             ),
             {
@@ -338,10 +483,14 @@ def create_proposal(db, principal, payload):
                 "pid": proposal_id,
                 "rev": next_rev,
                 "title": payload.proposed_title,
+                "eng_title": payload.english_title,
+                "prob": payload.problem_statement,
                 "obj": payload.objectives,
                 "scope": payload.scope,
                 "feat": payload.features,
                 "tech": payload.technology_stack,
+                "kw": payload.keywords,
+                "plan": payload.preliminary_plan,
                 "fid": payload.docx_file_id,
                 "actor": principal.user_id,
                 "sub_at": db.scalar(text("SELECT now()")) if payload.submit_now else None,
@@ -355,7 +504,7 @@ def create_proposal(db, principal, payload):
             ),
             {
                 "pid": proposal_id,
-                "aid": payload.advisor_id,
+                "aid": assigned_advisor_id,
                 "vid": version_id,
                 "status": new_status,
             },
@@ -391,28 +540,34 @@ def create_proposal(db, principal, payload):
             {
                 "pid": proposal_id,
                 "eid": enrollment["id"],
-                "aid": payload.advisor_id,
+                "aid": assigned_advisor_id,
                 "status": new_status,
             },
         )
         db.execute(
             text(
                 """INSERT INTO topic_proposal_versions(
-                    id, proposal_id, revision_no, proposed_title, objectives, scope,
-                    features, technology_stack, docx_file_id, created_by, submitted_at
+                    id, proposal_id, revision_no, proposed_title, english_title, problem_statement,
+                    objectives, scope, features, technology_stack, keywords, preliminary_plan,
+                    docx_file_id, created_by, submitted_at
                 ) VALUES (
-                    :vid, :pid, 1, :title, :obj, :scope,
-                    :feat, :tech, :fid, :actor, :sub_at
+                    :vid, :pid, 1, :title, :eng_title, :prob,
+                    :obj, :scope, :feat, :tech, :kw, :plan,
+                    :fid, :actor, :sub_at
                 )"""
             ),
             {
                 "vid": version_id,
                 "pid": proposal_id,
                 "title": payload.proposed_title,
+                "eng_title": payload.english_title,
+                "prob": payload.problem_statement,
                 "obj": payload.objectives,
                 "scope": payload.scope,
                 "feat": payload.features,
                 "tech": payload.technology_stack,
+                "kw": payload.keywords,
+                "plan": payload.preliminary_plan,
                 "fid": payload.docx_file_id,
                 "actor": principal.user_id,
                 "sub_at": db.scalar(text("SELECT now()")) if payload.submit_now else None,
@@ -431,7 +586,15 @@ def create_proposal(db, principal, payload):
             {"status": new_status, "revision_no": 1, "proposed_title": payload.proposed_title},
         )
 
-    result = _row_to_dict(_get_proposal(db, proposal_id))
+    result = _attach_versions(db, [_row_to_dict(_get_proposal(db, proposal_id))])[0]
+    if payload.submit_now:
+        _notify(
+            db,
+            assigned_advisor_id,
+            "THESIS_PROPOSAL_SUBMITTED",
+            f"Sinh viên {result['student_name']} ({result['student_code']}) đã nộp đề xuất đề tài: {payload.proposed_title}",
+            {"proposal_id": str(proposal_id), "revision_no": result.get("revision_no")},
+        )
     db.commit()
     return result
 
@@ -476,7 +639,19 @@ def advisor_review_proposal(db, principal, proposal_id, payload):
         {"status": payload.decision},
         payload.reason or "GVHD thông qua đề xuất đề tài",
     )
-    result = _row_to_dict(_get_proposal(db, proposal_id))
+    result = _attach_versions(db, [_row_to_dict(_get_proposal(db, proposal_id))])[0]
+    decision_subjects = {
+        "ADVISOR_APPROVED": "GVHD đã duyệt đề xuất đề tài (Cấp 1) và trình Khoa",
+        "CHANGES_REQUESTED": "GVHD yêu cầu chỉnh sửa đề xuất đề tài",
+        "REJECTED": "GVHD đã từ chối đề xuất đề tài",
+    }
+    _notify(
+        db,
+        before["student_id"],
+        "THESIS_PROPOSAL_ADVISOR_REVIEWED",
+        decision_subjects.get(payload.decision, "GVHD đã thẩm định đề xuất đề tài"),
+        {"proposal_id": str(proposal_id), "decision": payload.decision, "reason": payload.reason},
+    )
     db.commit()
     return result
 
@@ -527,7 +702,21 @@ def faculty_approve_proposal(db, principal, proposal_id, payload):
             {"status": "REJECTED"},
             payload.reason,
         )
-        result = _row_to_dict(_get_proposal(db, proposal_id))
+        result = _attach_versions(db, [_row_to_dict(_get_proposal(db, proposal_id))])[0]
+        _notify(
+            db,
+            before["student_id"],
+            "THESIS_PROPOSAL_REJECTED",
+            "Khoa đã từ chối đề xuất đề tài ĐATN",
+            {"proposal_id": str(proposal_id), "reason": payload.reason},
+        )
+        _notify(
+            db,
+            before["advisor_id"],
+            "THESIS_PROPOSAL_REJECTED",
+            f"Khoa đã từ chối đề xuất đề tài của sinh viên {before['student_name']} ({before['student_code']})",
+            {"proposal_id": str(proposal_id), "reason": payload.reason},
+        )
         db.commit()
         return result
 
@@ -560,7 +749,7 @@ def faculty_approve_proposal(db, principal, proposal_id, payload):
             "desc": before["objectives"],
             "creator": before["student_id"],
             "scope": before["topic_scope"],
-            "tech": before["technology_stack"],
+            "tech": before["keywords"] or before["technology_stack"],
         },
     )
     assignment_id = uuid4()
@@ -615,7 +804,7 @@ def faculty_approve_proposal(db, principal, proposal_id, payload):
             ),
         },
     )
-    result = _row_to_dict(_get_proposal(db, proposal_id))
+    result = _attach_versions(db, [_row_to_dict(_get_proposal(db, proposal_id))])[0]
     result["topic_id"] = str(topic_id)
     result["assignment_id"] = str(assignment_id)
     db.commit()

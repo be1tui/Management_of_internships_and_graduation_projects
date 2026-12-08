@@ -290,7 +290,7 @@ export function findDefenseScheduleConflicts(
     ) {
       conflicts.push({
         type: 'ADVISOR_REVIEWER',
-        message: `GVHD/GVPB trùng lịch tham dự phiên của ${s.student_name}.`,
+        message: `GVHD trùng lịch tham dự phiên của ${s.student_name}.`,
         conflicting_schedule_id: s.id,
       });
     }
@@ -321,10 +321,13 @@ export const UPLOAD_RULES: Record<
     label: 'PDF hoặc DOCX (tối đa 10 MB)',
   },
   TOPIC_DOCX: {
-    extensions: ['.docx'],
-    mimes: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    extensions: ['.docx', '.pdf'],
+    mimes: [
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/pdf',
+    ],
     maxBytes: 20 * 1024 * 1024,
-    label: 'DOCX đặc tả đề tài (tối đa 20 MB)',
+    label: 'DOCX hoặc PDF đặc tả đề tài (tối đa 20 MB)',
   },
   COMPANY_FORM: {
     extensions: ['.pdf', '.png', '.jpg', '.jpeg', '.docx'],
@@ -395,7 +398,7 @@ export function validateFileUpload(
     return { valid: false, reason: `Định dạng tệp không hợp lệ. Chấp nhận: ${rule.label}.` };
   }
 
-  if (mimeType && !rule.mimes.includes(mimeType)) {
+  if (mimeType && mimeType !== 'application/octet-stream' && !rule.mimes.includes(mimeType)) {
     return { valid: false, reason: `Loại MIME "${mimeType}" không khớp định dạng cho phép.` };
   }
 
@@ -464,4 +467,24 @@ export function evaluatePasswordStrength(password: string): PasswordStrengthResu
     label: labels[score],
     checks,
   };
+}
+
+export type GpaTierLabel = 'Xuất sắc' | 'Giỏi' | 'Khá' | 'Trung bình' | 'Yếu' | 'Chưa cập nhật';
+
+export function classifyGpaTier(gpa: number | null | undefined): GpaTierLabel {
+  if (gpa === null || gpa === undefined || !Number.isFinite(gpa)) {
+    return 'Chưa cập nhật';
+  }
+  if (gpa >= 3.6) return 'Xuất sắc';
+  if (gpa >= 3.2) return 'Giỏi';
+  if (gpa >= 2.5) return 'Khá';
+  if (gpa >= 2.0) return 'Trung bình';
+  return 'Yếu';
+}
+
+export function formatGpa(gpa: number | null | undefined): string {
+  if (gpa === null || gpa === undefined || !Number.isFinite(gpa)) {
+    return '—';
+  }
+  return gpa.toFixed(2);
 }

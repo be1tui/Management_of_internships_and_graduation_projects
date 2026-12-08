@@ -19,9 +19,11 @@ FIELDS = """sp.*,u.username,u.email,u.status account_status,c.code class_code,c.
 
 def read_profile(row):
     result = dict(row)
+    if result.get("gpa") is not None:
+        result["gpa"] = float(result["gpa"])
     snapshot = {
         k: result[k]
-        for k in ["user_id", "student_code", "class_id", "full_name", "status", "updated_at"]
+        for k in ["user_id", "student_code", "class_id", "full_name", "gpa", "status", "updated_at"]
     }
     result["revision"] = hashlib.sha256(
         json.dumps(snapshot, sort_keys=True, default=str).encode()
@@ -51,6 +53,7 @@ def list_profiles(
             "student_code": "sp.student_code",
             "full_name": "sp.full_name",
             "class_code": "c.code",
+            "gpa": "sp.gpa",
             "account_status": "u.status",
         },
         "sp.user_id",
@@ -87,22 +90,51 @@ def correct_name(db, principal, user_id, payload):
         raise DomainError(
             409, "STALE_PROFILE", "Hồ sơ đã thay đổi; cần tải lại trước khi đính chính"
         )
-    db.execute(
-        text("UPDATE student_profiles SET full_name=:name WHERE user_id=:id"),
-        {"id": user_id, "name": payload.full_name},
-    )
+    has_gpa_field = "gpa" in payload.model_fields_set
+    new_gpa = float(payload.gpa) if payload.gpa is not None else None
+    name_changed = payload.full_name != before["full_name"]
+    gpa_changed = has_gpa_field and new_gpa != before["gpa"]
+
+    if has_gpa_field:
+        db.execute(
+            text("UPDATE student_profiles SET full_name=:name, gpa=:gpa WHERE user_id=:id"),
+            {"id": user_id, "name": payload.full_name, "gpa": payload.gpa},
+        )
+    else:
+        db.execute(
+            text("UPDATE student_profiles SET full_name=:name WHERE user_id=:id"),
+            {"id": user_id, "name": payload.full_name},
+        )
+
+    if gpa_changed and not name_changed:
+        approval_action = "GPA_UPDATED"
+        audit_action = "STUDENT_GPA_UPDATED"
+        before_json = {"gpa": before["gpa"]}
+        after_json = {"gpa": new_gpa}
+    elif has_gpa_field and gpa_changed and name_changed:
+        approval_action = "PROFILE_CORRECTED"
+        audit_action = "STUDENT_PROFILE_CORRECTED"
+        before_json = {"full_name": before["full_name"], "gpa": before["gpa"]}
+        after_json = {"full_name": payload.full_name, "gpa": new_gpa}
+    else:
+        approval_action = "NAME_CORRECTED"
+        audit_action = "STUDENT_NAME_CORRECTED"
+        before_json = {"full_name": before["full_name"]}
+        after_json = {"full_name": payload.full_name}
+
     db.execute(
         text("""INSERT INTO approval_events(entity_type,entity_id,action,actor_id,reason)
-        VALUES ('student_profiles',:id,'NAME_CORRECTED',:actor,:reason)"""),
-        {**params, "reason": payload.reason},
+        VALUES ('student_profiles',:id,:action,:actor,:reason)"""),
+        {**params, "action": approval_action, "reason": payload.reason},
     )
     db.execute(
         text("""INSERT INTO audit_logs(actor_id,entity,entity_id,action,before_json,after_json)
-        VALUES (:actor,'student_profiles',:id,'STUDENT_NAME_CORRECTED',CAST(:before AS jsonb),CAST(:after AS jsonb))"""),
+        VALUES (:actor,'student_profiles',:id,:action,CAST(:before AS jsonb),CAST(:after AS jsonb))"""),
         {
             **params,
-            "before": json.dumps({"full_name": before["full_name"]}),
-            "after": json.dumps({"full_name": payload.full_name}),
+            "action": audit_action,
+            "before": json.dumps(before_json),
+            "after": json.dumps(after_json),
         },
     )
     updated = (

@@ -197,13 +197,17 @@ with engine.connect() as connection:
                 {"id": student, "class": cls},
             )
             db.commit()
-            subprocess.run(
+            academic_result = subprocess.run(
                 ["node", "academic-smoke.mjs"],
                 cwd=ROOT / "tests/e2e",
                 env=os.environ.copy(),
-                check=True,
+                check=False,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
                 creationflags=flags,
             )
+            assert academic_result.returncode == 0, academic_result.stderr
             assert (
                 db.scalar(
                     text(

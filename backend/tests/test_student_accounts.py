@@ -273,3 +273,85 @@ def test_student_cannot_import_and_invalid_file_is_not_a_server_error(client, ac
     )
     login(client, {"username": "official_test_student"})
     assert client.post(BASE + "/import", json=body).status_code == 403
+
+
+def test_accounts_import_with_gpa_template_and_me_readonly_display(
+    client, db, accounts_school, smtp
+):
+    tpl = client.get(BASE + "/template")
+    assert tpl.status_code == 200
+    assert (
+        tpl.headers["content-type"]
+        == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+    body = payload(
+        accounts_school,
+        rows=[
+            {
+                "student_code": "GPA_ACC_01",
+                "full_name": "Học viên Có GPA",
+                "email": "gpa_acc01@example.org",
+                "username": "gpa_acc01",
+                "gpa": "3.55",
+            },
+            {
+                "student_code": "GPA_ACC_02",
+                "full_name": "Học viên Lỗi GPA",
+                "email": "gpa_acc02@example.org",
+                "username": "gpa_acc02",
+                "gpa": "4.20",
+            },
+        ],
+    )
+    bad_prev = client.post(BASE + "/import", json=body).json()["data"]
+    assert bad_prev["error_count"] == 1
+    assert bad_prev["rows"][0]["gpa"] == 3.55
+    assert bad_prev["rows"][1]["errors"]
+
+    good_body = payload(
+        accounts_school,
+        rows=[
+            {
+                "student_code": "GPA_ACC_01",
+                "full_name": "Học viên Có GPA",
+                "email": "gpa_acc01@example.org",
+                "username": "gpa_acc01",
+                "gpa": "3.55",
+            }
+        ],
+    )
+    res = preview_commit(client, good_body)
+    uid = res["created_user_ids"][0]
+    assert float(db.scalar(text("SELECT gpa FROM student_profiles WHERE user_id=:id"), {"id": uid})) == 3.55
+
+    # Re-import updates GPA cleanly when new GPA is provided
+    updated_body = payload(
+        accounts_school,
+        rows=[
+            {
+                "student_code": "GPA_ACC_01",
+                "full_name": "Học viên Có GPA",
+                "email": "gpa_acc01@example.org",
+                "username": "gpa_acc01",
+                "gpa": "3.80",
+            }
+        ],
+    )
+    re_res = preview_commit(client, updated_body)
+    assert re_res["imported_count"] == 0 and re_res["skipped_count"] == 1
+    assert float(db.scalar(text("SELECT gpa FROM student_profiles WHERE user_id=:id"), {"id": uid})) == 3.80
+
+    # Student activates account and sees GPA in /api/v1/me
+    assert client.post(BASE + f"/{uid}/send-invite").status_code == 200
+    token = email_token(smtp)
+    assert (
+        client.post(
+            "/api/v1/auth/accept-invitation", json={"token": token, "new_password": PASSWORD}
+        ).status_code
+        == 200
+    )
+    login(client, {"username": "gpa_acc01"})
+    me = client.get("/api/v1/me").json()["data"]
+    assert me["student_profile"]["gpa"] == 3.8
+    assert "gpa" not in me["field_editable"]

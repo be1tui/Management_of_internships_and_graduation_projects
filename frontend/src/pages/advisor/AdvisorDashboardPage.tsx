@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, BookOpen, CalendarDays, ClipboardCheck, Users } from 'lucide-react';
 import { notificationsApi } from '../../features/notifications/api';
+import { thesesApi } from '../../features/theses/api';
 import { useAuth } from '../../features/auth/auth-context';
 import type { ThesisAssignment, WeeklyReport } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -31,9 +32,15 @@ export function AdvisorDashboardPage() {
     queryFn: () => notificationsApi.getDashboard<AdvisorDashboardPayload>('ADVISOR'),
   });
 
+  const { data: advisorStudents = [] } = useQuery({
+    queryKey: ['thesis-advisor-students'],
+    queryFn: () => thesesApi.listAdvisorStudents(),
+  });
+
   const stats = data?.stats;
   const assignments = data?.assignments ?? [];
   const reports = data?.weekly_reports ?? [];
+  const supervisedCount = Math.max(stats?.supervised_students ?? 0, advisorStudents.length);
 
   return (
     <div className="space-y-6">
@@ -55,7 +62,7 @@ export function AdvisorDashboardPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <StatCard
           label="SV đang hướng dẫn"
-          value={stats?.supervised_students ?? 0}
+          value={supervisedCount}
           icon={<Users className="h-4 w-4" />}
         />
         <StatCard
@@ -91,20 +98,41 @@ export function AdvisorDashboardPage() {
             </Link>
           </CardHeader>
           <CardContent className="space-y-3">
-            {assignments.map((a) => (
-              <div
-                key={a.id}
-                className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-800 p-3 text-xs"
-              >
-                <div className="min-w-0">
-                  <p className="font-semibold text-slate-900 dark:text-slate-100">
-                    {a.student_name} ({a.student_code})
-                  </p>
-                  <p className="truncate text-slate-500 mt-0.5">{a.topic_title}</p>
-                </div>
-                <StatusBadge status={a.defense_eligibility} />
-              </div>
-            ))}
+            {assignments.length > 0
+              ? assignments.map((a) => (
+                  <div
+                    key={a.id}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-800 p-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">
+                        {a.student_name} ({a.student_code})
+                      </p>
+                      <p className="truncate text-slate-500 mt-0.5">{a.topic_title}</p>
+                    </div>
+                    <StatusBadge status={a.defense_eligibility} />
+                  </div>
+                ))
+              : advisorStudents.map((s) => (
+                  <div
+                    key={s.enrollment_id}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-800 p-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">
+                        {s.student_name} ({s.student_code})
+                      </p>
+                      <p className="truncate text-slate-500 mt-0.5">
+                        {s.topic_title ?? s.proposed_title ?? 'Sinh viên chưa gửi đề xuất đề tài'}
+                      </p>
+                    </div>
+                    {s.proposal_status ? (
+                      <StatusBadge status={s.proposal_status} />
+                    ) : (
+                      <span className="text-xs text-slate-400">Chưa đề xuất</span>
+                    )}
+                  </div>
+                ))}
           </CardContent>
         </Card>
 

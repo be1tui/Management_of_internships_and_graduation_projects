@@ -36,23 +36,36 @@ export function FileUploadDropzone({
   const [pending, setPending] = useState<FileRecord | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadingLabel, setUploadingLabel] = useState('');
   const [progress, setProgress] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<string[]>([]);
 
   const rule = UPLOAD_RULES[category];
 
   const handleSelectedFiles = async (fileList: FileList | null) => {
     if (busyRef.current || !fileList || fileList.length === 0) return;
-    setError(null);
+    setErrors([]);
     const chosen = multiple ? Array.from(fileList) : [fileList[0]];
     const nextUploaded: UploadedFileItem[] = [];
+    const batchErrors: string[] = [];
+    const validFiles: File[] = [];
 
     for (const f of chosen) {
       const check = validateFileUpload(f.name, f.type, f.size, category);
       if (!check.valid) {
-        setError(check.reason);
-        return;
+        batchErrors.push(`${f.name}: ${check.reason}`);
+        if (!multiple) {
+          setErrors(batchErrors);
+          return;
+        }
+      } else {
+        validFiles.push(f);
       }
+    }
+
+    if (validFiles.length === 0) {
+      setErrors(batchErrors);
+      return;
     }
 
     setUploading(true);
@@ -61,27 +74,58 @@ export function FileUploadDropzone({
     if (!multiple) onChange([]);
     setProgress(0);
     try {
-      for (let i = 0; i < chosen.length; i += 1) {
-        const f = chosen[i];
-        const record = await filesApi.upload(f, category, setProgress);
-        if (record.status !== 'READY' || !record.scanned_at) {
-          setPending(record);
-          throw new Error(`File ${record.original_name}: ${record.status}. Chưa được phép sử dụng.`);
+      const concurrency = multiple && validFiles.length > 1 ? 3 : 1;
+      let cursor = 0;
+      let completed = 0;
+      const runWorker = async () => {
+        while (cursor < validFiles.length) {
+          const idx = cursor;
+          cursor += 1;
+          const f = validFiles[idx];
+          setUploadingLabel(
+            multiple && validFiles.length > 1
+              ? `(${completed + 1}/${validFiles.length}) ${f.name}`
+              : f.name,
+          );
+          try {
+            const record = await filesApi.upload(f, category, (pct) => {
+              if (!multiple || validFiles.length === 1) setProgress(pct);
+            });
+            if (record.status !== 'READY' || !record.scanned_at) {
+              if (!multiple) setPending(record);
+              throw new Error(`Trạng thái ${record.status}. Chưa được phép sử dụng.`);
+            }
+            nextUploaded.push({
+              file_id: record.id,
+              name: record.original_name,
+              size_bytes: record.size_bytes,
+              mime_type: record.mime_type,
+            });
+            onChange(multiple ? [...files, ...nextUploaded] : [...nextUploaded]);
+          } catch (err) {
+            batchErrors.push(
+              `${f.name}: ${extractApiErrorMessage(err, 'Tải tệp lên thất bại. Vui lòng thử lại.')}`,
+            );
+            if (!multiple) break;
+          } finally {
+            completed += 1;
+            if (multiple && validFiles.length > 1) {
+              setProgress(Math.round((completed / validFiles.length) * 100));
+            }
+          }
         }
-        nextUploaded.push({
-          file_id: record.id,
-          name: record.original_name,
-          size_bytes: record.size_bytes,
-          mime_type: record.mime_type,
-        });
-        onChange(multiple ? [...files, ...nextUploaded] : [...nextUploaded]);
-      }
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, validFiles.length) }, runWorker));
       setProgress(100);
-      onChange(multiple ? [...files, ...nextUploaded] : nextUploaded);
-    } catch (err) {
-      setError(extractApiErrorMessage(err, 'Tải tệp lên thất bại. Vui lòng thử lại.'));
+      if (nextUploaded.length > 0) {
+        onChange(multiple ? [...files, ...nextUploaded] : nextUploaded);
+      }
+      if (batchErrors.length > 0) {
+        setErrors(batchErrors);
+      }
     } finally {
       setUploading(false);
+      setUploadingLabel('');
       busyRef.current = false;
       setProgress(0);
       if (inputRef.current) inputRef.current.value = '';
@@ -108,6 +152,7 @@ export function FileUploadDropzone({
         }}
         onClick={() => inputRef.current?.click()}
         role="button"
+        aria-label={label}
         tabIndex={0}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -147,25 +192,33 @@ export function FileUploadDropzone({
               style={{ width: `${progress}%` }}
             />
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">{progress < 100 ? `Đang tải lên... ${progress}%` : 'Đã gửi bytes, đang kiểm tra và quét ClamAV...'}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {progress < 100
+              ? `Đang tải lên ${uploadingLabel ? `${uploadingLabel} ` : ''}... ${progress}%`
+              : `Đã gửi ${uploadingLabel || 'tệp'}, đang kiểm tra và quét ClamAV...`}
+          </p>
         </div>
       )}
 
-      {error && (
-        <p
+      {errors.length > 0 && (
+        <div
           role="alert"
-          className="flex items-center gap-1.5 text-xs text-rose-600 dark:text-rose-400"
+          className="space-y-1 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
         >
-          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-          <span>{error}</span>
-        </p>
+          {errors.map((msg, idx) => (
+            <p key={`${idx}-${msg}`} className="flex items-start gap-1.5">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{msg}</span>
+            </p>
+          ))}
+        </div>
       )}
       {pending?.status === 'FAILED' && (
         <button type="button" disabled={uploading} className="text-xs text-indigo-600" onClick={async () => {
           if (busyRef.current) return;
           busyRef.current = true;
           setUploading(true);
-          setError(null);
+          setErrors([]);
           try {
             const record = await filesApi.scan(pending.id);
             setPending(record);
@@ -173,7 +226,7 @@ export function FileUploadDropzone({
             const item = { file_id: record.id, name: record.original_name, size_bytes: record.size_bytes, mime_type: record.mime_type };
             onChange(multiple ? [...files, item] : [item]);
             setPending(null);
-          } catch (err) { setError(extractApiErrorMessage(err)); }
+          } catch (err) { setErrors([extractApiErrorMessage(err)]); }
           finally { busyRef.current = false; setUploading(false); }
         }}>Thử quét lại file đã lưu</button>
       )}

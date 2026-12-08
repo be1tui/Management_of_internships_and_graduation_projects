@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, GitBranch, Lock, Send } from 'lucide-react';
+import { CalendarDays, Lock, Send } from 'lucide-react';
 import { thesesApi } from '../../features/theses/api';
 import { weeklyReportSchema, type WeeklyReportValues } from '../../lib/validators';
 import { formatDateTimeVN, formatDateVN } from '../../lib/format';
@@ -10,6 +10,7 @@ import { useToast } from '../../hooks/use-toast';
 import { PageHeader } from '../../components/common/PageHeader';
 import { LateFlagBadge, StatusBadge } from '../../components/common/StatusBadge';
 import { EmptyState } from '../../components/common/EmptyState';
+import { GithubEvidenceItem } from '../../components/common/GithubEvidenceItem';
 import { FileUploadDropzone, type UploadedFileItem } from '../../components/files/FileUploadDropzone';
 import { FilePreview } from '../../components/files/FilePreview';
 import { Button } from '../../components/ui/button';
@@ -32,20 +33,49 @@ export function WeeklyReportsPage() {
     enabled: Boolean(activeAssignment),
   });
 
-  const [selectedWeekNo, setSelectedWeekNo] = useState<number>(3);
+  const [selectedWeekNo, setSelectedWeekNo] = useState<number>(1);
   const [evidenceFiles, setEvidenceFiles] = useState<UploadedFileItem[]>([]);
   const [githubUrl, setGithubUrl] = useState('');
   const [branch, setBranch] = useState('main');
   const [commitSha, setCommitSha] = useState('');
   const [prUrl, setPrUrl] = useState('');
 
-  useEffect(() => {
-    if (weeks.length > 0 && !weeks.some((w) => w.week_no === selectedWeekNo)) {
-      setSelectedWeekNo(weeks[weeks.length - 1].week_no);
-    }
-  }, [weeks, selectedWeekNo]);
+  const calendarWeeks = useMemo(() => {
+    const byNo = new Map(weeks.map((w) => [w.week_no, w]));
+    const maxWeek = Math.max(7, ...weeks.map((w) => w.week_no));
+    const assignmentDates = activeAssignment as {
+      created_at?: string;
+      offering_start_at?: string;
+    } | null;
+    const startRaw = assignmentDates?.created_at ?? assignmentDates?.offering_start_at;
+    const baseStart = startRaw ? new Date(startRaw) : new Date();
+    return Array.from({ length: maxWeek }, (_, idx) => {
+      const weekNo = idx + 1;
+      const existing = byNo.get(weekNo);
+      if (existing) {
+        return {
+          ...existing,
+          versions: existing.versions ?? [],
+        };
+      }
+      const start = new Date(baseStart.getTime() + idx * 7 * 86400_000);
+      const end = new Date(start.getTime() + 6 * 86400_000);
+      return {
+        id: `virtual-${activeAssignment?.id ?? 'none'}-${weekNo}`,
+        assignment_id: activeAssignment?.id ?? '',
+        week_no: weekNo,
+        week_start: start.toISOString(),
+        week_end: end.toISOString(),
+        due_at: end.toISOString(),
+        status: 'NOT_SUBMITTED' as const,
+        is_late: false,
+        current_version_id: null,
+        versions: [],
+      };
+    });
+  }, [weeks, activeAssignment]);
 
-  const currentWeek = weeks.find((w) => w.week_no === selectedWeekNo) ?? null;
+  const currentWeek = calendarWeeks.find((w) => w.week_no === selectedWeekNo) ?? calendarWeeks[0] ?? null;
   const isApproved = currentWeek?.status === 'APPROVED';
 
   const {
@@ -105,6 +135,10 @@ export function WeeklyReportsPage() {
       setCommitSha('');
       setPrUrl('');
       void queryClient.invalidateQueries({ queryKey: ['weekly-calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['weekly-reports'] });
+    },
+    onError: (err: Error) => {
+      toast({ title: 'Không thể nộp báo cáo tuần', description: err.message, variant: 'error' });
     },
   });
 
@@ -124,12 +158,12 @@ export function WeeklyReportsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Báo cáo tuần Đồ án tốt nghiệp"
-        description="Mỗi lần nộp tạo một phiên bản bất biến (v1, v2...). Cờ Trễ hạn được tính độc lập dựa trên hạn nộp hiệu lực của tuần."
+        description="Lộ trình thực hiện ĐATN gồm 7 tuần tính từ ngày đề tài được Khoa phê duyệt. Mỗi lần nộp tạo một phiên bản bất biến (v1, v2...)."
       />
 
       {/* Week selector */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
-        {weeks.map((w) => {
+        {calendarWeeks.map((w) => {
           const active = w.week_no === selectedWeekNo;
           return (
             <button
@@ -236,16 +270,13 @@ export function WeeklyReportsPage() {
                               ev.type === 'FILE' && ev.file_name ? (
                                 <FilePreview key={ev.id} fileId={ev.file_id ?? undefined} fileName={ev.file_name} />
                               ) : (
-                                <div
+                                <GithubEvidenceItem
                                   key={ev.id}
-                                  className="flex items-center gap-2 rounded-lg bg-slate-50 dark:bg-slate-950/60 px-2.5 py-1.5"
-                                >
-                                  <GitBranch className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
-                                  <span className="truncate font-mono">{ev.github_url}</span>
-                                  {ev.commit_sha && (
-                                    <span className="text-slate-400">@{ev.commit_sha}</span>
-                                  )}
-                                </div>
+                                  githubUrl={ev.github_url}
+                                  branch={ev.branch}
+                                  commitSha={ev.commit_sha}
+                                  pullRequestUrl={ev.pull_request_url}
+                                />
                               ),
                             )}
                           </div>

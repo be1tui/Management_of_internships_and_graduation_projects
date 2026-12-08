@@ -14,7 +14,7 @@ export interface StaffCandidate { id: string; username: string; email: string; s
 export interface StudentProfile {
   user_id: string; student_code: string; full_name: string; class_id: string; class_code: string;
   cohort: string; faculty_id: string; faculty_name: string; username: string; email: string;
-  account_status: UserStatus; revision: string;
+  gpa: number | null; account_status: UserStatus; revision: string;
 }
 
 export interface AcademicCatalog {
@@ -48,6 +48,7 @@ export interface AccountImportRow {
   full_name: string;
   email: string;
   username: string;
+  gpa: number | null;
   action: 'CREATE' | 'SKIP_EXISTING' | 'INVALID';
   user_id: string | null;
   errors: string[];
@@ -73,6 +74,7 @@ export interface UnifiedStudentImportRow {
   class_code: string;
   eligible_status: string;
   reason: string;
+  gpa: number | null;
   account_action: 'CREATE' | 'SKIP_EXISTING' | 'INVALID';
   enrollment_action: 'CREATE' | 'SKIP_ACTIVE' | 'ELIGIBILITY_ONLY' | 'INVALID';
   errors: string[];
@@ -105,7 +107,7 @@ export const academicApi = {
   async studentProfiles(params: { page: number; page_size: number; search?: string; sort?: string; account_status?: UserStatus; class_id?: string }) {
     return (await apiClient.get<ApiResponse<StudentProfile[]>>('/academic/students', { params })).data;
   },
-  async correctStudentName(userId: string, input: CatalogDecision & { full_name: string }) {
+  async correctStudentName(userId: string, input: CatalogDecision & { full_name: string; gpa?: number | null }) {
     return (await apiClient.patch<ApiResponse<StudentProfile>>(`/academic/students/${userId}`, input)).data.data;
   },
   async editFaculty(id: string, input: CatalogDecision & { code: string; name: string }) {
@@ -168,6 +170,12 @@ export const academicApi = {
     const res = await apiClient.post<ApiResponse<{ sent: boolean; message: string }>>(`/academic/student-accounts/${userId}/send-invite`);
     return res.data.data;
   },
+  async downloadStudentAccountsTemplate() {
+    const res = await apiClient.get<Blob>('/academic/student-accounts/template', {
+      responseType: 'blob',
+    });
+    return res.data;
+  },
   async importUnifiedStudents(input: { offeringId: string; sourceVerified: boolean; source: string | File; mode: 'PREVIEW' | 'COMMIT'; previewToken?: string }) {
     const form = new FormData();
     form.append('offering_id', input.offeringId);
@@ -177,5 +185,11 @@ export const academicApi = {
     if (input.previewToken) form.append('preview_token', input.previewToken);
     const res = await apiClient.post<ApiResponse<UnifiedStudentImportResult>>('/academic/student-onboarding/import-file', form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return res.data.data;
+  },
+  async downloadUnifiedTemplate() {
+    const res = await apiClient.get<Blob>('/academic/student-onboarding/template', {
+      responseType: 'blob',
+    });
+    return res.data;
   },
 };

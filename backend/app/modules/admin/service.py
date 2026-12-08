@@ -135,10 +135,42 @@ def invite_user(db, principal, payload):
         raise DomainError(422, "DUPLICATE_ROLE", "Vai trò/phạm vi bị trùng")
     uid = db.scalar(
         text(
-            "INSERT INTO users(username,email,status) VALUES (:name,:email,'INVITED') RETURNING id"
+            "INSERT INTO users(username,email,phone,status) VALUES (:name,:email,:phone,'INVITED') RETURNING id"
         ),
-        {"name": payload.username, "email": str(payload.email)},
+        {"name": payload.username, "email": str(payload.email), "phone": payload.phone},
     )
+    staff_faculty_id = payload.faculty_id or next(
+        (grant.faculty_id for grant in payload.roles if grant.faculty_id is not None),
+        None,
+    )
+    needs_staff_profile = any(
+        grant.role_code in {"FACULTY", "ADVISOR", "REVIEWER", "PANEL"} for grant in payload.roles
+    )
+    if (payload.staff_code or needs_staff_profile) and staff_faculty_id is None:
+        if payload.staff_code:
+            raise DomainError(
+                422, "STAFF_FACULTY_REQUIRED", "Cần chọn Khoa khi tạo hồ sơ cán bộ/giảng viên"
+            )
+    if staff_faculty_id is not None and (
+        payload.staff_code or payload.full_name or payload.title or needs_staff_profile
+    ):
+        staff_code = payload.staff_code or f"GV_{payload.username[:24]}"
+        db.execute(
+            text("""
+            INSERT INTO staff_profiles(user_id,staff_code,faculty_id,full_name,title,max_supervisions,expertise,phone)
+            VALUES (:uid,:code,:faculty,:full_name,:title,:max_sup,:expertise,:phone)
+        """),
+            {
+                "uid": uid,
+                "code": staff_code,
+                "faculty": staff_faculty_id,
+                "full_name": payload.full_name or payload.username,
+                "title": payload.title,
+                "max_sup": payload.max_supervisions,
+                "expertise": payload.expertise,
+                "phone": payload.phone,
+            },
+        )
     for grant in payload.roles:
         assignment_id = db.scalar(
             text(
