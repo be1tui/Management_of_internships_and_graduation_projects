@@ -92,9 +92,11 @@ export function StudentGradesPage() {
                     <StatusBadge status={g.grade_status} />
                   </div>
                   <p className="text-slate-600 dark:text-slate-300 tabular-nums">
-                    TT: {formatScore(g.tt_score)} · GVHD: {formatScore(g.advisor_score)} · HĐ:{' '}
+                    TT: {formatScore(g.tt_score)} · GVHD: {formatScore(g.advisor_score)}
+                    {g.reviewer_score != null ? ` · GVPB: ${formatScore(g.reviewer_score)}` : ''} · HĐ:{' '}
                     {formatScore(g.council_score)} · Tổng kết:{' '}
                     <strong>{formatScore(g.final_display_score)}</strong>
+                    {g.letter_grade ? ` (${g.letter_grade} · GPA ${g.gpa_4?.toFixed(1) ?? '—'})` : ''}
                   </p>
                   <p className="text-slate-400 tabular-nums">
                     Tính lúc: {formatDateTimeVN(g.calculated_at)}

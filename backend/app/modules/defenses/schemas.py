@@ -14,7 +14,7 @@ class PanelMemberInput(Input):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     staff_id: UUID
-    role: Literal["CHAIR", "SECRETARY", "MEMBER"]
+    role: Literal["CHAIR", "SECRETARY", "REVIEWER", "MEMBER"]
 
 
 class PanelCreate(Input):

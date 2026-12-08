@@ -140,6 +140,7 @@ class PolicyConfig(Input):
     max_weekly_revisions: int = Field(default=3, ge=0, le=100)
     revision_days: int = Field(default=7, ge=1, le=365)
     appeal_window_days: int | None = Field(default=None, ge=1, le=365)
+    formula_mode: Literal["FOUR_COMPONENT", "LEGACY_TWO_STAGE"] = "LEGACY_TWO_STAGE"
 
 
 class PolicyCreate(Input):
@@ -150,11 +151,52 @@ class PolicyCreate(Input):
     weight_datn: Decimal = Field(default=Decimal("0.6"), ge=0, le=1, decimal_places=4)
     advisor_weight: Decimal = Field(default=Decimal("0.4"), ge=0, le=1, decimal_places=4)
     council_weight: Decimal = Field(default=Decimal("0.6"), ge=0, le=1, decimal_places=4)
+    weight_advisor: Decimal | None = Field(default=None, ge=0, le=1, decimal_places=4)
+    weight_reviewer: Decimal | None = Field(default=None, ge=0, le=1, decimal_places=4)
+    weight_council: Decimal | None = Field(default=None, ge=0, le=1, decimal_places=4)
     policy_json: PolicyConfig = Field(default_factory=PolicyConfig)
     activate: bool = False
 
     @model_validator(mode="after")
     def weights(self):
+        has_four_weights = any(
+            w is not None for w in (self.weight_advisor, self.weight_reviewer, self.weight_council)
+        )
+        if has_four_weights or self.policy_json.formula_mode == "FOUR_COMPONENT":
+            if not has_four_weights:
+                self.weight_tt = Decimal("0.3000")
+                self.weight_advisor = Decimal("0.2000")
+                self.weight_reviewer = Decimal("0.1000")
+                self.weight_council = Decimal("0.4000")
+            elif any(
+                w is None
+                for w in (self.weight_advisor, self.weight_reviewer, self.weight_council)
+            ):
+                raise ValueError(
+                    "Cần cung cấp đủ trọng số GVHD, GVPB và Hội đồng cho chế độ 4 thành phần"
+                )
+            total_four = (
+                self.weight_tt
+                + self.weight_advisor
+                + self.weight_reviewer
+                + self.weight_council
+            )
+            if total_four != Decimal("1"):
+                raise ValueError("Tổng trọng số 4 thành phần (TT + GVHD + GVPB + HĐ) phải đúng 1.0000")
+            self.weight_datn = (Decimal("1") - self.weight_tt).quantize(Decimal("0.0001"))
+            if self.weight_datn > 0:
+                self.advisor_weight = (self.weight_advisor / self.weight_datn).quantize(
+                    Decimal("0.0001")
+                )
+                self.council_weight = (Decimal("1") - self.advisor_weight).quantize(
+                    Decimal("0.0001")
+                )
+            else:
+                self.advisor_weight = Decimal("0.4000")
+                self.council_weight = Decimal("0.6000")
+            self.policy_json.formula_mode = "FOUR_COMPONENT"
+            return self
+
         if self.weight_tt + self.weight_datn != Decimal(
             "1"
         ) or self.advisor_weight + self.council_weight != Decimal("1"):

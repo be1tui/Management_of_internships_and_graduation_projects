@@ -23,10 +23,17 @@ export function GradeBreakdown({ grade }: { grade: FinalGrade | null }) {
     );
   }
 
-  const wTt = Math.round((grade.policy_snapshot.weight_tt ?? 0.4) * 100);
-  const wDatn = Math.round((grade.policy_snapshot.weight_datn ?? 0.6) * 100);
-  const wAdv = Math.round((grade.policy_snapshot.advisor_weight ?? 0.4) * 100);
-  const wCou = Math.round((grade.policy_snapshot.council_weight ?? 0.6) * 100);
+  const isFourComponent =
+    grade.policy_snapshot.formula_mode === 'FOUR_COMPONENT' ||
+    grade.reviewer_score != null ||
+    grade.a1_score != null ||
+    grade.a2_score != null;
+
+  const wTt = Math.round((grade.policy_snapshot.weight_tt ?? (isFourComponent ? 0.3 : 0.4)) * 100);
+  const wDatn = Math.round((grade.policy_snapshot.weight_datn ?? (isFourComponent ? 0.7 : 0.6)) * 100);
+  const wAdv = Math.round((grade.policy_snapshot.weight_advisor ?? grade.policy_snapshot.advisor_weight ?? 0.2) * 100);
+  const wRev = Math.round((grade.policy_snapshot.weight_reviewer ?? 0.1) * 100);
+  const wCou = Math.round((grade.policy_snapshot.weight_council ?? grade.policy_snapshot.council_weight ?? 0.4) * 100);
 
   return (
     <Card>
@@ -36,35 +43,52 @@ export function GradeBreakdown({ grade }: { grade: FinalGrade | null }) {
             Bảng điểm học phần tích hợp (12 tín chỉ)
           </h3>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            Phiên bản #{grade.version} · Chính sách v{grade.policy_version} · Công thức: ĐATN = {wAdv}% GVHD + {wCou}% HĐ; Tổng kết = {wTt}% TT + {wDatn}% ĐATN
+            Phiên bản #{grade.version} · Chính sách v{grade.policy_version} ·{' '}
+            {isFourComponent
+              ? `Chuẩn ĐH Vinh: ${wTt}% TT + ${wAdv}% GVHD + ${wRev}% GVPB + ${wCou}% HĐ (A1 = ${formatScore(grade.a1_score)} · A2 = ${formatScore(grade.a2_score)})`
+              : `Công thức: ĐATN = ${wAdv}% GVHD + ${wCou}% HĐ; Tổng kết = ${wTt}% TT + ${wDatn}% ĐATN`}
           </p>
         </div>
         <StatusBadge status={grade.grade_status} />
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
           <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3">
-            <p className="text-xs text-slate-500 dark:text-slate-400">Thực tập ({wTt}% · 4 TC)</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">A1.1 Thực tập ({wTt}%)</p>
             <p className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               {formatScore(grade.tt_score)}
             </p>
           </div>
           <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3">
-            <p className="text-xs text-slate-500 dark:text-slate-400">GV hướng dẫn ({wAdv}%)</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">A1.2 GVHD ({wAdv}%)</p>
             <p className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               {formatScore(grade.advisor_score)}
             </p>
           </div>
+          {isFourComponent ? (
+            <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3">
+              <p className="text-xs text-slate-500 dark:text-slate-400">A2.1 GVPB ({wRev}%)</p>
+              <p className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                {formatScore(grade.reviewer_score)}
+              </p>
+            </div>
+          ) : null}
           <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3">
-            <p className="text-xs text-slate-500 dark:text-slate-400">Hội đồng BV ({wCou}%)</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {isFourComponent ? `A2.2 Hội đồng (${wCou}%)` : `Hội đồng BV (${wCou}%)`}
+            </p>
             <p className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               {formatScore(grade.council_score)}
             </p>
           </div>
           <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3">
-            <p className="text-xs text-slate-500 dark:text-slate-400">Điểm ĐATN ({wDatn}% · 8 TC)</p>
-            <p className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-              {formatScore(grade.datn_score)}
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {isFourComponent ? 'A1 (50%) / A2 (50%)' : `Điểm ĐATN (${wDatn}% · 8 TC)`}
+            </p>
+            <p className="mt-1 text-base font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+              {isFourComponent
+                ? `${formatScore(grade.a1_score)} / ${formatScore(grade.a2_score)}`
+                : formatScore(grade.datn_score)}
             </p>
           </div>
           <div className="rounded-lg border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/70 dark:bg-indigo-950/40 p-3">
@@ -80,6 +104,11 @@ export function GradeBreakdown({ grade }: { grade: FinalGrade | null }) {
             >
               {formatScore(grade.final_display_score)}
             </p>
+            {grade.letter_grade && (
+              <p className="mt-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                Điểm chữ: {grade.letter_grade} · GPA {grade.gpa_4?.toFixed(1) ?? '—'}
+              </p>
+            )}
             <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
               {grade.final_display_score === null
                 ? 'Thiếu điểm thành phần'

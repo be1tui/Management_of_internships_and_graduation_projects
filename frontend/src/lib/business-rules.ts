@@ -5,22 +5,32 @@ import type {
   RubricCriterionItem,
 } from '../types';
 
+import { scoreToLetterAndGpa4 } from './vinh-rubrics';
+
 export interface GradePolicyWeights {
   weight_tt: number;
   weight_datn: number;
   advisor_weight: number;
   council_weight: number;
+  weight_advisor?: number | null;
+  weight_reviewer?: number | null;
+  weight_council?: number | null;
+  formula_mode?: 'FOUR_COMPONENT' | 'LEGACY_TWO_STAGE';
   policy_json: Pick<
     GradingPolicyConfig,
     'min_pass_tt' | 'min_pass_datn' | 'min_pass_council' | 'min_pass_final' | 'digits'
-  >;
+  > & { formula_mode?: 'FOUR_COMPONENT' | 'LEGACY_TWO_STAGE' };
 }
 
 export interface ComputedGradeResult {
   grade_status: 'INCOMPLETE' | 'CALCULATED';
+  a1_score: number | null;
+  a2_score: number | null;
   datn_score: number | null;
   final_score: number | null;
   final_display_score: number | null;
+  letter_grade: string | null;
+  gpa_4: number | null;
   passed: boolean | null;
 }
 
@@ -36,17 +46,37 @@ export function roundHalfUp(value: number, digits = 1): number {
 }
 
 /**
- * Tính điểm ĐATN và Tổng kết theo đúng quy tắc V1.2:
- * - Nếu thiếu bất kỳ thành phần nào (null/undefined) -> INCOMPLETE, KHÔNG thay NULL bằng 0.
- * - Tính chính xác trung gian, chỉ làm tròn ở final_display_score (ROUND_HALF_UP, 1 chữ số).
+ * Tính điểm ĐATN và Tổng kết hỗ trợ cả 2 chế độ:
+ * - FOUR_COMPONENT (chuẩn ĐH Vinh): A1 = 0.6*A1.1 + 0.4*A1.2; A2 = 0.2*A2.1 + 0.8*A2.2; HP = 0.5*A1 + 0.5*A2 (30/20/10/40)
+ * - LEGACY_TWO_STAGE: ĐATN = advisor_weight*GVHD + council_weight*HĐ; HP = weight_tt*TT + weight_datn*ĐATN
+ * - Nếu thiếu bất kỳ thành phần bắt buộc nào (null/undefined) -> INCOMPLETE, KHÔNG thay NULL bằng 0.
  */
 export function computeFinalGrades(params: {
   tt_score: number | null | undefined;
   advisor_score: number | null | undefined;
+  reviewer_score?: number | null | undefined;
   council_score: number | null | undefined;
+  reviewer_required?: boolean;
   policy: GradePolicyWeights;
 }): ComputedGradeResult {
-  const { tt_score, advisor_score, council_score, policy } = params;
+  const { tt_score, advisor_score, reviewer_score, council_score, policy } = params;
+  const reviewerRequired = params.reviewer_required ?? true;
+  const formulaMode =
+    policy.formula_mode ??
+    policy.policy_json.formula_mode ??
+    (policy.weight_advisor != null ? 'FOUR_COMPONENT' : 'LEGACY_TWO_STAGE');
+
+  const incomplete = (): ComputedGradeResult => ({
+    grade_status: 'INCOMPLETE',
+    a1_score: null,
+    a2_score: null,
+    datn_score: null,
+    final_score: null,
+    final_display_score: null,
+    letter_grade: null,
+    gpa_4: null,
+    passed: null,
+  });
 
   if (
     tt_score === null ||
@@ -56,34 +86,67 @@ export function computeFinalGrades(params: {
     council_score === null ||
     council_score === undefined
   ) {
-    return {
-      grade_status: 'INCOMPLETE',
-      datn_score: null,
-      final_score: null,
-      final_display_score: null,
-      passed: null,
-    };
+    return incomplete();
   }
 
-  // Integer scaling (1e4) to eliminate IEEE-754 drift
   const scale = 10000;
+  const digits = policy.policy_json.digits ?? 1;
   const ttInt = Math.round(tt_score * scale);
   const advInt = Math.round(advisor_score * scale);
   const couInt = Math.round(council_score * scale);
 
-  const wAdv = Math.round(policy.advisor_weight * scale);
-  const wCou = Math.round(policy.council_weight * scale);
-  const wTt = Math.round(policy.weight_tt * scale);
-  const wDatn = Math.round(policy.weight_datn * scale);
+  let a1Score: number | null = null;
+  let a2Score: number | null = null;
+  let datnRaw = 0;
+  let finalRaw = 0;
 
-  const datnRaw = (advInt * wAdv + couInt * wCou) / (scale * scale);
-  const datnRounded4 = Math.round(datnRaw * 10000) / 10000;
+  if (formulaMode === 'FOUR_COMPONENT') {
+    let wTt = Math.round((policy.weight_tt ?? 0.3) * scale);
+    let wAdv = Math.round((policy.weight_advisor ?? 0.2) * scale);
+    let wRev = Math.round((policy.weight_reviewer ?? 0.1) * scale);
+    let wCou = Math.round((policy.weight_council ?? 0.4) * scale);
 
-  const finalRaw = (ttInt * wTt + Math.round(datnRaw * scale) * wDatn) / (scale * scale);
-  const finalRounded4 = Math.round(finalRaw * 10000) / 10000;
+    const needsReviewer = reviewerRequired && wRev > 0;
+    if (needsReviewer && (reviewer_score === null || reviewer_score === undefined)) {
+      return incomplete();
+    }
+    if (!reviewerRequired && wRev > 0 && (reviewer_score === null || reviewer_score === undefined)) {
+      const denom = wTt + wAdv + wCou;
+      if (denom > 0) {
+        wTt = Math.round((wTt * scale) / denom);
+        wAdv = Math.round((wAdv * scale) / denom);
+        wCou = scale - wTt - wAdv;
+        wRev = 0;
+      }
+    }
 
-  const digits = policy.policy_json.digits ?? 1;
+    const revInt =
+      reviewer_score !== null && reviewer_score !== undefined ? Math.round(reviewer_score * scale) : 0;
+
+    if (wTt + wAdv > 0) {
+      a1Score = Math.round(((ttInt * wTt + advInt * wAdv) / (wTt + wAdv)) ) / scale;
+    }
+    if (wRev + wCou > 0) {
+      a2Score = Math.round((revInt * wRev + couInt * wCou) / (wRev + wCou)) / scale;
+    }
+    const wDatnEff = wAdv + wRev + wCou;
+    datnRaw =
+      wDatnEff > 0 ? (advInt * wAdv + revInt * wRev + couInt * wCou) / (wDatnEff * scale) : council_score;
+    finalRaw = (ttInt * wTt + advInt * wAdv + revInt * wRev + couInt * wCou) / (scale * scale);
+  } else {
+    const wAdv = Math.round(policy.advisor_weight * scale);
+    const wCou = Math.round(policy.council_weight * scale);
+    const wTt = Math.round(policy.weight_tt * scale);
+    const wDatn = Math.round(policy.weight_datn * scale);
+
+    datnRaw = (advInt * wAdv + couInt * wCou) / (scale * scale);
+    finalRaw = (ttInt * wTt + Math.round(datnRaw * scale) * wDatn) / (scale * scale);
+  }
+
+  const datnRounded4 = Math.round(datnRaw * scale) / scale;
+  const finalRounded4 = Math.round(finalRaw * scale) / scale;
   const displayScore = roundHalfUp(finalRaw, digits);
+  const converted = scoreToLetterAndGpa4(displayScore);
 
   const ttDisp = roundHalfUp(tt_score, digits);
   const datnDisp = roundHalfUp(datnRaw, digits);
@@ -97,9 +160,13 @@ export function computeFinalGrades(params: {
 
   return {
     grade_status: 'CALCULATED',
+    a1_score: a1Score,
+    a2_score: a2Score,
     datn_score: datnRounded4,
     final_score: finalRounded4,
     final_display_score: displayScore,
+    letter_grade: converted?.letter ?? null,
+    gpa_4: converted?.gpa4 ?? null,
     passed,
   };
 }

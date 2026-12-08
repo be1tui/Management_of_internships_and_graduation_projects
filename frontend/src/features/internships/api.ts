@@ -1,4 +1,5 @@
 import { apiClient } from '../../lib/api-client';
+import { toRubricPayload } from '../../components/forms/RubricForm';
 import type { InternshipGradeDecision, InternshipGradePolicy } from './grade-types';
 import type { FinalInternshipInput } from './submission-types';
 import type { ExternalEnrollment, ExternalRequestInput, ExternalDecision } from './external-types';
@@ -165,11 +166,24 @@ export const internshipsApi = {
 
   async submitCompanyEvaluation(
     placementId: string,
-    payload: { score: number; evaluator_notes: string; signed_file_id?: string; signed_file_name?: string },
+    payload: {
+      score: number;
+      evaluator_notes: string;
+      signed_file_id?: string;
+      signed_file_name?: string;
+      rubric_items?: import('../../types').RubricCriterionItem[];
+      rubric_json?: Record<string, unknown>;
+      outstanding_achievements?: string;
+      limitations?: string;
+    },
   ) {
+    const body = {
+      ...payload,
+      rubric_items: payload.rubric_items ? toRubricPayload(payload.rubric_items) : undefined,
+    };
     const res = await apiClient.post<ApiResponse<CompanyEvaluation>>(
       `/internship-placements/${placementId}/evaluation`,
-      payload,
+      body,
     );
     return res.data.data;
   },
@@ -187,11 +201,24 @@ export const internshipsApi = {
 
   async verifyCompanyEvaluation(
     evaluationId: string,
-    payload: { decision: 'VERIFIED' | 'CHANGES_REQUESTED'; score?: string; evaluator_name?: string; reason: string; expected_revision: string; expected_submission_revision: string },
+    payload: {
+      decision: 'VERIFIED' | 'CHANGES_REQUESTED';
+      score?: string;
+      evaluator_name?: string;
+      reason: string;
+      expected_revision: string;
+      expected_submission_revision: string;
+      rubric_items?: import('../../types').RubricCriterionItem[];
+      rubric_json?: Record<string, unknown>;
+    },
   ) {
+    const body = {
+      ...payload,
+      rubric_items: payload.rubric_items ? toRubricPayload(payload.rubric_items) : undefined,
+    };
     const res = await apiClient.patch<ApiResponse<CompanyEvaluation>>(
       `/company-evaluations/${evaluationId}/verify`,
-      payload,
+      body,
     );
     return res.data.data;
   },

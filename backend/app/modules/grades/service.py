@@ -19,6 +19,48 @@ from app.modules.grades.schemas import (
 )
 
 
+def score_to_letter_and_gpa4(display_score: Decimal) -> tuple[str, Decimal]:
+    if display_score >= Decimal("8.5"):
+        return "A", Decimal("4.00")
+    if display_score >= Decimal("8.0"):
+        return "B+", Decimal("3.50")
+    if display_score >= Decimal("7.0"):
+        return "B", Decimal("3.00")
+    if display_score >= Decimal("6.5"):
+        return "C+", Decimal("2.50")
+    if display_score >= Decimal("5.5"):
+        return "C", Decimal("2.00")
+    if display_score >= Decimal("5.0"):
+        return "D+", Decimal("1.50")
+    if display_score >= Decimal("4.0"):
+        return "D", Decimal("1.00")
+    return "F", Decimal("0.00")
+
+
+def _evaluate_passed(grade: dict, policy_snapshot: dict) -> bool:
+    digits = int(policy_snapshot.get("digits", 1))
+    quantum = Decimal("10") ** (-digits)
+    rounding = _round_mode(policy_snapshot.get("round_mode"))
+    threshold = Decimal(str(policy_snapshot["min_pass_final"]))
+    score = Decimal(str(grade["final_display_score"]))
+    if score < threshold:
+        return False
+
+    checks = [
+        ("tt_score", "min_pass_tt"),
+        ("datn_score", "min_pass_datn"),
+        ("council_score", "min_pass_council"),
+    ]
+    for score_key, min_key in checks:
+        raw_val = grade.get(score_key)
+        min_val = policy_snapshot.get(min_key)
+        if raw_val is not None and min_val is not None:
+            disp = Decimal(str(raw_val)).quantize(quantum, rounding=rounding)
+            if disp < Decimal(str(min_val)):
+                return False
+    return True
+
+
 def _published_grade_read(row):
     grade = dict(row)
     snapshot = grade["policy_snapshot"]
@@ -46,8 +88,12 @@ def _published_grade_read(row):
             409, "GRADE_POLICY_SNAPSHOT_INVALID", "Ngưỡng đạt của bảng điểm không hợp lệ"
         )
 
+    if not grade.get("letter_grade") or grade.get("gpa_4") is None:
+        letter, gpa4 = score_to_letter_and_gpa4(score)
+        grade["letter_grade"] = letter
+        grade["gpa_4"] = float(gpa4)
     grade["policy_snapshot"] = policy_snapshot
-    grade["passed"] = score >= threshold
+    grade["passed"] = _evaluate_passed(grade, policy_snapshot)
     return grade
 
 
@@ -334,7 +380,12 @@ def list_grades(
     return [_grade_read(row) for row in rows], int(total or 0)
 
 
-def _compute_enrollment_scores(db: Session, enrollment_id: UUID, policy: dict):
+def _compute_enrollment_scores(
+    db: Session,
+    enrollment_id: UUID,
+    policy: dict,
+    reviewer_required: bool = True,
+):
     tt_raw = db.scalar(
         text(
             """SELECT ig.score
@@ -358,20 +409,33 @@ def _compute_enrollment_scores(db: Session, enrollment_id: UUID, policy: dict):
         ),
         {"eid": enrollment_id},
     )
+    reviewer_raw = db.scalar(
+        text(
+            """SELECT re.score
+            FROM reviewer_evaluations re
+            JOIN reviewer_assignments ra ON ra.id=re.reviewer_assignment_id
+            JOIN thesis_assignments ta ON ta.id=ra.assignment_id
+            WHERE ta.enrollment_id=:eid AND ta.status <> 'CANCELLED'
+              AND ra.status='COMPLETED' AND re.score IS NOT NULL
+            ORDER BY re.submitted_at DESC NULLS LAST, re.created_at DESC
+            LIMIT 1"""
+        ),
+        {"eid": enrollment_id},
+    )
     council_raw = db.scalar(
         text(
             """SELECT AVG(cs.final_score)
             FROM council_scores cs
-            WHERE cs.status IN ('SUBMITTED','CONFIRMED')
+            WHERE cs.status='CONFIRMED'
               AND cs.schedule_id = (
                   SELECT ds.id
                   FROM defense_schedules ds
                   JOIN thesis_assignments ta ON ta.id=ds.assignment_id
                   WHERE ta.enrollment_id=:eid AND ta.status <> 'CANCELLED'
-                    AND ds.status IN ('COMPLETED','CLOSED','SCORED','SCHEDULED')
+                    AND ds.status='COMPLETED'
                     AND EXISTS (
                         SELECT 1 FROM council_scores cs2
-                        WHERE cs2.schedule_id=ds.id AND cs2.status IN ('SUBMITTED','CONFIRMED')
+                        WHERE cs2.schedule_id=ds.id AND cs2.status='CONFIRMED'
                     )
                   ORDER BY ds.attempt_no DESC, ds.created_at DESC
                   LIMIT 1
@@ -384,44 +448,163 @@ def _compute_enrollment_scores(db: Session, enrollment_id: UUID, policy: dict):
     advisor_score = (
         Decimal(str(advisor_raw)).quantize(Decimal("0.0001")) if advisor_raw is not None else None
     )
+    reviewer_score = (
+        Decimal(str(reviewer_raw)).quantize(Decimal("0.0001"))
+        if reviewer_raw is not None
+        else None
+    )
     council_score = (
         Decimal(str(council_raw)).quantize(Decimal("0.0001")) if council_raw is not None else None
     )
 
     policy_json = dict(policy["policy_json"] or {})
-    if advisor_score is not None and council_score is not None:
-        datn_score = (
-            advisor_score * Decimal(str(policy["advisor_weight"]))
-            + council_score * Decimal(str(policy["council_weight"]))
-        ).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-    else:
-        datn_score = None
+    formula_mode = policy_json.get("formula_mode") or (
+        "FOUR_COMPONENT" if policy.get("weight_advisor") is not None else "LEGACY_TWO_STAGE"
+    )
+    digits = int(policy_json.get("digits", 1))
+    quantum = Decimal("10") ** (-digits)
+    rounding = _round_mode(policy_json.get("round_mode"))
 
-    if tt_score is not None and datn_score is not None:
-        final_score = (
-            tt_score * Decimal(str(policy["weight_tt"]))
-            + datn_score * Decimal(str(policy["weight_datn"]))
-        ).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-        digits = int(policy_json.get("digits", 1))
-        quantum = Decimal("10") ** (-digits)
-        final_display_score = final_score.quantize(
-            quantum, rounding=_round_mode(policy_json.get("round_mode"))
+    a1_score = None
+    a2_score = None
+    letter_grade = None
+    gpa_4 = None
+
+    if formula_mode == "FOUR_COMPONENT":
+        w_tt = Decimal(str(policy.get("weight_tt", "0.3000")))
+        w_adv = Decimal(
+            str(
+                policy.get("weight_advisor")
+                if policy.get("weight_advisor") is not None
+                else "0.2000"
+            )
         )
-        grade_status = "CALCULATED"
-        calculated_at = now()
+        w_rev = Decimal(
+            str(
+                policy.get("weight_reviewer")
+                if policy.get("weight_reviewer") is not None
+                else "0.1000"
+            )
+        )
+        w_cou = Decimal(
+            str(
+                policy.get("weight_council")
+                if policy.get("weight_council") is not None
+                else "0.4000"
+            )
+        )
+
+        needs_reviewer = bool(reviewer_required) and w_rev > Decimal("0")
+        w_tt_eff, w_adv_eff, w_rev_eff, w_cou_eff = w_tt, w_adv, w_rev, w_cou
+        if not reviewer_required and w_rev > Decimal("0") and reviewer_score is None:
+            denom = w_tt + w_adv + w_cou
+            if denom > Decimal("0"):
+                w_tt_eff = (w_tt / denom).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+                w_adv_eff = (w_adv / denom).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+                w_cou_eff = (Decimal("1") - w_tt_eff - w_adv_eff).quantize(
+                    Decimal("0.0001"), rounding=ROUND_HALF_UP
+                )
+                w_rev_eff = Decimal("0.0000")
+
+        if tt_score is not None and advisor_score is not None and (w_tt_eff + w_adv_eff) > 0:
+            a1_score = (
+                (tt_score * w_tt_eff + advisor_score * w_adv_eff) / (w_tt_eff + w_adv_eff)
+            ).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+
+        if council_score is not None and (not needs_reviewer or reviewer_score is not None):
+            w_a2 = w_rev_eff + w_cou_eff
+            if w_a2 > 0:
+                rev_part = (
+                    reviewer_score * w_rev_eff
+                    if (w_rev_eff > 0 and reviewer_score is not None)
+                    else Decimal("0")
+                )
+                a2_score = ((rev_part + council_score * w_cou_eff) / w_a2).quantize(
+                    Decimal("0.0001"), rounding=ROUND_HALF_UP
+                )
+
+        if (
+            advisor_score is not None
+            and council_score is not None
+            and (not needs_reviewer or reviewer_score is not None)
+        ):
+            w_datn_eff = w_adv_eff + w_rev_eff + w_cou_eff
+            if w_datn_eff > 0:
+                rev_part = (
+                    reviewer_score * w_rev_eff
+                    if (w_rev_eff > 0 and reviewer_score is not None)
+                    else Decimal("0")
+                )
+                datn_score = (
+                    (advisor_score * w_adv_eff + rev_part + council_score * w_cou_eff) / w_datn_eff
+                ).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+            else:
+                datn_score = council_score
+        else:
+            datn_score = None
+
+        if (
+            tt_score is not None
+            and advisor_score is not None
+            and council_score is not None
+            and (not needs_reviewer or reviewer_score is not None)
+        ):
+            rev_part = (
+                reviewer_score * w_rev_eff
+                if (w_rev_eff > 0 and reviewer_score is not None)
+                else Decimal("0")
+            )
+            final_score = (
+                tt_score * w_tt_eff
+                + advisor_score * w_adv_eff
+                + rev_part
+                + council_score * w_cou_eff
+            ).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+            final_display_score = final_score.quantize(quantum, rounding=rounding)
+            letter_grade, gpa_4 = score_to_letter_and_gpa4(final_display_score)
+            grade_status = "CALCULATED"
+            calculated_at = now()
+        else:
+            final_score = None
+            final_display_score = None
+            grade_status = "INCOMPLETE"
+            calculated_at = None
     else:
-        final_score = None
-        final_display_score = None
-        grade_status = "INCOMPLETE"
-        calculated_at = None
+        if advisor_score is not None and council_score is not None:
+            datn_score = (
+                advisor_score * Decimal(str(policy["advisor_weight"]))
+                + council_score * Decimal(str(policy["council_weight"]))
+            ).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        else:
+            datn_score = None
+
+        if tt_score is not None and datn_score is not None:
+            final_score = (
+                tt_score * Decimal(str(policy["weight_tt"]))
+                + datn_score * Decimal(str(policy["weight_datn"]))
+            ).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+            final_display_score = final_score.quantize(quantum, rounding=rounding)
+            letter_grade, gpa_4 = score_to_letter_and_gpa4(final_display_score)
+            grade_status = "CALCULATED"
+            calculated_at = now()
+        else:
+            final_score = None
+            final_display_score = None
+            grade_status = "INCOMPLETE"
+            calculated_at = None
 
     return {
         "tt_score": tt_score,
         "advisor_score": advisor_score,
+        "reviewer_score": reviewer_score,
         "council_score": council_score,
+        "a1_score": a1_score,
+        "a2_score": a2_score,
         "datn_score": datn_score,
         "final_score": final_score,
         "final_display_score": final_display_score,
+        "letter_grade": letter_grade,
+        "gpa_4": gpa_4,
         "grade_status": grade_status,
         "calculated_at": calculated_at,
     }
@@ -448,7 +631,7 @@ def recalculate_grades(
     enrollments = (
         db.execute(
             text(
-                f"""SELECT e.id, e.offering_id, e.student_id, o.faculty_id
+                f"""SELECT e.id, e.offering_id, e.student_id, o.faculty_id, o.reviewer_required
                 FROM course_enrollments e
                 JOIN course_offerings o ON o.id=e.offering_id
                 WHERE {" AND ".join(conditions)}
@@ -494,6 +677,10 @@ def recalculate_grades(
             policies_cache[offering_id] = dict(policy)
 
         policy = policies_cache[offering_id]
+        policy_json = dict(policy["policy_json"] or {})
+        formula_mode = policy_json.get("formula_mode") or (
+            "FOUR_COMPONENT" if policy.get("weight_advisor") is not None else "LEGACY_TWO_STAGE"
+        )
         snapshot = {
             "id": str(policy["id"]),
             "version": policy["version"],
@@ -503,7 +690,17 @@ def recalculate_grades(
             "weight_datn": float(policy["weight_datn"]),
             "advisor_weight": float(policy["advisor_weight"]),
             "council_weight": float(policy["council_weight"]),
-            "policy_json": dict(policy["policy_json"] or {}),
+            "weight_advisor": float(policy["weight_advisor"])
+            if policy.get("weight_advisor") is not None
+            else None,
+            "weight_reviewer": float(policy["weight_reviewer"])
+            if policy.get("weight_reviewer") is not None
+            else None,
+            "weight_council": float(policy["weight_council"])
+            if policy.get("weight_council") is not None
+            else None,
+            "formula_mode": formula_mode,
+            "policy_json": policy_json,
         }
 
         existing = (
@@ -522,19 +719,28 @@ def recalculate_grades(
             results.append(_grade_read(existing))
             continue
 
-        scores = _compute_enrollment_scores(db, enrollment["id"], policy)
+        scores = _compute_enrollment_scores(
+            db,
+            enrollment["id"],
+            policy,
+            reviewer_required=bool(enrollment.get("reviewer_required", True)),
+        )
         if existing is None:
             row = (
                 db.execute(
                     text(
                         """INSERT INTO final_grades(
                             enrollment_id, policy_version, policy_snapshot,
-                            tt_score, advisor_score, council_score, datn_score,
-                            final_score, final_display_score, grade_status, calculated_at
+                            tt_score, advisor_score, reviewer_score, council_score,
+                            a1_score, a2_score, datn_score,
+                            final_score, final_display_score, letter_grade, gpa_4,
+                            grade_status, calculated_at
                         ) VALUES(
                             :eid, :policy_version, CAST(:snapshot AS jsonb),
-                            :tt_score, :advisor_score, :council_score, :datn_score,
-                            :final_score, :final_display_score, :grade_status, :calculated_at
+                            :tt_score, :advisor_score, :reviewer_score, :council_score,
+                            :a1_score, :a2_score, :datn_score,
+                            :final_score, :final_display_score, :letter_grade, :gpa_4,
+                            :grade_status, :calculated_at
                         ) RETURNING *"""
                     ),
                     {
@@ -556,10 +762,15 @@ def recalculate_grades(
                             policy_snapshot=CAST(:snapshot AS jsonb),
                             tt_score=:tt_score,
                             advisor_score=:advisor_score,
+                            reviewer_score=:reviewer_score,
                             council_score=:council_score,
+                            a1_score=:a1_score,
+                            a2_score=:a2_score,
                             datn_score=:datn_score,
                             final_score=:final_score,
                             final_display_score=:final_display_score,
+                            letter_grade=:letter_grade,
+                            gpa_4=:gpa_4,
                             grade_status=:grade_status,
                             calculated_at=:calculated_at,
                             approved_by=NULL,
@@ -949,9 +1160,11 @@ def list_grade_change_requests(
                     COALESCE(sp.full_name, u.username) AS student_name, sp.student_code,
                     o.name AS offering_name,
                     og.tt_score AS old_tt_score, og.advisor_score AS old_advisor_score,
-                    og.council_score AS old_council_score, og.final_display_score AS old_final_display_score,
+                    og.reviewer_score AS old_reviewer_score, og.council_score AS old_council_score,
+                    og.final_display_score AS old_final_display_score,
                     ng.tt_score AS new_tt_score, ng.advisor_score AS new_advisor_score,
-                    ng.council_score AS new_council_score, ng.final_display_score AS new_final_display_score
+                    ng.reviewer_score AS new_reviewer_score, ng.council_score AS new_council_score,
+                    ng.final_display_score AS new_final_display_score
                 FROM grade_change_requests cr
                 JOIN course_enrollments e ON e.id=cr.enrollment_id
                 JOIN course_offerings o ON o.id=e.offering_id
@@ -974,6 +1187,7 @@ def list_grade_change_requests(
         old_scores = {
             "tt_score": item.pop("old_tt_score", None),
             "advisor_score": item.pop("old_advisor_score", None),
+            "reviewer_score": item.pop("old_reviewer_score", None),
             "council_score": item.pop("old_council_score", None),
             "final_display_score": item.pop("old_final_display_score", None),
         }
@@ -984,6 +1198,9 @@ def list_grade_change_requests(
             "advisor_score": item.pop("new_advisor_score", None)
             if item.get("new_grade_id")
             else old_scores["advisor_score"],
+            "reviewer_score": item.pop("new_reviewer_score", None)
+            if item.get("new_grade_id")
+            else old_scores["reviewer_score"],
             "council_score": item.pop("new_council_score", None)
             if item.get("new_grade_id")
             else old_scores["council_score"],
@@ -1048,10 +1265,9 @@ def apply_grade_change_request(
 
     snapshot = dict(old_grade["policy_snapshot"] or {})
     policy_json = dict(snapshot.get("policy_json") or {})
-    advisor_w = Decimal(str(snapshot.get("advisor_weight", "0.4")))
-    council_w = Decimal(str(snapshot.get("council_weight", "0.6")))
-    weight_tt = Decimal(str(snapshot.get("weight_tt", "0.4")))
-    weight_datn = Decimal(str(snapshot.get("weight_datn", "0.6")))
+    formula_mode = snapshot.get("formula_mode") or policy_json.get("formula_mode") or (
+        "FOUR_COMPONENT" if snapshot.get("weight_advisor") is not None else "LEGACY_TWO_STAGE"
+    )
     digits = int(policy_json.get("digits", 1))
     rounding = _round_mode(policy_json.get("round_mode"))
 
@@ -1065,18 +1281,72 @@ def apply_grade_change_request(
         if req.advisor_score is not None
         else Decimal(str(old_grade["advisor_score"])).quantize(Decimal("0.0001"))
     )
+    reviewer_score = (
+        req.reviewer_score.quantize(Decimal("0.0001"))
+        if req.reviewer_score is not None
+        else (
+            Decimal(str(old_grade["reviewer_score"])).quantize(Decimal("0.0001"))
+            if old_grade.get("reviewer_score") is not None
+            else None
+        )
+    )
     council_score = (
         req.council_score.quantize(Decimal("0.0001"))
         if req.council_score is not None
         else Decimal(str(old_grade["council_score"])).quantize(Decimal("0.0001"))
     )
-    datn_score = (advisor_score * advisor_w + council_score * council_w).quantize(
-        Decimal("0.0001"), rounding=ROUND_HALF_UP
-    )
-    final_score = (tt_score * weight_tt + datn_score * weight_datn).quantize(
-        Decimal("0.0001"), rounding=ROUND_HALF_UP
-    )
+
+    a1_score = None
+    a2_score = None
+    if formula_mode == "FOUR_COMPONENT":
+        w_tt = Decimal(str(snapshot.get("weight_tt", "0.3000")))
+        w_adv = Decimal(str(snapshot.get("weight_advisor", "0.2000")))
+        w_rev = Decimal(str(snapshot.get("weight_reviewer", "0.1000")))
+        w_cou = Decimal(str(snapshot.get("weight_council", "0.4000")))
+        w_rev_eff = w_rev if reviewer_score is not None else Decimal("0.0000")
+        if reviewer_score is None and w_rev > 0:
+            denom = w_tt + w_adv + w_cou
+            if denom > 0:
+                w_tt = (w_tt / denom).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+                w_adv = (w_adv / denom).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+                w_cou = (Decimal("1") - w_tt - w_adv).quantize(
+                    Decimal("0.0001"), rounding=ROUND_HALF_UP
+                )
+        if (w_tt + w_adv) > 0:
+            a1_score = ((tt_score * w_tt + advisor_score * w_adv) / (w_tt + w_adv)).quantize(
+                Decimal("0.0001"), rounding=ROUND_HALF_UP
+            )
+        if (w_rev_eff + w_cou) > 0:
+            rev_part = reviewer_score * w_rev_eff if reviewer_score is not None else Decimal("0")
+            a2_score = ((rev_part + council_score * w_cou) / (w_rev_eff + w_cou)).quantize(
+                Decimal("0.0001"), rounding=ROUND_HALF_UP
+            )
+        w_datn = w_adv + w_rev_eff + w_cou
+        rev_part = reviewer_score * w_rev_eff if reviewer_score is not None else Decimal("0")
+        datn_score = (
+            ((advisor_score * w_adv + rev_part + council_score * w_cou) / w_datn).quantize(
+                Decimal("0.0001"), rounding=ROUND_HALF_UP
+            )
+            if w_datn > 0
+            else council_score
+        )
+        final_score = (
+            tt_score * w_tt + advisor_score * w_adv + rev_part + council_score * w_cou
+        ).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    else:
+        advisor_w = Decimal(str(snapshot.get("advisor_weight", "0.4")))
+        council_w = Decimal(str(snapshot.get("council_weight", "0.6")))
+        weight_tt = Decimal(str(snapshot.get("weight_tt", "0.4")))
+        weight_datn = Decimal(str(snapshot.get("weight_datn", "0.6")))
+        datn_score = (advisor_score * advisor_w + council_score * council_w).quantize(
+            Decimal("0.0001"), rounding=ROUND_HALF_UP
+        )
+        final_score = (tt_score * weight_tt + datn_score * weight_datn).quantize(
+            Decimal("0.0001"), rounding=ROUND_HALF_UP
+        )
+
     final_display_score = final_score.quantize(Decimal("10") ** (-digits), rounding=rounding)
+    letter_grade, gpa_4 = score_to_letter_and_gpa4(final_display_score)
 
     ts = now()
     db.execute(
@@ -1088,14 +1358,18 @@ def apply_grade_change_request(
             text(
                 """INSERT INTO final_grades(
                     enrollment_id, policy_version, policy_snapshot,
-                    tt_score, advisor_score, council_score, datn_score,
-                    final_score, final_display_score, is_current, version,
+                    tt_score, advisor_score, reviewer_score, council_score,
+                    a1_score, a2_score, datn_score,
+                    final_score, final_display_score, letter_grade, gpa_4,
+                    clo_scores_json, is_current, version,
                     grade_status, calculated_at, approved_by, approved_at,
                     locked_by, locked_at, published_at
                 ) VALUES(
                     :eid, :policy_version, CAST(:snapshot AS jsonb),
-                    :tt_score, :advisor_score, :council_score, :datn_score,
-                    :final_score, :final_display_score, TRUE, :version,
+                    :tt_score, :advisor_score, :reviewer_score, :council_score,
+                    :a1_score, :a2_score, :datn_score,
+                    :final_score, :final_display_score, :letter_grade, :gpa_4,
+                    CAST(:clo_scores AS jsonb), TRUE, :version,
                     'PUBLISHED', :ts, :actor, :ts, :actor, :ts, :ts
                 ) RETURNING *"""
             ),
@@ -1105,10 +1379,16 @@ def apply_grade_change_request(
                 "snapshot": json.dumps(snapshot),
                 "tt_score": tt_score,
                 "advisor_score": advisor_score,
+                "reviewer_score": reviewer_score,
                 "council_score": council_score,
+                "a1_score": a1_score,
+                "a2_score": a2_score,
                 "datn_score": datn_score,
                 "final_score": final_score,
                 "final_display_score": final_display_score,
+                "letter_grade": letter_grade,
+                "gpa_4": gpa_4,
+                "clo_scores": json.dumps(old_grade.get("clo_scores_json") or {}),
                 "version": int(old_grade["version"]) + 1,
                 "ts": ts,
                 "actor": principal.user_id,

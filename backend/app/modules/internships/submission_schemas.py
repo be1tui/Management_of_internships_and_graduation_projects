@@ -1,11 +1,12 @@
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import ConfigDict, EmailStr, Field, HttpUrl, model_validator
 
 from app.modules.auth.schemas import Input
+from app.modules.theses.schemas import RubricItemInput
 
 
 class Evidence(Input):
@@ -48,6 +49,8 @@ class EvaluationReview(Input):
     reason: str = Field(min_length=3, max_length=2000)
     score: Decimal | None = Field(default=None, ge=0, le=10, max_digits=4, decimal_places=2)
     evaluator_name: str | None = Field(default=None, min_length=2, max_length=200)
+    rubric_items: list[RubricItemInput] | None = Field(default=None, max_length=30)
+    rubric_json: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def verification(self):
@@ -81,6 +84,10 @@ class CompanyEvaluationSubmit(Input):
     evaluator_notes: str = Field(min_length=5, max_length=2000)
     signed_file_id: UUID | None = None
     signed_file_name: str | None = Field(default=None, max_length=255)
+    rubric_items: list[RubricItemInput] | None = Field(default=None, max_length=30)
+    rubric_json: dict[str, Any] | None = None
+    outstanding_achievements: str | None = Field(default=None, max_length=2000)
+    limitations: str | None = Field(default=None, max_length=2000)
 
 
 class PlacementTransfer(Input):

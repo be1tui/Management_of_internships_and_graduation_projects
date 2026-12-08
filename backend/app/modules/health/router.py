@@ -35,7 +35,8 @@ def ready(request: Request, db: Session = Depends(get_db)):
     try:
         checks["database"] = db.scalar(text("SELECT 1")) == 1
         checks["schema"] = (
-            db.scalar(text("SELECT version_num FROM alembic_version")) == "0001_baseline"
+            db.scalar(text("SELECT version_num FROM alembic_version"))
+            == "0002_vinh_grading_and_rubrics"
         )
     except Exception:
         db.rollback()

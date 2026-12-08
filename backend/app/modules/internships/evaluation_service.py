@@ -100,9 +100,15 @@ def verify(db, principal, evaluation_id, payload):
             raise DomainError(
                 422, "EVALUATION_FILE_TYPE", "Phiếu ký phải đúng định dạng và tối đa15MiB"
             )
+    verify_rubric = None
+    if payload.rubric_json is not None or payload.rubric_items is not None:
+        verify_rubric = dict(payload.rubric_json or {})
+        if payload.rubric_items is not None:
+            verify_rubric["items"] = [i.model_dump() for i in payload.rubric_items]
     db.execute(
         text("""UPDATE company_evaluations SET status=:status,score=:score,evaluator_name=:name,
-        verified_by=:actor,verified_at=:verified_at WHERE id=:id"""),
+        verified_by=:actor,verified_at=:verified_at,
+        rubric_json=COALESCE(CAST(:rubric AS jsonb), rubric_json) WHERE id=:id"""),
         {
             "id": evaluation_id,
             "status": payload.decision,
@@ -110,6 +116,7 @@ def verify(db, principal, evaluation_id, payload):
             "name": payload.evaluator_name if payload.decision == "VERIFIED" else None,
             "actor": principal.user_id if payload.decision == "VERIFIED" else None,
             "verified_at": now() if payload.decision == "VERIFIED" else None,
+            "rubric": json.dumps(verify_rubric) if verify_rubric is not None else None,
         },
     )
     after = {
@@ -257,13 +264,21 @@ def submit_company_evaluation(db, principal, placement_id, payload):
     if f["owner_id"] not in (principal.user_id, placement["student_id"]):
         raise DomainError(403, "FORBIDDEN", "Không có quyền dùng tệp phiếu đánh giá này")
 
+    rubric_data = dict(payload.rubric_json or {})
+    if payload.rubric_items is not None:
+        rubric_data["items"] = [i.model_dump() for i in payload.rubric_items]
+    if payload.outstanding_achievements is not None:
+        rubric_data["outstanding_achievements"] = payload.outstanding_achievements
+    if payload.limitations is not None:
+        rubric_data["limitations"] = payload.limitations
+
     row = dict(
         db.execute(
             text(
                 """INSERT INTO company_evaluations(
-                    placement_id, score, signed_file_id, evaluator_name, evaluator_notes, status
+                    placement_id, score, signed_file_id, evaluator_name, evaluator_notes, rubric_json, status
                 ) VALUES(
-                    :pid, :score, :fid, :name, :notes, 'SUBMITTED'
+                    :pid, :score, :fid, :name, :notes, CAST(:rubric AS jsonb), 'SUBMITTED'
                 ) RETURNING *"""
             ),
             {
@@ -272,6 +287,7 @@ def submit_company_evaluation(db, principal, placement_id, payload):
                 "fid": signed_file_id,
                 "name": member["username"],
                 "notes": payload.evaluator_notes,
+                "rubric": json.dumps(rubric_data),
             },
         )
         .mappings()

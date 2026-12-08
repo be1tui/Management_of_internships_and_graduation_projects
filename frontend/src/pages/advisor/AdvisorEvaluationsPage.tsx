@@ -60,8 +60,8 @@ export function AdvisorEvaluationsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Chấm điểm Giảng viên hướng dẫn (40% điểm ĐATN)"
-        description="Sử dụng Rubric 4 tiêu chí trọng số 25% / 45% / 20% / 10% để đánh giá kết quả thực hiện đồ án."
+        title="Chấm điểm Giảng viên hướng dẫn (Phiếu A1.2 — 8 tiêu chí CLO)"
+        description="Đánh giá thường xuyên A1.2 theo mẫu chuẩn ĐH Vinh (CLO2.2–CLO4.4, tổng 10,0 điểm) và kiến nghị cho phép bảo vệ."
       />
 
       <div className="space-y-3">
@@ -88,7 +88,11 @@ export function AdvisorEvaluationsPage() {
                   size="sm"
                   onClick={() => {
                     setSelected(a);
-                    setRubric(ev?.rubric_items ?? DEFAULT_ADVISOR_RUBRIC);
+                    setRubric(
+                      ev?.rubric_items && ev.rubric_items.length > 0
+                        ? ev.rubric_items
+                        : DEFAULT_ADVISOR_RUBRIC,
+                    );
                     setRecommendation(ev?.defense_recommendation ?? 'READY');
                     setComments(ev?.comments ?? '');
                   }}
@@ -127,7 +131,12 @@ export function AdvisorEvaluationsPage() {
       >
         {selected && (
           <div className="space-y-4">
-            <RubricForm items={rubric} onChange={setRubric} readOnly={isEvaluationLocked} />
+            <RubricForm
+              items={rubric}
+              onChange={setRubric}
+              readOnly={isEvaluationLocked}
+              title="Phiếu A1.2 — Tiêu chí đánh giá của GVHD (tổng 10,0đ)"
+            />
             <FormField label="Kiến nghị bảo vệ trước Hội đồng">
               <Select
                 disabled={isEvaluationLocked}

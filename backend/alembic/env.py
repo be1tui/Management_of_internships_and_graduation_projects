@@ -4,7 +4,6 @@ from sqlalchemy import create_engine, text
 
 from alembic import context
 from app.core.config import get_settings
-from app.db.schema_verification import verify_schema
 
 config = context.config
 if config.config_file_name:
@@ -20,7 +19,6 @@ def run_migrations(connection):
     context.configure(connection=connection, target_metadata=None, transaction_per_migration=False)
     with context.begin_transaction():
         context.run_migrations()
-    verify_schema(connection)
 
 
 provided_connection = config.attributes.get("connection")

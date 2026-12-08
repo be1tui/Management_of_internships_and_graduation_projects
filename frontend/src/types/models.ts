@@ -163,6 +163,7 @@ export interface GradingPolicyConfig {
   max_weekly_revisions: number;
   revision_days: number;
   appeal_window_days?: number | null;
+  formula_mode?: 'FOUR_COMPONENT' | 'LEGACY_TWO_STAGE';
 }
 
 export interface GradingPolicy {
@@ -175,6 +176,9 @@ export interface GradingPolicy {
   weight_datn: number;
   advisor_weight: number;
   council_weight: number;
+  weight_advisor?: number | null;
+  weight_reviewer?: number | null;
+  weight_council?: number | null;
   policy_json: GradingPolicyConfig;
   effective_at: string | null;
   status: 'DRAFT' | 'ACTIVE' | 'FROZEN' | 'RETIRED';
@@ -435,6 +439,11 @@ export interface CompanyEvaluation {
   uploaded_by_role: 'ENTERPRISE' | 'STUDENT' | 'FACULTY';
   evaluator_name: string | null;
   evaluator_notes: string | null;
+  rubric_json?: {
+    items?: RubricCriterionItem[];
+    outstanding_achievements?: string;
+    limitations?: string;
+  } | null;
   status: CompanyEvaluationStatus;
   verified_by: string | null;
   verified_at: string | null;
@@ -650,6 +659,7 @@ export interface ReviewerAssignment {
   evaluation?: {
     id: string;
     conclusion: ReviewerConclusion;
+    score?: number | null;
     comments: string;
     rubric_items: RubricCriterionItem[];
     submitted_at: string | null;
@@ -744,6 +754,10 @@ export interface FinalGrade {
     weight_datn: number;
     advisor_weight: number;
     council_weight: number;
+    weight_advisor?: number | null;
+    weight_reviewer?: number | null;
+    weight_council?: number | null;
+    formula_mode?: 'FOUR_COMPONENT' | 'LEGACY_TWO_STAGE';
     min_pass_tt: number;
     min_pass_datn: number;
     min_pass_council: number;
@@ -753,10 +767,16 @@ export interface FinalGrade {
   };
   tt_score: number | null;
   advisor_score: number | null;
+  reviewer_score?: number | null;
   council_score: number | null;
+  a1_score?: number | null;
+  a2_score?: number | null;
   datn_score: number | null;
   final_score: number | null;
   final_display_score: number | null;
+  letter_grade?: string | null;
+  gpa_4?: number | null;
+  clo_scores_json?: Record<string, unknown>;
   is_current: boolean;
   version: number;
   grade_status: GradeStatus;

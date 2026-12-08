@@ -3,12 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2 } from 'lucide-react';
 import { thesesApi } from '../../features/theses/api';
 import { extractApiErrorMessage } from '../../lib/api-client';
+import { formatScore } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import type { ReviewerAssignment, ReviewerConclusion, RubricCriterionItem } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { EntityDrawer } from '../../components/common/EntityDrawer';
-import { DEFAULT_COUNCIL_RUBRIC, RubricForm } from '../../components/forms/RubricForm';
+import { DEFAULT_REVIEWER_RUBRIC, RubricForm } from '../../components/forms/RubricForm';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent } from '../../components/ui/card';
@@ -20,7 +21,7 @@ export function ReviewerAssignmentsPage() {
   const [selected, setSelected] = useState<ReviewerAssignment | null>(null);
   const [conclusion, setConclusion] = useState<ReviewerConclusion>('ACCEPT');
   const [comments, setComments] = useState('');
-  const [rubric, setRubric] = useState<RubricCriterionItem[]>(DEFAULT_COUNCIL_RUBRIC);
+  const [rubric, setRubric] = useState<RubricCriterionItem[]>(DEFAULT_REVIEWER_RUBRIC);
 
   const { data: assignments = [] } = useQuery({
     queryKey: ['reviewer-assignments', 'me'],
@@ -48,8 +49,8 @@ export function ReviewerAssignmentsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Hồ sơ Phản biện độc lập"
-        description="Giảng viên phản biện độc lập (khác GVHD) đánh giá chất lượng quyển đồ án và đề xuất điều kiện bảo vệ."
+        title="Hồ sơ Phản biện độc lập (Phiếu A2.1 — Rubric 3)"
+        description="Giảng viên phản biện độc lập (khác GVHD) chấm 5 tiêu chí × 2,0đ (CLO3.3, CLO4.3–CLO4.6) kèm gợi ý mức A/B/C/D/F và đề xuất điều kiện bảo vệ."
       />
 
       {assignments.length === 0 ? (
@@ -68,7 +69,10 @@ export function ReviewerAssignmentsPage() {
                     {r.evaluation && <StatusBadge status={r.evaluation.conclusion} />}
                   </div>
                   <p className="text-sm text-slate-700 dark:text-slate-200">{r.topic_title}</p>
-                  <p className="text-xs text-slate-500">GVHD: {r.advisor_name}</p>
+                  <p className="text-xs text-slate-500">
+                    GVHD: {r.advisor_name}
+                    {r.evaluation?.score != null ? ` · Điểm A2.1: ${formatScore(r.evaluation.score)} / 10` : ''}
+                  </p>
                 </div>
                 <Button
                   size="sm"
@@ -79,7 +83,7 @@ export function ReviewerAssignmentsPage() {
                     setRubric(
                       r.evaluation?.rubric_items && r.evaluation.rubric_items.length > 0
                         ? r.evaluation.rubric_items
-                        : DEFAULT_COUNCIL_RUBRIC,
+                        : DEFAULT_REVIEWER_RUBRIC,
                     );
                   }}
                 >
@@ -121,7 +125,8 @@ export function ReviewerAssignmentsPage() {
               items={rubric}
               onChange={setRubric}
               readOnly={isReviewLocked}
-              title="Rubric đánh giá phản biện"
+              showLevelGuide
+              title="Phiếu A2.1 — Rubric 3 Phản biện độc lập (5 × 2,0đ = 10,0đ)"
             />
             <FormField label="Kết luận phản biện">
               <Select

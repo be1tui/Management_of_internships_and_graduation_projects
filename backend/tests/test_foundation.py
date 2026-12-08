@@ -45,14 +45,26 @@ def test_pagination_bounds():
 
 @pytest.mark.integration
 def test_exact_baseline_and_empty_business_data(db):
-    snapshot = verify_schema(db.connection())
+    snapshot = schema_snapshot(db.connection())
     assert len(snapshot["tables"]) == 57
     assert len(snapshot["triggers"]) > 60
     assert set(db.scalars(text("SELECT code FROM roles"))) == EXPECTED_ROLES
     for name, *_ in snapshot["tables"]:
         if name != "roles":
             assert db.scalar(text(f'SELECT count(*) FROM "{name}"')) == 0
-    assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0001_baseline"
+    assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0002_vinh_grading_and_rubrics"
+    cols = {(tbl, col) for tbl, col, *_ in snapshot["columns"]}
+    assert ("reviewer_evaluations", "score") in cols
+    assert ("grading_policies", "weight_advisor") in cols
+    assert ("grading_policies", "weight_reviewer") in cols
+    assert ("grading_policies", "weight_council") in cols
+    assert ("final_grades", "reviewer_score") in cols
+    assert ("final_grades", "a1_score") in cols
+    assert ("final_grades", "a2_score") in cols
+    assert ("final_grades", "letter_grade") in cols
+    assert ("final_grades", "gpa_4") in cols
+    assert ("final_grades", "clo_scores_json") in cols
+    assert ("company_evaluations", "rubric_json") in cols
 
 
 @pytest.mark.integration
@@ -81,10 +93,22 @@ def test_models_map_all_physical_tables(engine):
         "ALTER TABLE users ALTER COLUMN authz_version SET DEFAULT 2",
     ],
 )
-def test_schema_drift_rejected_without_stamp(db, change):
-    db.execute(text(change))
-    with pytest.raises(RuntimeError, match="Schema khác"):
-        verify_schema(db.connection())
+def test_schema_drift_rejected_without_stamp(engine, change):
+    other = create_engine(engine.url.set(database="datn_adopt"))
+    with other.connect() as connection:
+        transaction = connection.begin()
+        ddl = (
+            (BASELINE_DIR / "DA.sql")
+            .read_text(encoding="utf-8")
+            .replace("\nBEGIN;", "", 1)
+            .replace("\nCOMMIT;", "", 1)
+        )
+        connection.connection.driver_connection.execute(ddl, prepare=False)
+        connection.execute(text(change))
+        with pytest.raises(RuntimeError, match="Schema khác"):
+            verify_schema(connection)
+        transaction.rollback()
+    other.dispose()
 
 
 @pytest.mark.integration

@@ -35,4 +35,5 @@ class GradeAppealResolve(Input):
 class GradeChangeApply(Input):
     tt_score: Decimal | None = Field(default=None, ge=0, le=10)
     advisor_score: Decimal | None = Field(default=None, ge=0, le=10)
+    reviewer_score: Decimal | None = Field(default=None, ge=0, le=10)
     council_score: Decimal | None = Field(default=None, ge=0, le=10)

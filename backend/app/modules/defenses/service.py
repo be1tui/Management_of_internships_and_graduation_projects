@@ -20,7 +20,7 @@ def _panel_dto(db, row):
             FROM panel_members pm
             JOIN staff_profiles sp ON sp.user_id = pm.staff_id
             WHERE pm.panel_id = :pid
-            ORDER BY CASE pm.role WHEN 'CHAIR' THEN 1 WHEN 'SECRETARY' THEN 2 ELSE 3 END, sp.full_name"""
+            ORDER BY CASE pm.role WHEN 'CHAIR' THEN 1 WHEN 'SECRETARY' THEN 2 WHEN 'REVIEWER' THEN 3 ELSE 4 END, sp.full_name"""
         ),
         {"pid": data["id"]},
     ).mappings()

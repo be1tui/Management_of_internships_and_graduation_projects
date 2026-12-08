@@ -124,7 +124,14 @@ export const gradesApi = {
     return res.data.data;
   },
 
-  async createPolicy(payload: Partial<GradingPolicy> & { activate?: boolean }) {
+  async createPolicy(
+    payload: Partial<GradingPolicy> & {
+      activate?: boolean;
+      weight_advisor?: number | null;
+      weight_reviewer?: number | null;
+      weight_council?: number | null;
+    },
+  ) {
     const res = await apiClient.post<ApiResponse<GradingPolicy>>('/academic/policies', payload);
     return res.data.data;
   },

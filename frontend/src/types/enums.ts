@@ -117,7 +117,7 @@ export type DefenseScheduleStatus =
 
 export type ReviewerConclusion = 'ACCEPT' | 'REVISION_REQUIRED' | 'NOT_READY';
 
-export type PanelMemberRole = 'CHAIR' | 'SECRETARY' | 'MEMBER';
+export type PanelMemberRole = 'CHAIR' | 'SECRETARY' | 'REVIEWER' | 'MEMBER';
 
 export type GradeStatus =
   | 'INCOMPLETE'

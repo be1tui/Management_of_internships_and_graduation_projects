@@ -71,6 +71,86 @@ test('Rubric calculation computes weighted sum accurately', () => {
   assert.equal(score, 8.45);
 });
 
+const fourComponentPolicy = {
+  weight_tt: 0.3,
+  weight_datn: 0.7,
+  weight_advisor: 0.2,
+  weight_reviewer: 0.1,
+  weight_council: 0.4,
+  advisor_weight: 0.2857,
+  council_weight: 0.7143,
+  policy_json: {
+    formula_mode: 'FOUR_COMPONENT' as const,
+    min_pass_tt: 5.0,
+    min_pass_datn: 5.0,
+    min_pass_council: 5.0,
+    min_pass_final: 5.0,
+    digits: 1,
+  },
+};
+
+test('Vinh FOUR_COMPONENT (30/20/10/40): computes A1, A2, final, letter_grade, gpa_4 accurately', () => {
+  const res = computeFinalGrades({
+    tt_score: 8.5,
+    advisor_score: 9.0,
+    reviewer_score: 8.0,
+    council_score: 8.5,
+    policy: fourComponentPolicy,
+  });
+
+  // A1 = 0.6*8.5 + 0.4*9.0 = 5.1 + 3.6 = 8.7
+  // A2 = 0.2*8.0 + 0.8*8.5 = 1.6 + 6.8 = 8.4
+  // final = 0.3*8.5 + 0.2*9.0 + 0.1*8.0 + 0.4*8.5 = 2.55 + 1.80 + 0.80 + 3.40 = 8.55 -> 8.6 (A, 4.0)
+  assert.equal(res.grade_status, 'CALCULATED');
+  assert.equal(res.a1_score, 8.7);
+  assert.equal(res.a2_score, 8.4);
+  assert.equal(res.final_score, 8.55);
+  assert.equal(res.final_display_score, 8.6);
+  assert.equal(res.letter_grade, 'A');
+  assert.equal(res.gpa_4, 4.0);
+  assert.equal(res.passed, true);
+});
+
+test('Vinh FOUR_COMPONENT: missing reviewer_score returns INCOMPLETE unless reviewer_required=false', () => {
+  const missing = computeFinalGrades({
+    tt_score: 8.0,
+    advisor_score: 8.0,
+    reviewer_score: null,
+    council_score: 8.0,
+    policy: fourComponentPolicy,
+    reviewer_required: true,
+  });
+  assert.equal(missing.grade_status, 'INCOMPLETE');
+  assert.equal(missing.final_display_score, null);
+
+  const noReviewer = computeFinalGrades({
+    tt_score: 8.0,
+    advisor_score: 9.0,
+    reviewer_score: null,
+    council_score: 7.5,
+    policy: fourComponentPolicy,
+    reviewer_required: false,
+  });
+  // Renormalized weights over 0.9: 0.3/0.9 * 8 + 0.2/0.9 * 9 + 0.4/0.9 * 7.5 = (2.4 + 1.8 + 3.0) / 0.9 = 7.2 / 0.9 = 8.0
+  assert.equal(noReviewer.grade_status, 'CALCULATED');
+  assert.equal(noReviewer.final_display_score, 8.0);
+  assert.equal(noReviewer.letter_grade, 'B+');
+  assert.equal(noReviewer.gpa_4, 3.5);
+  assert.equal(noReviewer.passed, true);
+});
+
+test('Vinh FOUR_COMPONENT: fails when component below threshold even if weighted average >= 5.0', () => {
+  const failedTt = computeFinalGrades({
+    tt_score: 4.5,
+    advisor_score: 9.0,
+    reviewer_score: 8.5,
+    council_score: 9.0,
+    policy: fourComponentPolicy,
+  });
+  assert.equal(failedTt.grade_status, 'CALCULATED');
+  assert.equal(failedTt.passed, false);
+});
+
 test('Rubric calculation supports direct points mode (max_score + score)', () => {
   const score = computeRubricScore([
     { criterion_code: 'CLO3.2', label: 'Nội dung báo cáo', weight: 0.2, raw_score: 1.8, max_score: 2, score: 1.8 },

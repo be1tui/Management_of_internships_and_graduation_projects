@@ -416,6 +416,7 @@ SELECT ra.*,
     rev.staff_code reviewer_code,
     re.id evaluation_id,
     re.conclusion,
+    re.score evaluation_score,
     re.comments evaluation_comments,
     re.rubric_json evaluation_rubric,
     re.submitted_at evaluation_submitted_at
@@ -620,21 +621,35 @@ def submit_reviewer_evaluation(db, principal, ra_id, payload):
     if ra["status"] not in {"ASSIGNED", "IN_REVIEW"}:
         raise DomainError(409, "INVALID_STATUS", "Phân công phản biện đã hoàn thành hoặc bị hủy")
 
+    rev_score = None
+    if payload.rubric_items:
+        rev_score = Decimal(str(round(sum(i.score for i in payload.rubric_items), 2)))
+        if rev_score < 0 or rev_score > 10:
+            raise DomainError(
+                422, "INVALID_SCORE", "Tổng điểm phản biện phải nằm trong khoảng 0..10"
+            )
+
     eval_id = uuid4()
     db.execute(
         text(
             """INSERT INTO reviewer_evaluations(
-                id, reviewer_assignment_id, conclusion, comments, rubric_json, submitted_at
+                id, reviewer_assignment_id, conclusion, score, comments, rubric_json, submitted_at
             ) VALUES (
-                :id, :raid, :conc, :comments, CAST(:rubric AS jsonb), now()
+                :id, :raid, :conc, :score, :comments, CAST(:rubric AS jsonb), now()
             )"""
         ),
         {
             "id": eval_id,
             "raid": ra_id,
             "conc": payload.conclusion,
+            "score": rev_score,
             "comments": payload.comments,
-            "rubric": json.dumps({"items": [i.model_dump() for i in payload.rubric_items]}),
+            "rubric": json.dumps(
+                {
+                    "score": str(rev_score) if rev_score is not None else None,
+                    "items": [i.model_dump() for i in payload.rubric_items],
+                }
+            ),
         },
     )
     db.execute(

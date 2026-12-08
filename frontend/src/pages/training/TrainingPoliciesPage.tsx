@@ -15,7 +15,11 @@ export function TrainingPoliciesPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [offeringId, setOfferingId] = useState('');
-  const [weightTt, setWeightTt] = useState('0.4');
+  const [formulaMode, setFormulaMode] = useState<'FOUR_COMPONENT' | 'LEGACY_TWO_STAGE'>('FOUR_COMPONENT');
+  const [weightTt, setWeightTt] = useState('0.3');
+  const [weightAdvisor, setWeightAdvisor] = useState('0.2');
+  const [weightReviewer, setWeightReviewer] = useState('0.1');
+  const [weightCouncil, setWeightCouncil] = useState('0.4');
   const [weightDatn, setWeightDatn] = useState('0.6');
   const [advisorWeight, setAdvisorWeight] = useState('0.4');
   const [councilWeight, setCouncilWeight] = useState('0.6');
@@ -34,28 +38,50 @@ export function TrainingPoliciesPage() {
   const policies = data?.policies ?? [];
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      gradesApi.createPolicy({
+    mutationFn: () => {
+      const commonPolicyJson = {
+        min_pass_tt: Number(minPassTt),
+        min_pass_datn: Number(minPassDatn),
+        min_pass_council: Number(minPassCouncil),
+        min_pass_final: Number(minPassFinal),
+        round_mode: 'ROUND_HALF_UP' as const,
+        digits: 1,
+        required_panel_members: Math.max(3, Number(requiredPanelMembers) || 5),
+        max_redefenses_in_offering: 1,
+        max_weekly_revisions: 3,
+        revision_days: 7,
+        appeal_window_days: Math.max(1, Number(appealWindowDays) || 7),
+        formula_mode: formulaMode,
+      };
+      if (formulaMode === 'FOUR_COMPONENT') {
+        const wTt = Number(weightTt);
+        const wAdv = Number(weightAdvisor);
+        const wRev = Number(weightReviewer);
+        const wCou = Number(weightCouncil);
+        const wDatn = Number((wAdv + wRev + wCou).toFixed(4));
+        return gradesApi.createPolicy({
+          offering_id: offeringId,
+          activate: true,
+          weight_tt: wTt,
+          weight_datn: wDatn,
+          weight_advisor: wAdv,
+          weight_reviewer: wRev,
+          weight_council: wCou,
+          advisor_weight: wDatn > 0 ? Number((wAdv / wDatn).toFixed(4)) : 0,
+          council_weight: wDatn > 0 ? Number(((wRev + wCou) / wDatn).toFixed(4)) : 1,
+          policy_json: commonPolicyJson,
+        });
+      }
+      return gradesApi.createPolicy({
         offering_id: offeringId,
         activate: true,
         weight_tt: Number(weightTt),
         weight_datn: Number(weightDatn),
         advisor_weight: Number(advisorWeight),
         council_weight: Number(councilWeight),
-        policy_json: {
-          min_pass_tt: Number(minPassTt),
-          min_pass_datn: Number(minPassDatn),
-          min_pass_council: Number(minPassCouncil),
-          min_pass_final: Number(minPassFinal),
-          round_mode: 'ROUND_HALF_UP',
-          digits: 1,
-          required_panel_members: Math.max(3, Number(requiredPanelMembers) || 5),
-          max_redefenses_in_offering: 1,
-          max_weekly_revisions: 3,
-          revision_days: 7,
-          appeal_window_days: Math.max(1, Number(appealWindowDays) || 7),
-        },
-      }),
+        policy_json: commonPolicyJson,
+      });
+    },
     onSuccess: () => {
       toast({ title: 'Đã tạo phiên bản chính sách điểm mới', variant: 'success' });
       void queryClient.invalidateQueries({ queryKey: ['academic-offerings'] });
@@ -73,7 +99,7 @@ export function TrainingPoliciesPage() {
       <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/30 p-4 text-xs text-amber-900 dark:text-amber-200">
         <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
         <span>
-          Lưu ý: Tổng trọng số (TT + ĐATN) và (GVHD + Hội đồng) phải bằng 1.0 (100%). Làm tròn chuẩn học vụ <strong>ROUND_HALF_UP</strong> 1 chữ số thập phân ở bước hiển thị cuối cùng.
+          Lưu ý: Mô hình chuẩn ĐH Vinh dùng 4 thành phần <strong>30% Thực tập (A1.1) + 20% GVHD (A1.2) + 10% GVPB (A2.1) + 40% Hội đồng (A2.2) = 1.0 (100%)</strong> (hoặc chế độ Legacy 2 giai đoạn TT + ĐATN). Làm tròn chuẩn học vụ <strong>ROUND_HALF_UP</strong> 1 chữ số thập phân ở bước hiển thị cuối cùng.
         </span>
       </div>
 
@@ -92,14 +118,32 @@ export function TrainingPoliciesPage() {
                   <span className="font-semibold text-sm">Phiên bản v{p.version}</span>
                   <StatusBadge status={p.status} />
                 </div>
-                <p className="tabular-nums">
-                  Tổng kết: <strong>{Math.round(p.weight_tt * 100)}% TT</strong> ({p.credits_tt} TC) +{' '}
-                  <strong>{Math.round(p.weight_datn * 100)}% ĐATN</strong> ({p.credits_datn} TC)
-                </p>
-                <p className="tabular-nums">
-                  ĐATN: <strong>{Math.round(p.advisor_weight * 100)}% GVHD</strong> +{' '}
-                  <strong>{Math.round(p.council_weight * 100)}% Hội đồng</strong>
-                </p>
+                {p.policy_json.formula_mode === 'FOUR_COMPONENT' ||
+                p.weight_reviewer !== undefined ||
+                p.weight_advisor !== undefined ? (
+                  <>
+                    <p className="tabular-nums">
+                      Chuẩn ĐH Vinh (4 thành phần): <strong>{Math.round(p.weight_tt * 100)}% TT</strong> +{' '}
+                      <strong>{Math.round((p.weight_advisor ?? 0.2) * 100)}% GVHD</strong> +{' '}
+                      <strong>{Math.round((p.weight_reviewer ?? 0.1) * 100)}% GVPB</strong> +{' '}
+                      <strong>{Math.round((p.weight_council ?? 0.4) * 100)}% Hội đồng</strong>
+                    </p>
+                    <p className="text-slate-500 tabular-nums">
+                      A1 = 60% TT + 40% GVHD · A2 = 20% GVPB + 80% HĐ · HP = 50% A1 + 50% A2
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="tabular-nums">
+                      Tổng kết (Legacy): <strong>{Math.round(p.weight_tt * 100)}% TT</strong> ({p.credits_tt} TC) +{' '}
+                      <strong>{Math.round(p.weight_datn * 100)}% ĐATN</strong> ({p.credits_datn} TC)
+                    </p>
+                    <p className="tabular-nums">
+                      ĐATN: <strong>{Math.round(p.advisor_weight * 100)}% GVHD</strong> +{' '}
+                      <strong>{Math.round(p.council_weight * 100)}% Hội đồng</strong>
+                    </p>
+                  </>
+                )}
                 <p className="text-slate-500 tabular-nums">
                   Ngưỡng đạt: TT ≥ {p.policy_json.min_pass_tt.toFixed(1)} · ĐATN ≥{' '}
                   {p.policy_json.min_pass_datn.toFixed(1)} · HĐ ≥{' '}
@@ -119,30 +163,70 @@ export function TrainingPoliciesPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <FormField label="Đợt học phần" required><Select value={offeringId} onChange={(e) => setOfferingId(e.target.value)}><option value="">Chọn đợt học phần</option>{data?.offerings.filter(o => !['CLOSED', 'ARCHIVED'].includes(o.status)).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></FormField>
-            <div className="grid grid-cols-2 gap-3">
-              <FormField label="Trọng số Thực tập (0–1)">
-                <Input type="number" step="0.05" value={weightTt} onChange={(e) => setWeightTt(e.target.value)} />
-              </FormField>
-              <FormField label="Trọng số ĐATN (0–1)">
-                <Input type="number" step="0.05" value={weightDatn} onChange={(e) => setWeightDatn(e.target.value)} />
-              </FormField>
-              <FormField label="Trọng số GVHD (0–1)">
-                <Input
-                  type="number"
-                  step="0.05"
-                  value={advisorWeight}
-                  onChange={(e) => setAdvisorWeight(e.target.value)}
-                />
-              </FormField>
-              <FormField label="Trọng số Hội đồng (0–1)">
-                <Input
-                  type="number"
-                  step="0.05"
-                  value={councilWeight}
-                  onChange={(e) => setCouncilWeight(e.target.value)}
-                />
-              </FormField>
-            </div>
+            <FormField label="Chế độ công thức tính điểm">
+              <Select
+                value={formulaMode}
+                onChange={(e) => {
+                  const next = e.target.value as 'FOUR_COMPONENT' | 'LEGACY_TWO_STAGE';
+                  setFormulaMode(next);
+                  if (next === 'FOUR_COMPONENT') {
+                    setWeightTt('0.3');
+                    setWeightAdvisor('0.2');
+                    setWeightReviewer('0.1');
+                    setWeightCouncil('0.4');
+                  } else {
+                    setWeightTt('0.4');
+                    setWeightDatn('0.6');
+                    setAdvisorWeight('0.4');
+                    setCouncilWeight('0.6');
+                  }
+                }}
+              >
+                <option value="FOUR_COMPONENT">Chuẩn ĐH Vinh — 4 thành phần (30% TT / 20% GVHD / 10% GVPB / 40% HĐ)</option>
+                <option value="LEGACY_TWO_STAGE">Legacy — 2 giai đoạn (TT + ĐATN = GVHD + HĐ)</option>
+              </Select>
+            </FormField>
+            {formulaMode === 'FOUR_COMPONENT' ? (
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="A1.1 — Thực tập (0–1)">
+                  <Input type="number" step="0.05" value={weightTt} onChange={(e) => setWeightTt(e.target.value)} />
+                </FormField>
+                <FormField label="A1.2 — GVHD (0–1)">
+                  <Input type="number" step="0.05" value={weightAdvisor} onChange={(e) => setWeightAdvisor(e.target.value)} />
+                </FormField>
+                <FormField label="A2.1 — GVPB (0–1)">
+                  <Input type="number" step="0.05" value={weightReviewer} onChange={(e) => setWeightReviewer(e.target.value)} />
+                </FormField>
+                <FormField label="A2.2 — Hội đồng (0–1)">
+                  <Input type="number" step="0.05" value={weightCouncil} onChange={(e) => setWeightCouncil(e.target.value)} />
+                </FormField>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="Trọng số Thực tập (0–1)">
+                  <Input type="number" step="0.05" value={weightTt} onChange={(e) => setWeightTt(e.target.value)} />
+                </FormField>
+                <FormField label="Trọng số ĐATN (0–1)">
+                  <Input type="number" step="0.05" value={weightDatn} onChange={(e) => setWeightDatn(e.target.value)} />
+                </FormField>
+                <FormField label="Trọng số GVHD (0–1)">
+                  <Input
+                    type="number"
+                    step="0.05"
+                    value={advisorWeight}
+                    onChange={(e) => setAdvisorWeight(e.target.value)}
+                  />
+                </FormField>
+                <FormField label="Trọng số Hội đồng (0–1)">
+                  <Input
+                    type="number"
+                    step="0.05"
+                    value={councilWeight}
+                    onChange={(e) => setCouncilWeight(e.target.value)}
+                  />
+                </FormField>
+              </div>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <FormField label="Ngưỡng đạt TT">
                 <Input

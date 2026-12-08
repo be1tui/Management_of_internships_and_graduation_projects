@@ -67,19 +67,25 @@ export function TrainingGradesPage() {
     },
     {
       key: 'tt_score',
-      header: 'TT (40%)',
+      header: 'TT (A1.1)',
       align: 'right',
       render: (r) => <span className="text-xs tabular-nums">{formatScore(r.tt_score)}</span>,
     },
     {
       key: 'advisor_score',
-      header: 'GVHD',
+      header: 'GVHD (A1.2)',
       align: 'right',
       render: (r) => <span className="text-xs tabular-nums">{formatScore(r.advisor_score)}</span>,
     },
     {
+      key: 'reviewer_score',
+      header: 'GVPB (A2.1)',
+      align: 'right',
+      render: (r) => <span className="text-xs tabular-nums">{formatScore(r.reviewer_score ?? null)}</span>,
+    },
+    {
       key: 'council_score',
-      header: 'Hội đồng',
+      header: 'HĐ (A2.2)',
       align: 'right',
       render: (r) => <span className="text-xs tabular-nums">{formatScore(r.council_score)}</span>,
     },
@@ -88,9 +94,16 @@ export function TrainingGradesPage() {
       header: 'Tổng kết',
       align: 'right',
       render: (r) => (
-        <span className="text-sm font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
-          {formatScore(r.final_display_score)}
-        </span>
+        <div className="text-right">
+          <span className="text-sm font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
+            {formatScore(r.final_display_score)}
+          </span>
+          {r.letter_grade && (
+            <p className="text-[11px] text-slate-500 tabular-nums">
+              {r.letter_grade} · {r.gpa_4?.toFixed(1) ?? '—'}
+            </p>
+          )}
+        </div>
       ),
     },
     {

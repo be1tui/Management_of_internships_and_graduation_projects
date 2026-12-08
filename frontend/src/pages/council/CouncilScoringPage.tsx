@@ -91,8 +91,8 @@ export function CouncilScoringPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Chấm điểm Hội đồng bảo vệ (60% điểm ĐATN)"
-        description="Quy tắc chấm độc lập: Điểm của thành viên khác được ẩn cho tới khi bạn hoàn tất nộp phiếu chấm của mình."
+        title="Chấm điểm Hội đồng bảo vệ (Phiếu A2.2 — Rubric 4)"
+        description="Quy tắc chấm độc lập (Blind Scoring): 5 tiêu chí × 2,0đ (CLO3.2, CLO3.3, CLO4.6–CLO4.8). Điểm thành viên khác chỉ hiển thị sau khi bạn nộp phiếu."
         actions={
           <Select
             value={activeSchedule.id}
@@ -121,7 +121,13 @@ export function CouncilScoringPage() {
             <StatusBadge status={activeSchedule.status} />
           </CardHeader>
           <CardContent className="space-y-4">
-            <RubricForm items={rubric} onChange={setRubric} readOnly={isScoreLocked} />
+            <RubricForm
+              items={rubric}
+              onChange={setRubric}
+              readOnly={isScoreLocked}
+              showLevelGuide
+              title="Phiếu A2.2 — Rubric 4 Hội đồng bảo vệ (5 × 2,0đ = 10,0đ)"
+            />
             <FormField label="Nhận xét & Câu hỏi phản biện tại Hội đồng" required>
               <Textarea
                 rows={4}

@@ -229,6 +229,63 @@ export function FacultyInternshipGradesPage() {
                     <p>Điểm do DN liên kết gửi: {formatScore(selected.company_evaluation.score)} · Người đánh giá: {selected.company_evaluation.evaluator_name ?? '—'}</p>
                   )}
                   {selected.company_evaluation.status === 'VERIFIED' && <p>Điểm trên phiếu đã đối chiếu: {formatScore(selected.company_evaluation.score)} · Người đánh giá: {selected.company_evaluation.evaluator_name}</p>}
+                  {(() => {
+                    const rj = selected.company_evaluation?.rubric_json as
+                      | {
+                          items?: Array<{
+                            criterion_code?: string;
+                            criterion?: string;
+                            label?: string;
+                            max_score?: number;
+                            score?: number;
+                            achieved?: boolean;
+                            clo_required?: boolean;
+                          }>;
+                          outstanding_achievements?: string;
+                          limitations?: string;
+                        }
+                      | undefined;
+                    const items = rj?.items ?? [];
+                    if (!items.length && !rj?.outstanding_achievements && !rj?.limitations) return null;
+                    return (
+                      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-2.5 space-y-1.5 text-xs">
+                        {items.length > 0 && (
+                          <>
+                            <p className="font-semibold text-slate-700 dark:text-slate-200">
+                              Chi tiết phiếu chấm A1.1 ({items.filter((it) => it.achieved || Number(it.score ?? 0) > 0).length}/{items.length} tiêu chí đạt)
+                            </p>
+                            <ul className="space-y-1 max-h-40 overflow-y-auto pr-1">
+                              {items.map((it, idx) => {
+                                const passedItem = Boolean(it.achieved) || Number(it.score ?? 0) > 0;
+                                return (
+                                  <li key={`${it.criterion_code ?? idx}-${idx}`} className="flex items-center justify-between gap-2">
+                                    <span className="text-slate-600 dark:text-slate-300">
+                                      {it.criterion_code ? `[${it.criterion_code}] ` : ''}
+                                      {it.criterion ?? it.label ?? `Tiêu chí ${idx + 1}`}
+                                      {it.clo_required ? ' (*)' : ''}
+                                    </span>
+                                    <span className={passedItem ? 'font-medium text-emerald-600 dark:text-emerald-400 shrink-0' : 'font-medium text-rose-600 dark:text-rose-400 shrink-0'}>
+                                      {passedItem ? `Đạt (${it.score ?? it.max_score ?? 1})` : 'Không đạt (0)'}
+                                    </span>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </>
+                        )}
+                        {rj?.outstanding_achievements && (
+                          <p className="text-slate-600 dark:text-slate-300">
+                            <strong>Thành tích nổi bật:</strong> {rj.outstanding_achievements}
+                          </p>
+                        )}
+                        {rj?.limitations && (
+                          <p className="text-slate-600 dark:text-slate-300">
+                            <strong>Hạn chế đáng lưu ý:</strong> {rj.limitations}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {(selected.source === 'EXTERNAL' || selected.source === 'PARTNER') &&
                   selected.submission?.status === 'VERIFIED' &&
                   (selected.company_evaluation.status === 'PENDING' ||
