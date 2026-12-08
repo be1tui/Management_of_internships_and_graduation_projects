@@ -17,7 +17,7 @@ def _panel_dto(db, row):
     data = dict(row)
     members = db.execute(
         text(
-            """SELECT pm.*, sp.full_name, sp.staff_code
+            """SELECT pm.*, sp.full_name, sp.full_name AS staff_name, sp.staff_code
             FROM panel_members pm
             JOIN staff_profiles sp ON sp.user_id = pm.staff_id
             WHERE pm.panel_id = :pid
@@ -56,8 +56,15 @@ def list_panels(db, principal, page):
         cond = faculty_scope("o")
     elif principal.has_role("PANEL"):
         cond = "EXISTS(SELECT 1 FROM panel_members pm WHERE pm.panel_id=dp.id AND pm.staff_id=:actor AND pm.active=true)"
+    elif principal.has_role("STUDENT"):
+        cond = """EXISTS(
+            SELECT 1 FROM defense_schedules ds
+            JOIN thesis_assignments ta ON ta.id=ds.assignment_id
+            JOIN course_enrollments ce ON ce.id=ta.enrollment_id
+            WHERE ds.panel_id=dp.id AND ce.student_id=:actor
+        )"""
     else:
-        raise DomainError(403, "FORBIDDEN", "Cần vai trò Khoa hoặc Thành viên hội đồng")
+        raise DomainError(403, "FORBIDDEN", "Cần vai trò Khoa, Thành viên hội đồng hoặc Sinh viên")
 
     total = db.scalar(
         text(
@@ -206,10 +213,13 @@ SELECT ds.*,
     ra.reviewer_id,
     rev.full_name reviewer_name,
     dm.id minutes_id,
+    dm.created_by minutes_created_by,
     dm.conclusion minutes_conclusion,
+    dm.attendance_json minutes_attendance_json,
     dm.notes minutes_notes,
     dm.signed_file_id minutes_signed_file_id,
-    dm.confirmed_at minutes_confirmed_at
+    dm.confirmed_at minutes_confirmed_at,
+    dm.confirmed_by minutes_confirmed_by
 FROM defense_schedules ds
 JOIN defense_panels dp ON dp.id = ds.panel_id
 JOIN course_offerings o ON o.id = dp.offering_id
@@ -275,6 +285,20 @@ def _schedule_dto(db, row):
     for s in scores:
         s["rubric_items"] = items_by_score.get(s["id"], [])
     data["scores"] = scores
+    if data.get("minutes_id") is not None:
+        data["minutes"] = {
+            "id": data["minutes_id"],
+            "schedule_id": data["id"],
+            "created_by": data.get("minutes_created_by"),
+            "signed_file_id": data.get("minutes_signed_file_id"),
+            "conclusion": data.get("minutes_conclusion"),
+            "attendance_json": data.get("minutes_attendance_json") or {},
+            "notes": data.get("minutes_notes") or "",
+            "confirmed_at": data.get("minutes_confirmed_at"),
+            "confirmed_by": data.get("minutes_confirmed_by"),
+        }
+    else:
+        data["minutes"] = None
     return data
 
 

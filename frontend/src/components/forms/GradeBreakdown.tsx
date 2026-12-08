@@ -35,6 +35,14 @@ export function GradeBreakdown({ grade }: { grade: FinalGrade | null }) {
   const wRev = Math.round((grade.policy_snapshot.weight_reviewer ?? 0.1) * 100);
   const wCou = Math.round((grade.policy_snapshot.weight_council ?? grade.policy_snapshot.council_weight ?? 0.4) * 100);
 
+  const rawSnapshot = (grade.policy_snapshot ?? {}) as {
+    min_pass_final?: number;
+    policy_json?: { min_pass_final?: number };
+  };
+  const minPassFinal = Number(
+    rawSnapshot.min_pass_final ?? rawSnapshot.policy_json?.min_pass_final ?? 5.0,
+  );
+
   return (
     <Card>
       <CardHeader>
@@ -106,14 +114,15 @@ export function GradeBreakdown({ grade }: { grade: FinalGrade | null }) {
             </p>
             {grade.letter_grade && (
               <p className="mt-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 tabular-nums">
-                Điểm chữ: {grade.letter_grade} · GPA {grade.gpa_4?.toFixed(1) ?? '—'}
+                Điểm chữ: {grade.letter_grade} · GPA{' '}
+                {grade.gpa_4 != null ? Number(grade.gpa_4).toFixed(1) : '—'}
               </p>
             )}
             <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
               {grade.final_display_score === null
                 ? 'Thiếu điểm thành phần'
                 : grade.passed
-                  ? `Đạt (ngưỡng ≥ ${grade.policy_snapshot.min_pass_final.toFixed(1)})`
+                  ? `Đạt (ngưỡng ≥ ${minPassFinal.toFixed(1)})`
                   : 'Không đạt ngưỡng'}
             </p>
           </div>

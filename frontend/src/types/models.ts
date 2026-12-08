@@ -672,6 +672,7 @@ export interface PanelMember {
   panel_id: string;
   staff_id: string;
   staff_name: string;
+  full_name?: string;
   staff_code: string;
   role: PanelMemberRole;
   required_flag: boolean;

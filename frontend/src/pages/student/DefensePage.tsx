@@ -107,13 +107,15 @@ export function DefensePage() {
                             key={m.id}
                             className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2"
                           >
-                            <span className="font-medium">{m.staff_name}</span>
+                            <span className="font-medium">{m.staff_name || m.full_name}</span>
                             <span className="text-slate-500">
                               {m.role === 'CHAIR'
                                 ? 'Chủ tịch HĐ'
                                 : m.role === 'SECRETARY'
                                   ? 'Thư ký'
-                                  : 'Ủy viên'}
+                                  : m.role === 'REVIEWER'
+                                    ? 'Ủy viên - Phản biện'
+                                    : 'Ủy viên'}
                             </span>
                           </li>
                         ))}

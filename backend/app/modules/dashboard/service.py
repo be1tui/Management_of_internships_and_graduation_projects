@@ -3,6 +3,7 @@
 from sqlalchemy import text
 
 from app.core.exceptions import DomainError
+from app.modules.grades.service import _published_grade_read
 from app.modules.internships.external_service import faculty_scope
 
 
@@ -269,7 +270,7 @@ def _student_dashboard(db, principal):
             "weekly_reports": weekly_reports,
             "defense_schedule": dict(defense_schedule) if defense_schedule else None,
         },
-        "grade": dict(published_grade) if published_grade else None,
+        "grade": _published_grade_read(published_grade) if published_grade else None,
     }
 
 

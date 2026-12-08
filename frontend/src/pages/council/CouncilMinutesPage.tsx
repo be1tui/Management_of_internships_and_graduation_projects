@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, FileText, Lock } from 'lucide-react';
 import { defensesApi } from '../../features/defenses/api';
+import { extractApiErrorMessage } from '../../lib/api-client';
 import { useToast } from '../../hooks/use-toast';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -55,6 +56,9 @@ export function CouncilMinutesPage() {
       toast({ title: 'Đã lưu biên bản bảo vệ', variant: 'success' });
       void queryClient.invalidateQueries({ queryKey: ['defense-schedules'] });
     },
+    onError: (err) => {
+      toast({ title: extractApiErrorMessage(err), variant: 'error' });
+    },
   });
 
   const closeMutation = useMutation({
@@ -83,7 +87,9 @@ export function CouncilMinutesPage() {
 
   const panel = panels.find((p) => p.id === activeSchedule.panel_id);
   const requiredCount = panel?.members.filter((m) => m.required_flag).length ?? 3;
-  const hasQuorum = activeSchedule.scores.length >= requiredCount;
+  const confirmedCount = activeSchedule.scores.filter((s) => s.status === 'CONFIRMED').length;
+  const hasQuorum =
+    confirmedCount >= requiredCount || activeSchedule.minutes?.conclusion === 'POSTPONED';
 
   return (
     <div className="space-y-6">
@@ -113,7 +119,7 @@ export function CouncilMinutesPage() {
               Biên bản bảo vệ: {activeSchedule.student_name} ({activeSchedule.student_code})
             </h2>
             <p className="text-xs text-slate-500">
-              {activeSchedule.topic_title} · Quorum: {activeSchedule.scores.length}/{requiredCount} thành viên bắt buộc
+              {activeSchedule.topic_title} · Quorum đã xác nhận: {confirmedCount}/{requiredCount} thành viên bắt buộc
             </p>
           </div>
           <StatusBadge status={activeSchedule.status} />
@@ -159,7 +165,7 @@ export function CouncilMinutesPage() {
               onClick={() => setConfirmClose(true)}
             >
               <Lock className="h-4 w-4" />
-              Chốt phiên bảo vệ (Quorum {activeSchedule.scores.length}/{requiredCount})
+              Chốt phiên bảo vệ (Quorum {confirmedCount}/{requiredCount})
             </Button>
           </div>
         </CardContent>
