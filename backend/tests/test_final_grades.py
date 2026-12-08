@@ -132,13 +132,14 @@ def test_final_grade_recalculate_and_lifecycle(client, db, create_user, school):
         {"pid": placement_id, "ceid": comp_eval_id, "uid": training_id, "ts": now()},
     )
 
+    panel_member3 = create_user("LECTURER")
     db.execute(
         text(
             """INSERT INTO staff_profiles(user_id, staff_code, faculty_id)
-            VALUES(:u1, 'STF_FG1', :fid), (:u2, 'STF_FG2', :fid)
+            VALUES(:u1, 'STF_FG1', :fid), (:u2, 'STF_FG2', :fid), (:u3, 'STF_FG3', :fid)
             ON CONFLICT (user_id) DO NOTHING"""
         ),
-        {"u1": advisor_id, "u2": training_id, "fid": school["faculties"][0]["id"]},
+        {"u1": advisor_id, "u2": training_id, "u3": panel_member3["id"], "fid": school["faculties"][0]["id"]},
     )
     topic_id = db.scalar(
         text(
@@ -191,6 +192,13 @@ def test_final_grade_recalculate_and_lifecycle(client, db, create_user, school):
         ),
         {"pid": panel_id, "uid": training_id},
     )
+    m3 = db.scalar(
+        text(
+            """INSERT INTO panel_members(panel_id, staff_id, role)
+            VALUES(:pid, :uid, 'SECRETARY') RETURNING id"""
+        ),
+        {"pid": panel_id, "uid": panel_member3["id"]},
+    )
     sched_id = db.scalar(
         text(
             """INSERT INTO defense_schedules(
@@ -202,9 +210,9 @@ def test_final_grade_recalculate_and_lifecycle(client, db, create_user, school):
     db.execute(
         text(
             """INSERT INTO council_scores(schedule_id, member_id, final_score, status, submitted_at)
-            VALUES(:sid, :m1, 8.0, 'CONFIRMED', :ts), (:sid, :m2, 9.0, 'CONFIRMED', :ts)"""
+            VALUES(:sid, :m1, 8.0, 'CONFIRMED', :ts), (:sid, :m2, 8.5, 'CONFIRMED', :ts), (:sid, :m3, 9.0, 'CONFIRMED', :ts)"""
         ),
-        {"sid": sched_id, "m1": m1, "m2": m2, "ts": now()},
+        {"sid": sched_id, "m1": m1, "m2": m2, "m3": m3, "ts": now()},
     )
     db.commit()
 

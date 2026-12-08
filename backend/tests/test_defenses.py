@@ -44,12 +44,13 @@ def test_defense_panel_schedule_conflict_scores_minutes_and_close(
     student = assigned_setup["student"]
     fac_id = assigned_setup["school"]["faculties"][0]["id"]
 
-    # Create 2 PANEL members and 1 outsider PANEL member
+    # Create 3 PANEL members and 1 outsider PANEL member
     chair = create_user("PANEL", faculty=fac_id)
     secretary = create_user("PANEL", faculty=fac_id)
+    member3 = create_user("PANEL", faculty=fac_id)
     outsider = create_user("PANEL", faculty=fac_id)
     login(client, assigned_setup["school"]["trainer"])
-    for idx, u in enumerate((chair, secretary, outsider), start=1):
+    for idx, u in enumerate((chair, secretary, member3, outsider), start=1):
         post(
             client,
             "staff",
@@ -62,7 +63,7 @@ def test_defense_panel_schedule_conflict_scores_minutes_and_close(
             },
         )
 
-    # Create panel
+    # Create 3-member panel (meets default Gate 2 required_panel_members=3)
     login(client, faculty)
     now_dt = datetime.now(timezone.utc) + timedelta(days=3)
     panel_res = client.post(
@@ -74,6 +75,7 @@ def test_defense_panel_schedule_conflict_scores_minutes_and_close(
             "member_ids": [
                 {"staff_id": str(chair["id"]), "role": "CHAIR"},
                 {"staff_id": str(secretary["id"]), "role": "SECRETARY"},
+                {"staff_id": str(member3["id"]), "role": "MEMBER"},
             ],
         },
     )
@@ -95,7 +97,44 @@ def test_defense_panel_schedule_conflict_scores_minutes_and_close(
     )
     assert not_ready.status_code == 409 and not_ready.json()["error"]["code"] == "NOT_DEFENSE_READY"
 
-    # Advisor marks assignment READY
+    # Advisor marks assignment READY after seeding Gate 1 prerequisites
+    eid = assigned_setup["enrollment_id"]
+    oid = assigned_setup["offering_id"]
+    fid = assigned_setup["ev_file"]["id"]
+    db.execute(text("UPDATE course_offerings SET reviewer_required = false WHERE id = :oid"), {"oid": oid})
+    ent_id = db.scalar(
+        text("INSERT INTO enterprises(legal_name, tax_code, address, status) VALUES('DEF Corp', '0109922334', 'HN', 'ACTIVE') RETURNING id")
+    )
+    req_id = db.scalar(
+        text("INSERT INTO external_company_requests(enrollment_id, enterprise_id, evidence_file_id, status) VALUES(:eid, :cid, :fid, 'APPROVED') RETURNING id"),
+        {"eid": eid, "cid": ent_id, "fid": fid},
+    )
+    pid = db.scalar(
+        text(
+            """INSERT INTO internship_placements(
+                enrollment_id, enterprise_id, source, request_id, start_date, end_date, status, faculty_approved_by, faculty_approved_at
+            ) VALUES(:eid, :cid, 'EXTERNAL', :rid, CURRENT_DATE, CURRENT_DATE + 30, 'ACTIVE', :uid, now()) RETURNING id"""
+        ),
+        {"eid": eid, "cid": ent_id, "rid": req_id, "uid": faculty["id"]},
+    )
+    ceid = db.scalar(
+        text("INSERT INTO company_evaluations(placement_id, score, signed_file_id, status, verified_by, verified_at) VALUES(:pid, 8.5, :fid, 'VERIFIED', :uid, now()) RETURNING id"),
+        {"pid": pid, "fid": fid, "uid": faculty["id"]},
+    )
+    db.execute(
+        text("INSERT INTO internship_grades(placement_id, company_evaluation_id, score, approver_id, status, approved_at) VALUES(:pid, :ceid, 8.5, :uid, 'APPROVED', now())"),
+        {"pid": pid, "ceid": ceid, "uid": faculty["id"]},
+    )
+    db.execute(
+        text("INSERT INTO thesis_submissions(assignment_id, status, verified_by, verified_at) VALUES(:aid, 'VERIFIED', :uid, now())"),
+        {"aid": aid, "uid": faculty["id"]},
+    )
+    db.execute(
+        text("INSERT INTO advisor_evaluations(assignment_id, evaluator_id, score, rubric_json, defense_recommendation, status, submitted_at) VALUES(:aid, :uid, 9.0, '{}'::jsonb, 'READY', 'SUBMITTED', now())"),
+        {"aid": aid, "uid": adv1["id"]},
+    )
+    db.commit()
+
     login(client, adv1)
     assert (
         client.patch(
@@ -185,6 +224,23 @@ def test_defense_panel_schedule_conflict_scores_minutes_and_close(
     assert client.get(f"/api/v1/files/{min_file['id']}/download").status_code == 200
     login(client, outsider)
     assert client.get(f"/api/v1/files/{min_file['id']}/download").status_code == 404
+
+    # Cannot close session yet if only 1/3 members confirmed (Gate 2)
+    login(client, chair)
+    assert client.patch(f"{BASE}/schedules/{sched_id}/close").status_code == 409
+
+    # Secretary and Member 3 confirm scores (total 3/3 confirmed)
+    for scorer in (secretary, member3):
+        login(client, scorer)
+        sc2 = client.post(
+            f"{BASE}/schedules/{sched_id}/scores",
+            json={
+                "rubric_items": [{"criterion": "Tổng hợp", "max_score": 10, "score": 9.0}],
+                "notes": "Thống nhất đạt",
+                "confirm": True,
+            },
+        )
+        assert sc2.status_code == 201
 
     # Close session
     login(client, chair)

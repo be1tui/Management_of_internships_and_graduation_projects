@@ -49,6 +49,24 @@ def list_advisors(
     return {"data": proposal_service.list_advisors(db, principal)}
 
 
+@router.get("/thesis/staff")
+def list_staff_by_role(
+    role: Literal["ADVISOR", "REVIEWER", "PANEL"] = Query("ADVISOR"),
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": proposal_service.list_staff_by_role(db, principal, role)}
+
+
+@router.get("/thesis/faculty-review-board")
+def faculty_review_board(
+    offering_id: UUID | None = Query(None),
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": submission_service.list_faculty_review_board(db, principal, offering_id)}
+
+
 @router.get("/thesis/proposals")
 def list_proposals(
     page: Annotated[Page, Query()],

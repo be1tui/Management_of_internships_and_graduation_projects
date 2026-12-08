@@ -193,6 +193,82 @@ def reassign_advisor(db, principal, assignment_id, payload):
     return result
 
 
+def evaluate_defense_gate(db, assignment_id, enrollment_id, offering_id):
+    internship_approved = bool(
+        db.scalar(
+            text(
+                """SELECT EXISTS(
+                    SELECT 1 FROM internship_grades ig
+                    JOIN internship_placements ip ON ip.id=ig.placement_id
+                    WHERE ip.enrollment_id=:eid AND ig.status='APPROVED'
+                )"""
+            ),
+            {"eid": enrollment_id},
+        )
+    )
+    final_submission_verified = bool(
+        db.scalar(
+            text(
+                "SELECT EXISTS(SELECT 1 FROM thesis_submissions WHERE assignment_id=:aid AND status='VERIFIED')"
+            ),
+            {"aid": assignment_id},
+        )
+    )
+    advisor_ready = bool(
+        db.scalar(
+            text(
+                """SELECT EXISTS(
+                    SELECT 1 FROM advisor_evaluations
+                    WHERE assignment_id=:aid AND status='SUBMITTED' AND defense_recommendation='READY'
+                )"""
+            ),
+            {"aid": assignment_id},
+        )
+    )
+    reviewer_required = bool(
+        db.scalar(
+            text("SELECT COALESCE(reviewer_required, FALSE) FROM course_offerings WHERE id=:oid"),
+            {"oid": offering_id},
+        )
+    )
+    reviewer_accepted = (
+        True
+        if not reviewer_required
+        else bool(
+            db.scalar(
+                text(
+                    """SELECT EXISTS(
+                        SELECT 1 FROM reviewer_assignments ra
+                        JOIN reviewer_evaluations re ON re.reviewer_assignment_id=ra.id
+                        WHERE ra.assignment_id=:aid AND ra.status='COMPLETED' AND re.conclusion='ACCEPT'
+                    )"""
+                ),
+                {"aid": assignment_id},
+            )
+        )
+    )
+
+    missing_reasons: list[str] = []
+    if not internship_approved:
+        missing_reasons.append("Chưa có điểm Thực tập được Khoa phê duyệt (APPROVED)")
+    if not final_submission_verified:
+        missing_reasons.append("Chưa xác minh hồ sơ ĐATN cuối kỳ (VERIFIED)")
+    if not advisor_ready:
+        missing_reasons.append("GVHD chưa nộp phiếu đánh giá A1.2 đồng ý cho bảo vệ (READY)")
+    if reviewer_required and not reviewer_accepted:
+        missing_reasons.append("GVPB chưa nộp phiếu phản biện A2.1 đồng ý cho bảo vệ (ACCEPT)")
+
+    return {
+        "internship_approved": internship_approved,
+        "final_submission_verified": final_submission_verified,
+        "advisor_ready": advisor_ready,
+        "reviewer_required": reviewer_required,
+        "reviewer_accepted": reviewer_accepted,
+        "all_passed": len(missing_reasons) == 0,
+        "missing_reasons": missing_reasons,
+    }
+
+
 def set_defense_eligibility(db, principal, assignment_id, payload):
     lock_actor(db, principal)
     before = get_assignment(db, assignment_id, lock=True)
@@ -219,6 +295,18 @@ def set_defense_eligibility(db, principal, assignment_id, payload):
         raise DomainError(
             409, "INVALID_STATUS", "Chỉ xét điều kiện bảo vệ cho phân công đang ACTIVE"
         )
+
+    if payload.defense_eligibility == "READY":
+        gate = evaluate_defense_gate(
+            db, assignment_id, before["enrollment_id"], before["offering_id"]
+        )
+        if not gate["all_passed"]:
+            raise DomainError(
+                409,
+                "DEFENSE_PREREQUISITES_NOT_MET",
+                "; ".join(gate["missing_reasons"]),
+                details={"gate_checks": gate},
+            )
 
     db.execute(
         text(

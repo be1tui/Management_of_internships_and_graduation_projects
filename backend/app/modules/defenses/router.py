@@ -19,6 +19,14 @@ from app.modules.defenses.schemas import (
 router = APIRouter(prefix="/api/v1/defense", tags=["defense"])
 
 
+@router.get("/offerings")
+def list_offerings(
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.list_offerings(db, principal)}
+
+
 @router.get("/panels")
 def list_panels(
     page: Annotated[Page, Query()],

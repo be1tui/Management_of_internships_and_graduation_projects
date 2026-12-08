@@ -171,7 +171,7 @@ def test_assignment_reassign_weekly_versions_review_and_eligibility(client, db, 
     cal = client.get(f"{BASE}/assignments/{aid}/weekly-calendar").json()["data"]
     assert len(cal) == 1 and len(cal[0]["reviews"]) == 1
 
-    # Defense eligibility: student forbidden, advisor2 sets READY
+    # Defense eligibility: student forbidden; advisor2 blocked until Gate 1 prerequisites pass; then READY succeeds
     assert (
         client.patch(
             f"{BASE}/assignments/{aid}/defense-eligibility",
@@ -180,6 +180,50 @@ def test_assignment_reassign_weekly_versions_review_and_eligibility(client, db, 
         == 403
     )
     login(client, adv2)
+    blocked = client.patch(
+        f"{BASE}/assignments/{aid}/defense-eligibility",
+        json={"defense_eligibility": "READY", "reason": "Chưa đủ điều kiện Gate 1"},
+    )
+    assert blocked.status_code == 409 and blocked.json()["error"]["code"] == "DEFENSE_PREREQUISITES_NOT_MET"
+
+    # Seed Gate 1 prerequisites (APPROVED TT grade, VERIFIED submission, advisor evaluation READY)
+    ent_id = db.scalar(
+        text("INSERT INTO enterprises(legal_name, tax_code, address, status) VALUES('TW Corp', '0109911223', 'HN', 'ACTIVE') RETURNING id")
+    )
+    eid = assigned_setup["enrollment_id"]
+    fid = assigned_setup["ev_file"]["id"]
+    oid = assigned_setup["offering_id"]
+    db.execute(text("UPDATE course_offerings SET reviewer_required = false WHERE id = :oid"), {"oid": oid})
+    req_id = db.scalar(
+        text("INSERT INTO external_company_requests(enrollment_id, enterprise_id, evidence_file_id, status) VALUES(:eid, :cid, :fid, 'APPROVED') RETURNING id"),
+        {"eid": eid, "cid": ent_id, "fid": fid},
+    )
+    pid = db.scalar(
+        text(
+            """INSERT INTO internship_placements(
+                enrollment_id, enterprise_id, source, request_id, start_date, end_date, status, faculty_approved_by, faculty_approved_at
+            ) VALUES(:eid, :cid, 'EXTERNAL', :rid, CURRENT_DATE, CURRENT_DATE + 30, 'ACTIVE', :uid, now()) RETURNING id"""
+        ),
+        {"eid": eid, "cid": ent_id, "rid": req_id, "uid": assigned_setup["faculty"]["id"]},
+    )
+    ceid = db.scalar(
+        text("INSERT INTO company_evaluations(placement_id, score, signed_file_id, status, verified_by, verified_at) VALUES(:pid, 8.5, :fid, 'VERIFIED', :uid, now()) RETURNING id"),
+        {"pid": pid, "fid": fid, "uid": assigned_setup["faculty"]["id"]},
+    )
+    db.execute(
+        text("INSERT INTO internship_grades(placement_id, company_evaluation_id, score, approver_id, status, approved_at) VALUES(:pid, :ceid, 8.5, :uid, 'APPROVED', now())"),
+        {"pid": pid, "ceid": ceid, "uid": assigned_setup["faculty"]["id"]},
+    )
+    db.execute(
+        text("INSERT INTO thesis_submissions(assignment_id, status, verified_by, verified_at) VALUES(:aid, 'VERIFIED', :uid, now())"),
+        {"aid": aid, "uid": assigned_setup["faculty"]["id"]},
+    )
+    db.execute(
+        text("INSERT INTO advisor_evaluations(assignment_id, evaluator_id, score, rubric_json, defense_recommendation, status, submitted_at) VALUES(:aid, :uid, 8.5, '{}'::jsonb, 'READY', 'SUBMITTED', now())"),
+        {"aid": aid, "uid": adv2["id"]},
+    )
+    db.commit()
+
     elig = client.patch(
         f"{BASE}/assignments/{aid}/defense-eligibility",
         json={"defense_eligibility": "READY", "reason": "Sinh viên hoàn thành tốt các mốc tuần"},

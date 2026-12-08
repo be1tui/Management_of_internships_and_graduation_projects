@@ -28,6 +28,25 @@ def _panel_dto(db, row):
     return data
 
 
+def list_offerings(db, principal):
+    if not (principal.has_role("FACULTY") or principal.has_role("TRAINING")):
+        raise DomainError(403, "FORBIDDEN", "Cần vai trò Khoa hoặc Đào tạo")
+    params = {"actor": principal.user_id}
+    scope_cond = "1=1" if principal.has_role("TRAINING") else faculty_scope("o")
+    rows = db.execute(
+        text(
+            f"""SELECT o.id, o.name, o.status, o.faculty_id, o.start_at, o.end_at,
+                o.reviewer_required, f.name AS faculty_name
+            FROM course_offerings o
+            JOIN faculties f ON f.id = o.faculty_id
+            WHERE {scope_cond} AND o.status NOT IN ('ARCHIVED')
+            ORDER BY o.start_at DESC, o.name"""
+        ),
+        params,
+    ).mappings()
+    return [dict(r) for r in rows]
+
+
 def list_panels(db, principal, page):
     if not principal.roles:
         raise DomainError(403, "FORBIDDEN", "Cần vai trò hợp lệ")
@@ -183,6 +202,8 @@ SELECT ds.*,
     sp.full_name student_name,
     t.title topic_title,
     ta.advisor_id,
+    ra.reviewer_id,
+    rev.full_name reviewer_name,
     dm.id minutes_id,
     dm.conclusion minutes_conclusion,
     dm.notes minutes_notes,
@@ -195,6 +216,14 @@ JOIN thesis_assignments ta ON ta.id = ds.assignment_id
 JOIN course_enrollments ce ON ce.id = ta.enrollment_id
 JOIN student_profiles sp ON sp.user_id = ce.student_id
 JOIN thesis_topics t ON t.id = ta.topic_id
+LEFT JOIN LATERAL (
+    SELECT ra2.reviewer_id
+    FROM reviewer_assignments ra2
+    WHERE ra2.assignment_id = ta.id AND ra2.status <> 'CANCELLED'
+    ORDER BY ra2.assigned_at DESC, ra2.id DESC
+    LIMIT 1
+) ra ON TRUE
+LEFT JOIN staff_profiles rev ON rev.user_id = ra.reviewer_id
 LEFT JOIN defense_minutes dm ON dm.schedule_id = ds.id
 """
 
@@ -302,6 +331,110 @@ def list_schedules(db, principal, scope, page):
     return [_schedule_dto(db, r) for r in rows], total
 
 
+def _check_schedule_conflicts(
+    db,
+    *,
+    panel_id,
+    assignment_id,
+    student_id,
+    advisor_id,
+    start_at,
+    end_at,
+    room: str,
+    exclude_schedule_id=None,
+):
+    base_params = {
+        "pid": panel_id,
+        "aid": assignment_id,
+        "sid": student_id,
+        "room": room,
+        "start_at": start_at,
+        "end_at": end_at,
+        "excl": exclude_schedule_id,
+    }
+    if db.scalar(
+        text(
+            """SELECT EXISTS(
+                SELECT 1 FROM defense_schedules ds
+                WHERE ds.room = :room
+                  AND ds.status <> 'CANCELLED'
+                  AND ds.id IS DISTINCT FROM :excl
+                  AND ds.start_at < :end_at AND ds.end_at > :start_at
+            )"""
+        ),
+        base_params,
+    ):
+        raise DomainError(409, "SCHEDULE_CONFLICT", "Trùng phòng bảo vệ trong khung giờ này")
+
+    if db.scalar(
+        text(
+            """SELECT EXISTS(
+                SELECT 1 FROM defense_schedules ds
+                JOIN thesis_assignments ta ON ta.id = ds.assignment_id
+                JOIN course_enrollments ce ON ce.id = ta.enrollment_id
+                WHERE ce.student_id = :sid
+                  AND ds.status <> 'CANCELLED'
+                  AND ds.id IS DISTINCT FROM :excl
+                  AND ds.start_at < :end_at AND ds.end_at > :start_at
+            )"""
+        ),
+        base_params,
+    ):
+        raise DomainError(409, "SCHEDULE_CONFLICT", "Sinh viên đã có lịch bảo vệ trùng khung giờ")
+
+    if db.scalar(
+        text(
+            """SELECT EXISTS(
+                SELECT 1 FROM defense_schedules ds
+                JOIN panel_members pm_other ON pm_other.panel_id = ds.panel_id AND pm_other.active = true
+                JOIN panel_members pm_cur ON pm_cur.staff_id = pm_other.staff_id
+                     AND pm_cur.panel_id = :pid AND pm_cur.active = true
+                WHERE ds.status <> 'CANCELLED'
+                  AND ds.id IS DISTINCT FROM :excl
+                  AND ds.start_at < :end_at AND ds.end_at > :start_at
+            )"""
+        ),
+        base_params,
+    ):
+        raise DomainError(
+            409, "SCHEDULE_CONFLICT", "Thành viên hội đồng bị trùng lịch bảo vệ khác"
+        )
+
+    reviewer_id = db.scalar(
+        text(
+            """SELECT reviewer_id FROM reviewer_assignments
+            WHERE assignment_id = :aid AND status <> 'CANCELLED'
+            ORDER BY assigned_at DESC, id DESC LIMIT 1"""
+        ),
+        {"aid": assignment_id},
+    )
+    related_staff = [uid for uid in (advisor_id, reviewer_id) if uid is not None]
+    if related_staff and db.scalar(
+        text(
+            """SELECT EXISTS(
+                SELECT 1 FROM defense_schedules ds
+                JOIN thesis_assignments ta2 ON ta2.id = ds.assignment_id
+                LEFT JOIN reviewer_assignments ra2 ON ra2.assignment_id = ta2.id AND ra2.status <> 'CANCELLED'
+                WHERE ds.status <> 'CANCELLED'
+                  AND ds.id IS DISTINCT FROM :excl
+                  AND ds.start_at < :end_at AND ds.end_at > :start_at
+                  AND (
+                      ta2.advisor_id = ANY(:sids)
+                      OR ra2.reviewer_id = ANY(:sids)
+                      OR EXISTS(
+                          SELECT 1 FROM panel_members pm2
+                          WHERE pm2.panel_id = ds.panel_id AND pm2.active = true AND pm2.staff_id = ANY(:sids)
+                      )
+                  )
+            )"""
+        ),
+        {**base_params, "sids": related_staff},
+    ):
+        raise DomainError(
+            409, "SCHEDULE_CONFLICT", "GVHD hoặc GVPB của đề tài bị trùng lịch bảo vệ khác"
+        )
+
+
 def create_schedule(db, principal, payload):
     lock_actor(db, principal)
     if not principal.has_role("FACULTY"):
@@ -341,6 +474,21 @@ def create_schedule(db, principal, payload):
             "NOT_DEFENSE_READY",
             "Đề tài phải ở trạng thái ACTIVE và đủ điều kiện bảo vệ (READY)",
         )
+
+    student_id = db.scalar(
+        text("SELECT student_id FROM course_enrollments WHERE id=:eid"),
+        {"eid": assignment["enrollment_id"]},
+    )
+    _check_schedule_conflicts(
+        db,
+        panel_id=payload.panel_id,
+        assignment_id=payload.assignment_id,
+        student_id=student_id,
+        advisor_id=assignment["advisor_id"],
+        start_at=payload.start_at,
+        end_at=payload.end_at,
+        room=payload.room,
+    )
 
     attempt_no = (
         db.scalar(
@@ -402,6 +550,19 @@ def reschedule(db, principal, schedule_id, payload):
         raise DomainError(404, "NOT_FOUND", "Không tìm thấy lịch bảo vệ trong phạm vi khoa")
     if before["status"] == "COMPLETED":
         raise DomainError(409, "SESSION_CLOSED", "Phiên bảo vệ đã đóng, không thể thay đổi")
+
+    if payload.status == "SCHEDULED":
+        _check_schedule_conflicts(
+            db,
+            panel_id=before["panel_id"],
+            assignment_id=before["assignment_id"],
+            student_id=before["student_id"],
+            advisor_id=before["advisor_id"],
+            start_at=before["start_at"],
+            end_at=before["end_at"],
+            room=before["room"],
+            exclude_schedule_id=schedule_id,
+        )
 
     try:
         db.execute(
@@ -652,15 +813,31 @@ def close_session(db, principal, schedule_id):
     if not schedule["minutes_id"]:
         raise DomainError(409, "MINUTES_REQUIRED", "Cần lưu biên bản bảo vệ trước khi đóng phiên")
 
-    score_cnt = db.scalar(
+    required_members = db.scalar(
         text(
-            "SELECT count(*) FROM council_scores WHERE schedule_id=:sid AND status IN ('SUBMITTED','CONFIRMED')"
+            """SELECT COALESCE((policy_json->>'required_panel_members')::int, 3)
+            FROM grading_policies
+            WHERE offering_id=:oid AND status='ACTIVE'
+            ORDER BY version DESC LIMIT 1"""
         ),
-        {"sid": schedule_id},
+        {"oid": schedule["offering_id"]},
     )
-    if score_cnt == 0 and schedule["minutes_conclusion"] != "POSTPONED":
+    required_members = max(1, int(required_members or 3))
+
+    confirmed_cnt = int(
+        db.scalar(
+            text(
+                "SELECT count(*) FROM council_scores WHERE schedule_id=:sid AND status='CONFIRMED'"
+            ),
+            {"sid": schedule_id},
+        )
+        or 0
+    )
+    if schedule["minutes_conclusion"] != "POSTPONED" and confirmed_cnt < required_members:
         raise DomainError(
-            409, "SCORES_REQUIRED", "Cần ít nhất một phiếu điểm hội đồng trước khi đóng phiên"
+            409,
+            "INSUFFICIENT_COUNCIL_SCORES",
+            f"Cần tối thiểu {required_members} phiếu điểm hội đồng đã xác nhận (CONFIRMED) trước khi đóng phiên (hiện có {confirmed_cnt})",
         )
 
     db.execute(

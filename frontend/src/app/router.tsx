@@ -37,6 +37,7 @@ import { FacultyPostingsPage } from '../pages/faculty/FacultyPostingsPage';
 import { FacultyPlacementsPage } from '../pages/faculty/FacultyPlacementsPage';
 import { FacultyAdvisorsPage } from '../pages/faculty/FacultyAdvisorsPage';
 import { FacultyProposalsPage } from '../pages/faculty/FacultyProposalsPage';
+import { FacultyThesisReviewPage } from '../pages/faculty/FacultyThesisReviewPage';
 import { FacultyDefensesPage } from '../pages/faculty/FacultyDefensesPage';
 import { FacultyInternshipGradesPage } from '../pages/faculty/FacultyInternshipGradesPage';
 import { TrainingOfferingsPage } from '../pages/training/TrainingOfferingsPage';
@@ -127,6 +128,7 @@ export const router = createBrowserRouter([
               { path: '/faculty/placements', element: <FacultyPlacementsPage /> },
               { path: '/faculty/advisors', element: <FacultyAdvisorsPage /> },
               { path: '/faculty/proposals', element: <FacultyProposalsPage /> },
+              { path: '/faculty/thesis-review', element: <FacultyThesisReviewPage /> },
               { path: '/faculty/defenses', element: <FacultyDefensesPage /> },
               { path: '/faculty/internship-grades', element: <FacultyInternshipGradesPage /> },
             ],

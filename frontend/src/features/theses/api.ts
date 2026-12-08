@@ -14,6 +14,57 @@ import type {
   WeeklyReviewDecision,
 } from '../../types';
 
+export interface StaffLookupItem {
+  id: string;
+  staff_code: string;
+  full_name: string;
+  faculty_id: string;
+  email: string;
+}
+
+export interface DefenseGateChecks {
+  internship_approved: boolean;
+  final_submission_verified: boolean;
+  advisor_ready: boolean;
+  reviewer_required: boolean;
+  reviewer_accepted: boolean;
+  all_passed: boolean;
+  missing_reasons: string[];
+}
+
+export interface FacultyReviewBoardItem {
+  id: string;
+  enrollment_id: string;
+  offering_id: string;
+  offering_name: string;
+  reviewer_required: boolean;
+  advisor_id: string;
+  advisor_name: string;
+  advisor_code: string;
+  student_id: string;
+  student_code: string;
+  student_name: string;
+  topic_title: string;
+  defense_eligibility: 'READY' | 'NOT_READY' | 'HOLD';
+  submission_id: string | null;
+  submission_status: string | null;
+  submission_revision_no: number | null;
+  submission_report_file_id: string | null;
+  submission_report_file_name: string | null;
+  internship_grade_status: string | null;
+  internship_score: number | null;
+  advisor_eval_status: string | null;
+  advisor_score: number | null;
+  advisor_recommendation: string | null;
+  reviewer_assignment_id: string | null;
+  reviewer_assignment_status: string | null;
+  reviewer_id: string | null;
+  reviewer_name: string | null;
+  reviewer_conclusion: string | null;
+  reviewer_score: number | null;
+  gate_checks: DefenseGateChecks;
+}
+
 export const thesesApi = {
   async listTopics() {
     const res = await apiClient.get<ApiResponse<ThesisTopic[]>>('/thesis/topics');
@@ -22,6 +73,32 @@ export const thesesApi = {
 
   async listAdvisors() {
     const res = await apiClient.get<ApiResponse<StaffProfile[]>>('/thesis/advisors');
+    return res.data.data;
+  },
+
+  async listStaffByRole(role: 'ADVISOR' | 'REVIEWER' | 'PANEL') {
+    const res = await apiClient.get<ApiResponse<StaffLookupItem[]>>('/thesis/staff', {
+      params: { role },
+    });
+    return res.data.data;
+  },
+
+  async getFacultyReviewBoard(offeringId?: string) {
+    const res = await apiClient.get<ApiResponse<FacultyReviewBoardItem[]>>(
+      '/thesis/faculty-review-board',
+      { params: offeringId ? { offering_id: offeringId } : undefined },
+    );
+    return res.data.data;
+  },
+
+  async verifyThesisSubmission(
+    submissionId: string,
+    payload: { decision: 'VERIFIED' | 'CHANGES_REQUESTED'; reason: string },
+  ) {
+    const res = await apiClient.patch<ApiResponse<ThesisSubmission>>(
+      `/thesis/submissions/${submissionId}/verify`,
+      payload,
+    );
     return res.data.data;
   },
 

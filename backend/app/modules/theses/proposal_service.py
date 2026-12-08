@@ -620,3 +620,37 @@ def faculty_approve_proposal(db, principal, proposal_id, payload):
     result["assignment_id"] = str(assignment_id)
     db.commit()
     return result
+
+
+def list_staff_by_role(db, principal, role: str):
+    if not (principal.has_role("FACULTY") or principal.has_role("TRAINING")):
+        raise DomainError(403, "FORBIDDEN", "Chỉ Khoa hoặc Đào tạo mới được tra cứu danh sách cán bộ")
+    params = {"role": role, "actor": principal.user_id}
+    scope_cond = ""
+    if not principal.has_role("TRAINING"):
+        scope_cond = """ AND EXISTS(
+            SELECT 1 FROM user_roles f_ur
+            JOIN roles f_role ON f_role.id = f_ur.role_id
+            WHERE f_ur.user_id = :actor
+              AND f_role.code = 'FACULTY'
+              AND (f_ur.valid_from IS NULL OR f_ur.valid_from <= now())
+              AND (f_ur.valid_to IS NULL OR f_ur.valid_to > now())
+              AND (f_ur.faculty_id IS NULL OR f_ur.faculty_id = sp.faculty_id)
+        )"""
+    rows = db.execute(
+        text(
+            f"""SELECT DISTINCT sp.user_id AS id, sp.staff_code, sp.full_name, sp.faculty_id, u.email
+            FROM staff_profiles sp
+            JOIN users u ON u.id = sp.user_id
+            JOIN user_roles ur ON ur.user_id = sp.user_id
+            JOIN roles r ON r.id = ur.role_id
+            WHERE u.status = 'ACTIVE'
+              AND r.code = :role
+              AND (ur.valid_from IS NULL OR ur.valid_from <= now())
+              AND (ur.valid_to IS NULL OR ur.valid_to >= now())
+              {scope_cond}
+            ORDER BY sp.full_name, sp.staff_code"""
+        ),
+        params,
+    ).mappings()
+    return [dict(r) for r in rows]

@@ -9,7 +9,7 @@ from sqlalchemy import text
 from app.core.exceptions import DomainError
 from app.core.permissions import lock_actor
 from app.modules.internships.external_service import faculty_scope
-from app.modules.theses.assignment_service import get_assignment
+from app.modules.theses.assignment_service import evaluate_defense_gate, get_assignment
 
 SELECT_SUBMISSION = """
 SELECT ts.*,
@@ -666,3 +666,80 @@ def submit_reviewer_evaluation(db, principal, ra_id, payload):
     )
     db.commit()
     return _reviewer_dto(row)
+
+
+def list_faculty_review_board(db, principal, offering_id=None):
+    if not (principal.has_role("FACULTY") or principal.has_role("TRAINING")):
+        raise DomainError(403, "FORBIDDEN", "Chỉ Khoa hoặc Đào tạo mới được xem bảng xét duyệt ĐATN")
+
+    conditions = ["ta.status = 'ACTIVE'"]
+    params: dict = {"actor": principal.user_id}
+    if not principal.has_role("TRAINING"):
+        conditions.append(faculty_scope("o"))
+    if offering_id is not None:
+        conditions.append("ta.offering_id = :oid")
+        params["oid"] = offering_id
+
+    where_sql = " AND ".join(conditions)
+    rows = (
+        db.execute(
+            text(
+                f"""SELECT
+                    ta.id, ta.enrollment_id, ta.offering_id, ta.advisor_id, ta.defense_eligibility,
+                    o.name AS offering_name, o.reviewer_required, o.faculty_id,
+                    ce.student_id, sp.student_code, sp.full_name AS student_name,
+                    t.title AS topic_title,
+                    adv.full_name AS advisor_name, adv.staff_code AS advisor_code,
+                    ts.id AS submission_id, ts.status AS submission_status,
+                    v.revision_no AS submission_revision_no, v.report_file_id AS submission_report_file_id,
+                    rf.original_name AS submission_report_file_name,
+                    ig.status AS internship_grade_status, ig.score AS internship_score,
+                    ae.id AS advisor_eval_id, ae.status AS advisor_eval_status,
+                    ae.score AS advisor_score, ae.defense_recommendation AS advisor_recommendation,
+                    ra.id AS reviewer_assignment_id, ra.reviewer_id, ra.status AS reviewer_assignment_status,
+                    rev.full_name AS reviewer_name,
+                    re.id AS reviewer_eval_id, re.conclusion AS reviewer_conclusion, re.score AS reviewer_score
+                FROM thesis_assignments ta
+                JOIN course_offerings o ON o.id = ta.offering_id
+                JOIN course_enrollments ce ON ce.id = ta.enrollment_id
+                JOIN student_profiles sp ON sp.user_id = ce.student_id
+                JOIN thesis_topics t ON t.id = ta.topic_id
+                JOIN staff_profiles adv ON adv.user_id = ta.advisor_id
+                LEFT JOIN thesis_submissions ts ON ts.assignment_id = ta.id
+                LEFT JOIN thesis_submission_versions v ON v.id = ts.current_version_id
+                LEFT JOIN files rf ON rf.id = v.report_file_id
+                LEFT JOIN LATERAL (
+                    SELECT ig2.status, ig2.score
+                    FROM internship_grades ig2
+                    JOIN internship_placements ip2 ON ip2.id = ig2.placement_id
+                    WHERE ip2.enrollment_id = ta.enrollment_id
+                    ORDER BY (ig2.status = 'APPROVED') DESC, ig2.approved_at DESC NULLS LAST, ig2.created_at DESC
+                    LIMIT 1
+                ) ig ON TRUE
+                LEFT JOIN advisor_evaluations ae ON ae.assignment_id = ta.id
+                LEFT JOIN LATERAL (
+                    SELECT ra2.*
+                    FROM reviewer_assignments ra2
+                    WHERE ra2.assignment_id = ta.id AND ra2.status <> 'CANCELLED'
+                    ORDER BY ra2.assigned_at DESC, ra2.id DESC
+                    LIMIT 1
+                ) ra ON TRUE
+                LEFT JOIN staff_profiles rev ON rev.user_id = ra.reviewer_id
+                LEFT JOIN reviewer_evaluations re ON re.reviewer_assignment_id = ra.id
+                WHERE {where_sql}
+                ORDER BY o.start_at DESC, sp.student_code"""
+            ),
+            params,
+        )
+        .mappings()
+        .all()
+    )
+
+    items = []
+    for row in rows:
+        item = dict(row)
+        item["gate_checks"] = evaluate_defense_gate(
+            db, row["id"], row["enrollment_id"], row["offering_id"]
+        )
+        items.append(item)
+    return items

@@ -386,6 +386,9 @@ def _compute_enrollment_scores(
     policy: dict,
     reviewer_required: bool = True,
 ):
+    policy_json = dict(policy["policy_json"] or {})
+    required_members = max(1, int(policy_json.get("required_panel_members", 3) or 3))
+
     tt_raw = db.scalar(
         text(
             """SELECT ig.score
@@ -433,15 +436,15 @@ def _compute_enrollment_scores(
                   JOIN thesis_assignments ta ON ta.id=ds.assignment_id
                   WHERE ta.enrollment_id=:eid AND ta.status <> 'CANCELLED'
                     AND ds.status='COMPLETED'
-                    AND EXISTS (
-                        SELECT 1 FROM council_scores cs2
+                    AND (
+                        SELECT count(*) FROM council_scores cs2
                         WHERE cs2.schedule_id=ds.id AND cs2.status='CONFIRMED'
-                    )
+                    ) >= :req_members
                   ORDER BY ds.attempt_no DESC, ds.created_at DESC
                   LIMIT 1
               )"""
         ),
-        {"eid": enrollment_id},
+        {"eid": enrollment_id, "req_members": required_members},
     )
 
     tt_score = Decimal(str(tt_raw)).quantize(Decimal("0.0001")) if tt_raw is not None else None
@@ -456,8 +459,6 @@ def _compute_enrollment_scores(
     council_score = (
         Decimal(str(council_raw)).quantize(Decimal("0.0001")) if council_raw is not None else None
     )
-
-    policy_json = dict(policy["policy_json"] or {})
     formula_mode = policy_json.get("formula_mode") or (
         "FOUR_COMPONENT" if policy.get("weight_advisor") is not None else "LEGACY_TWO_STAGE"
     )
@@ -883,6 +884,7 @@ def transition_grade(db: Session, principal: Principal, grade_id: UUID, action: 
             .one()
         )
         event_action = "PUBLISHED"
+        _sync_enrollment_grade_outcome(db, grade["enrollment_id"], updated)
         db.execute(
             text(
                 """INSERT INTO notifications(recipient_id, type, subject, payload_json)
@@ -937,6 +939,22 @@ def _scope_sql_filter() -> str:
           AND (ur.faculty_id IS NULL OR ur.faculty_id=o.faculty_id)
           AND (ur.offering_id IS NULL OR ur.offering_id=o.id)
     )"""
+
+
+def _sync_enrollment_grade_outcome(db: Session, enrollment_id: UUID, grade_row: dict):
+    parsed = _published_grade_read(grade_row)
+    passed = parsed.get("passed")
+    if passed is None:
+        return
+    next_status = "COMPLETED" if passed else "FAILED"
+    db.execute(
+        text(
+            """UPDATE course_enrollments
+            SET status=:st, updated_at=now()
+            WHERE id=:eid AND status NOT IN ('WITHDRAWN','SUSPENDED')"""
+        ),
+        {"st": next_status, "eid": enrollment_id},
+    )
 
 
 def list_grade_appeals(
@@ -1411,6 +1429,7 @@ def apply_grade_change_request(
         .mappings()
         .one()
     )
+    _sync_enrollment_grade_outcome(db, cr["enrollment_id"], new_grade)
 
     db.execute(
         text(

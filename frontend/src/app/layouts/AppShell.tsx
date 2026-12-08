@@ -87,6 +87,7 @@ const ROLE_NAV: Record<UserRole, NavItem[]> = {
     { to: '/faculty/placements', label: 'Đơn vị thực tập', icon: FolderKanban },
     { to: '/faculty/advisors', label: 'Phân công GVHD/GVPB', icon: UserCheck },
     { to: '/faculty/proposals', label: 'Phê duyệt đề tài', icon: BookOpen },
+    { to: '/faculty/thesis-review', label: 'Xác minh ĐATN & GVPB', icon: ClipboardCheck },
     { to: '/faculty/defenses', label: 'Hội đồng & Lịch bảo vệ', icon: Gavel },
     { to: '/faculty/internship-grades', label: 'Xác minh & Điểm TT', icon: Award },
   ],

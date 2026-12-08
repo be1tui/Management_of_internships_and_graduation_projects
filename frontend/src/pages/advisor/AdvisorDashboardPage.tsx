@@ -6,6 +6,7 @@ import { notificationsApi } from '../../features/notifications/api';
 import { useAuth } from '../../features/auth/auth-context';
 import type { ThesisAssignment, WeeklyReport } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
+import { ParallelRoadmapCard } from '../../components/common/ParallelRoadmapCard';
 import { StatCard } from '../../components/common/StatCard';
 import { LateFlagBadge, StatusBadge } from '../../components/common/StatusBadge';
 import { Button } from '../../components/ui/button';
@@ -78,6 +79,8 @@ export function AdvisorDashboardPage() {
           icon={<ClipboardCheck className="h-4 w-4" />}
         />
       </div>
+
+      <ParallelRoadmapCard />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>

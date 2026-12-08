@@ -15,6 +15,7 @@ import { BookOpen, Briefcase, Building2, FileCheck2 } from 'lucide-react';
 import { notificationsApi } from '../../features/notifications/api';
 import type { WeeklyReport } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
+import { ParallelRoadmapCard } from '../../components/common/ParallelRoadmapCard';
 import { StatCard } from '../../components/common/StatCard';
 import { LateFlagBadge, StatusBadge } from '../../components/common/StatusBadge';
 import { Card, CardContent, CardHeader } from '../../components/ui/card';
@@ -90,6 +91,8 @@ export function FacultyDashboardPage() {
           subtext="Đối chiếu phiếu đánh giá DN"
         />
       </div>
+
+      <ParallelRoadmapCard />
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <Card className="xl:col-span-2">

@@ -21,6 +21,7 @@ import type {
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge, LateFlagBadge, UnverifiedBadge } from '../../components/common/StatusBadge';
 import { Stepper, type StepItem } from '../../components/common/Stepper';
+import { ParallelRoadmapCard } from '../../components/common/ParallelRoadmapCard';
 import { DeadlineCountdown } from '../../components/common/DeadlineCountdown';
 import { GradeBreakdown } from '../../components/forms/GradeBreakdown';
 import { Card, CardContent, CardHeader } from '../../components/ui/card';
@@ -198,6 +199,14 @@ export function StudentDashboardPage() {
       />
 
       {/* Next Action Banner */}
+      <ParallelRoadmapCard
+        internshipDeadline={offering.internship_submission_deadline}
+        thesisDeadline={offering.thesis_submission_deadline}
+        internshipApproved={internship.internship_grade?.status === 'APPROVED'}
+        thesisVerified={thesis.assignment?.defense_eligibility === 'READY'}
+        defenseReady={thesis.assignment?.defense_eligibility === 'READY'}
+      />
+
       <Card className="bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-200/80 dark:border-indigo-900/60">
         <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">

@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarDays, Gavel, Plus } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Gavel, Plus, Trash2 } from 'lucide-react';
 import { defensesApi } from '../../features/defenses/api';
 import { thesesApi } from '../../features/theses/api';
+import { extractApiErrorMessage } from '../../lib/api-client';
 import { findDefenseScheduleConflicts } from '../../lib/business-rules';
 import { formatDateTimeVN } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
@@ -18,6 +19,10 @@ export function FacultyDefensesPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
+  const { data: offerings = [] } = useQuery({
+    queryKey: ['defense-offerings'],
+    queryFn: () => defensesApi.listOfferings(),
+  });
   const { data: panels = [] } = useQuery({
     queryKey: ['defense-panels'],
     queryFn: () => defensesApi.listPanels(),
@@ -30,24 +35,47 @@ export function FacultyDefensesPage() {
     queryKey: ['thesis-assignments', 'faculty'],
     queryFn: () => thesesApi.listAssignments('faculty'),
   });
-  const { data: advisors = [] } = useQuery({
-    queryKey: ['thesis-advisors'],
-    queryFn: () => thesesApi.listAdvisors(),
+  const { data: panelStaff = [] } = useQuery({
+    queryKey: ['thesis-staff', 'PANEL'],
+    queryFn: () => thesesApi.listStaffByRole('PANEL'),
+  });
+  const { data: reviewBoard = [] } = useQuery({
+    queryKey: ['faculty-review-board'],
+    queryFn: () => thesesApi.getFacultyReviewBoard(),
   });
 
-  // Panel form
+  // Panel form (3 to 5 members, roles: CHAIR / SECRETARY / REVIEWER / MEMBER)
+  const [offeringId, setOfferingId] = useState('');
   const [panelName, setPanelName] = useState('Hội đồng CNTT 02');
   const [panelLocation, setPanelLocation] = useState('B1-304');
   const [panelSessionAt, setPanelSessionAt] = useState('2026-06-21T08:00');
-  const [chairId, setChairId] = useState('');
-  const [secretaryId, setSecretaryId] = useState('');
-  const [memberId, setMemberId] = useState('');
+  const [memberRows, setMemberRows] = useState<
+    Array<{ staff_id: string; role: 'CHAIR' | 'SECRETARY' | 'REVIEWER' | 'MEMBER' }>
+  >([
+    { staff_id: '', role: 'CHAIR' },
+    { staff_id: '', role: 'SECRETARY' },
+    { staff_id: '', role: 'REVIEWER' },
+  ]);
 
-  const effChairId = chairId || advisors[0]?.user_id || '';
-  const effSecretaryId = secretaryId || advisors[1]?.user_id || advisors[0]?.user_id || '';
-  const effMemberId = memberId || advisors[2]?.user_id || advisors[0]?.user_id || '';
+  const effOfferingId = offeringId || offerings[0]?.id || '';
+  const resolvedMembers = useMemo(
+    () =>
+      memberRows.map((row, idx) => ({
+        role: row.role,
+        staff_id: row.staff_id || panelStaff[idx]?.id || panelStaff[0]?.id || '',
+      })),
+    [memberRows, panelStaff],
+  );
+  const hasDuplicatePanelStaff = useMemo(() => {
+    const ids = resolvedMembers.map((m) => m.staff_id).filter(Boolean);
+    return new Set(ids).size !== ids.length;
+  }, [resolvedMembers]);
 
-  // Schedule form
+  // Schedule form (only assignments READY at Hard Gate 1)
+  const readyAssignments = useMemo(
+    () => assignments.filter((a) => a.defense_eligibility === 'READY'),
+    [assignments],
+  );
   const [panelId, setPanelId] = useState('');
   const [assignmentId, setAssignmentId] = useState('');
   const [room, setRoom] = useState('B1-302');
@@ -57,16 +85,20 @@ export function FacultyDefensesPage() {
   const [rescheduleTarget, setRescheduleTarget] = useState<DefenseSchedule | null>(null);
 
   const effPanelId = panelId || panels[0]?.id || '';
-  const effAssignmentId = assignmentId || assignments[0]?.id || '';
+  const effAssignmentId = assignmentId || readyAssignments[0]?.id || '';
 
   const liveConflicts = useMemo(() => {
     const p = panels.find((x) => x.id === effPanelId);
-    const a = assignments.find((x) => x.id === effAssignmentId);
+    const a = readyAssignments.find((x) => x.id === effAssignmentId);
     if (!p || !a || !startAt || !endAt) return [];
+    const revByAssignment = new Map(reviewBoard.map((r) => [r.id, r.reviewer_id ?? undefined]));
     const enrichedSchedules = schedules.map((s) => {
       const sp = panels.find((px) => px.id === s.panel_id);
       return {
         ...s,
+        reviewer_id:
+          (s as DefenseSchedule & { reviewer_id?: string | null }).reviewer_id ??
+          revByAssignment.get(s.assignment_id),
         panel_staff_ids: sp?.members.map((m) => m.staff_id) ?? [],
       };
     });
@@ -76,6 +108,7 @@ export function FacultyDefensesPage() {
         assignment_id: a.id,
         student_id: a.student_id,
         advisor_id: a.advisor_id,
+        reviewer_id: revByAssignment.get(a.id),
         room,
         start_at: new Date(startAt).toISOString(),
         end_at: new Date(endAt).toISOString(),
@@ -83,24 +116,22 @@ export function FacultyDefensesPage() {
       },
       enrichedSchedules,
     );
-  }, [panels, assignments, schedules, effPanelId, effAssignmentId, room, startAt, endAt]);
+  }, [panels, readyAssignments, reviewBoard, schedules, effPanelId, effAssignmentId, room, startAt, endAt]);
 
   const createPanelMutation = useMutation({
     mutationFn: () =>
       defensesApi.createPanel({
+        offering_id: effOfferingId || undefined,
         name: panelName,
         location: panelLocation,
         session_at: new Date(panelSessionAt).toISOString(),
-        member_ids: [
-          { staff_id: effChairId, role: 'CHAIR' },
-          { staff_id: effSecretaryId, role: 'SECRETARY' },
-          { staff_id: effMemberId, role: 'MEMBER' },
-        ],
+        member_ids: resolvedMembers,
       }),
     onSuccess: () => {
       toast({ title: 'Đã thành lập Hội đồng bảo vệ mới', variant: 'success' });
       void queryClient.invalidateQueries({ queryKey: ['defense-panels'] });
     },
+    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
   });
 
   const createScheduleMutation = useMutation({
@@ -150,6 +181,15 @@ export function FacultyDefensesPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
+            <FormField label="Đợt học phần">
+              <Select value={effOfferingId} onChange={(e) => setOfferingId(e.target.value)}>
+                {offerings.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <FormField label="Tên hội đồng">
                 <Input value={panelName} onChange={(e) => setPanelName(e.target.value)} />
@@ -165,37 +205,99 @@ export function FacultyDefensesPage() {
                 />
               </FormField>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <FormField label="Chủ tịch HĐ">
-                <Select value={chairId} onChange={(e) => setChairId(e.target.value)}>
-                  {advisors.map((a) => (
-                    <option key={a.user_id} value={a.user_id}>
-                      {a.full_name}
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-              <FormField label="Thư ký">
-                <Select value={secretaryId} onChange={(e) => setSecretaryId(e.target.value)}>
-                  {advisors.map((a) => (
-                    <option key={a.user_id} value={a.user_id}>
-                      {a.full_name}
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-              <FormField label="Ủy viên">
-                <Select value={memberId} onChange={(e) => setMemberId(e.target.value)}>
-                  {advisors.map((a) => (
-                    <option key={a.user_id} value={a.user_id}>
-                      {a.full_name}
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                  Thành viên hội đồng ({resolvedMembers.length}/5 · Tối thiểu 3)
+                </span>
+                {memberRows.length < 5 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      setMemberRows((prev) => [
+                        ...prev,
+                        { staff_id: panelStaff[prev.length]?.id ?? '', role: 'MEMBER' },
+                      ])
+                    }
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Thêm ủy viên
+                  </Button>
+                )}
+              </div>
+              {resolvedMembers.map((m, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                  <div className="col-span-4">
+                    <Select
+                      value={m.role}
+                      onChange={(e) => {
+                        const nextRole = e.target.value as
+                          | 'CHAIR'
+                          | 'SECRETARY'
+                          | 'REVIEWER'
+                          | 'MEMBER';
+                        setMemberRows((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, role: nextRole } : row)),
+                        );
+                      }}
+                    >
+                      <option value="CHAIR">Chủ tịch HĐ</option>
+                      <option value="SECRETARY">Thư ký</option>
+                      <option value="REVIEWER">Ủy viên - Phản biện</option>
+                      <option value="MEMBER">Ủy viên</option>
+                    </Select>
+                  </div>
+                  <div className={memberRows.length > 3 ? 'col-span-7' : 'col-span-8'}>
+                    <Select
+                      value={m.staff_id}
+                      onChange={(e) => {
+                        const nextStaff = e.target.value;
+                        setMemberRows((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, staff_id: nextStaff } : row)),
+                        );
+                      }}
+                    >
+                      <option value="">Chọn giảng viên có vai trò PANEL</option>
+                      {panelStaff.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.full_name} ({st.staff_code})
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  {memberRows.length > 3 && (
+                    <div className="col-span-1 flex justify-end">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        aria-label="Xóa thành viên"
+                        onClick={() =>
+                          setMemberRows((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {hasDuplicatePanelStaff && (
+                <p className="text-xs text-rose-600 dark:text-rose-400">
+                  Mỗi thành viên hội đồng phải là một giảng viên khác nhau.
+                </p>
+              )}
             </div>
             <Button
               size="sm"
+              disabled={
+                !effOfferingId ||
+                resolvedMembers.length < 3 ||
+                resolvedMembers.some((m) => !m.staff_id) ||
+                hasDuplicatePanelStaff
+              }
               loading={createPanelMutation.isPending}
               onClick={() => createPanelMutation.mutate()}
             >
@@ -223,13 +325,17 @@ export function FacultyDefensesPage() {
                   ))}
                 </Select>
               </FormField>
-              <FormField label="Sinh viên & Đề tài">
+              <FormField label="Sinh viên & Đề tài (Đã qua Cổng READY)">
                 <Select value={effAssignmentId} onChange={(e) => setAssignmentId(e.target.value)}>
-                  {assignments.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.student_name} ({a.student_code})
-                    </option>
-                  ))}
+                  {readyAssignments.length === 0 ? (
+                    <option value="">Chưa có đề tài nào đạt Cổng READY</option>
+                  ) : (
+                    readyAssignments.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.student_name} ({a.student_code})
+                      </option>
+                    ))
+                  )}
                 </Select>
               </FormField>
               <FormField label="Phòng bảo vệ">
