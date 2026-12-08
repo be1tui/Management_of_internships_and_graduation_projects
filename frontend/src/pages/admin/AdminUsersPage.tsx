@@ -147,7 +147,7 @@ export function AdminUsersPage() {
               Import Excel (nhiều vai trò)
             </Button>
             <Button onClick={() => { setShowInvite(value => !value); setShowBulkImport(false); setRolesTarget(null); }}>
-              Mời tài khoản mới
+              Tạo tài khoản mới
             </Button>
           </div>
         }
