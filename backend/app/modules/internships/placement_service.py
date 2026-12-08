@@ -27,6 +27,11 @@ def scope_sql(principal, scope):
         return "ce.student_id=:actor"
     if scope == "faculty" and principal.has_role("FACULTY"):
         return faculty_scope()
+    if scope == "enterprise" and principal.has_role("ENTERPRISE"):
+        return (
+            "EXISTS(SELECT 1 FROM enterprise_members em "
+            "WHERE em.enterprise_id=p.enterprise_id AND em.user_id=:actor AND em.active=true)"
+        )
     raise DomainError(403, "FORBIDDEN", "Không có quyền truy cập lượt thực tập trong chế độ này")
 
 
@@ -49,6 +54,34 @@ def placement(db, principal, placement_id, scope, lock=False):
     if row is None:
         raise DomainError(404, "NOT_FOUND", "Không tìm thấy lượt thực tập trong phạm vi được cấp")
     return dict(row)
+
+
+def _latest_company_evaluation(db, placement_id, scope, evaluation_id=None):
+    where_clause = "c.id=:id" if evaluation_id else "c.placement_id=:pid ORDER BY c.created_at DESC, c.id DESC LIMIT 1"
+    params = {"id": evaluation_id} if evaluation_id else {"pid": placement_id}
+    eval_row = (
+        db.execute(
+            text(
+                f"""SELECT c.*,f.original_name signed_file_name,f.mime_type signed_mime_type,
+                f.size_bytes signed_size_bytes,f.status file_status,f.sha256,
+                a.after_json->>'self_declared_score' self_declared_score,
+                a.after_json->>'uploaded_by_role' uploaded_by_role
+                FROM company_evaluations c JOIN files f ON f.id=c.signed_file_id
+                LEFT JOIN audit_logs a ON a.entity='company_evaluations' AND a.entity_id=c.id AND a.action='COMPANY_FORM_UPLOADED'
+                WHERE {where_clause}"""
+            ),
+            params,
+        )
+        .mappings()
+        .first()
+    )
+    if not eval_row:
+        return None
+    evaluation = dict(eval_row)
+    if scope == "student":
+        # Official marks are not exposed through a document DTO before publication.
+        evaluation["score"] = None
+    return with_revision("company_evaluations", evaluation)
 
 
 def submission(db, submission_id, scope):
@@ -74,25 +107,9 @@ def submission(db, submission_id, scope):
             {"id": submission_id},
         ).mappings()
     ]
-    result["company_evaluation"] = None
-    if row["evaluation_id"]:
-        evaluation = dict(
-            db.execute(
-                text("""SELECT c.*,f.original_name signed_file_name,f.mime_type signed_mime_type,
-            f.size_bytes signed_size_bytes,f.status file_status,f.sha256,
-            a.after_json->>'self_declared_score' self_declared_score,a.after_json->>'uploaded_by_role' uploaded_by_role
-            FROM company_evaluations c JOIN files f ON f.id=c.signed_file_id
-            LEFT JOIN audit_logs a ON a.entity='company_evaluations' AND a.entity_id=c.id AND a.action='COMPANY_FORM_UPLOADED'
-            WHERE c.id=:id"""),
-                {"id": row["evaluation_id"]},
-            )
-            .mappings()
-            .one()
-        )
-        if scope == "student":
-            # Official marks are not exposed through a document DTO before publication.
-            evaluation["score"] = None
-        result["company_evaluation"] = with_revision("company_evaluations", evaluation)
+    result["company_evaluation"] = _latest_company_evaluation(
+        db, row["placement_id"], scope, evaluation_id=row["evaluation_id"]
+    )
     return with_revision("internship_submissions", result)
 
 
@@ -105,7 +122,11 @@ def enriched(db, row, scope):
         {"id": row["id"]},
     )
     result["submission"] = submission(db, latest, scope) if latest else None
-    result["company_evaluation"] = result["submission"]["company_evaluation"] if latest else None
+    result["company_evaluation"] = (
+        result["submission"]["company_evaluation"]
+        if result["submission"] and result["submission"]["company_evaluation"]
+        else _latest_company_evaluation(db, row["id"], scope)
+    )
     result["internship_grade"] = None
     if scope == "faculty":
         from app.modules.internships.grade_service import active_policy
@@ -228,42 +249,67 @@ def submit(db, principal, placement_id, payload):
             "SUBMISSION_EXISTS",
             "Hồ sơ đang xử lý hoặc đã xác minh; chỉ nộp lại khi Khoa yêu cầu",
         )
-    if row["source"] != "EXTERNAL":
+    if row["source"] not in {"EXTERNAL", "PARTNER"}:
         raise DomainError(
             409,
             "PARTNER_EVALUATION_REQUIRED",
-            "Luồng phiếu của doanh nghiệp liên kết cần được nối với quyền đại diện doanh nghiệp",
+            "Nguồn thực tập không hỗ trợ nộp hồ sơ cuối kỳ",
         )
     # Stable file lock order prevents reciprocal file reuse from deadlocking submissions.
-    kinds = {payload.report_file_id: "REPORT", payload.evaluation_file_id: "EVALUATION"}
+    kinds = {payload.report_file_id: "REPORT"}
+    existing_partner_eval_id = None
+    if row["source"] == "PARTNER":
+        existing_partner_eval_id = db.scalar(
+            text(
+                """SELECT id FROM company_evaluations
+                WHERE placement_id=:pid AND status IN ('SUBMITTED','VERIFIED')
+                ORDER BY created_at DESC, id DESC LIMIT 1"""
+            ),
+            {"pid": placement_id},
+        )
+    if existing_partner_eval_id is None:
+        if payload.evaluation_file_id is None:
+            if row["source"] == "PARTNER":
+                raise DomainError(
+                    409,
+                    "PARTNER_EVALUATION_REQUIRED",
+                    "Doanh nghiệp liên kết chưa gửi phiếu đánh giá thực tập (hoặc cần tải kèm phiếu đánh giá)",
+                )
+            raise DomainError(
+                422, "EVALUATION_FILE_REQUIRED", "Cần tải lên phiếu đánh giá của doanh nghiệp"
+            )
+        kinds[payload.evaluation_file_id] = "EVALUATION"
+        if len({payload.report_file_id, payload.evaluation_file_id}) != 2:
+            raise DomainError(
+                422, "DISTINCT_DOCUMENTS", "Báo cáo và phiếu đánh giá phải là hai tài liệu riêng"
+            )
     for evidence in payload.evidences:
         if evidence.file_id:
             kinds.setdefault(evidence.file_id, "EVIDENCE")
-    if len({payload.report_file_id, payload.evaluation_file_id}) != 2:
-        raise DomainError(
-            422, "DISTINCT_DOCUMENTS", "Báo cáo và phiếu đánh giá phải là hai tài liệu riêng"
-        )
     for file_id in sorted(kinds, key=str):
         ready_file(db, principal, file_id, kinds[file_id])
-    eval_id = db.scalar(
-        text("""INSERT INTO company_evaluations(placement_id,score,signed_file_id,status)
-        VALUES(:pid,NULL,:file,'PENDING') RETURNING id"""),
-        {"pid": placement_id, "file": payload.evaluation_file_id},
-    )
-    audit(
-        db,
-        principal,
-        "company_evaluations",
-        eval_id,
-        "COMPANY_FORM_UPLOADED",
-        {
-            "uploaded_by_role": "STUDENT",
-            "self_declared_score": str(payload.evaluation_score)
-            if payload.evaluation_score is not None
-            else None,
-            "status": "PENDING",
-        },
-    )
+    if existing_partner_eval_id is not None:
+        eval_id = existing_partner_eval_id
+    else:
+        eval_id = db.scalar(
+            text("""INSERT INTO company_evaluations(placement_id,score,signed_file_id,status)
+            VALUES(:pid,NULL,:file,'PENDING') RETURNING id"""),
+            {"pid": placement_id, "file": payload.evaluation_file_id},
+        )
+        audit(
+            db,
+            principal,
+            "company_evaluations",
+            eval_id,
+            "COMPANY_FORM_UPLOADED",
+            {
+                "uploaded_by_role": "STUDENT",
+                "self_declared_score": str(payload.evaluation_score)
+                if payload.evaluation_score is not None
+                else None,
+                "status": "PENDING",
+            },
+        )
     sub_id = db.scalar(
         text("""INSERT INTO internship_submissions(placement_id,report_file_id,version,submitted_at,status)
         VALUES(:pid,:file,:version,now(),'SUBMITTED') RETURNING id"""),
@@ -342,9 +388,14 @@ def review(db, principal, submission_id, payload):
                 "INCOMPLETE_SUBMISSION",
                 "Cần đủ báo cáo, minh chứng và phiếu đánh giá trước khi xác minh hồ sơ",
             )
-        ids = (
-            {before["report_file_id"], before["company_evaluation"]["signed_file_id"]}
+        eval_file_id = (
+            before["company_evaluation"]["signed_file_id"]
             if before["company_evaluation"]
+            else None
+        )
+        ids = (
+            {before["report_file_id"], eval_file_id}
+            if eval_file_id
             else {before["report_file_id"]}
         )
         ids.update(item["file_id"] for item in before["evidences"] if item["file_id"])
@@ -357,7 +408,22 @@ def review(db, principal, submission_id, payload):
                 .mappings()
                 .one()
             )
-            if (
+            is_enterprise_eval_file = (
+                file_id == eval_file_id
+                and file["owner_id"] != row["student_id"]
+                and bool(
+                    db.scalar(
+                        text(
+                            "SELECT EXISTS(SELECT 1 FROM enterprise_members em WHERE em.enterprise_id=:eid AND em.user_id=:uid AND em.active=true)"
+                        ),
+                        {"eid": row["enterprise_id"], "uid": file["owner_id"]},
+                    )
+                )
+            )
+            if is_enterprise_eval_file:
+                if file["status"] != "READY":
+                    raise DomainError(409, "FILE_NOT_READY", "Phiếu đánh giá DN chưa sẵn sàng")
+            elif (
                 file["owner_id"] != row["student_id"]
                 or file["status"] != "READY"
                 or file["scanned_at"] is None

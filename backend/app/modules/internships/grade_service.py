@@ -68,25 +68,28 @@ def approve(db, principal, placement_id, payload):
             "Lượt thực tập hoặc nguồn điểm đã thay đổi; tải lại trước khi duyệt",
         )
     if (
-        parent["source"] != "EXTERNAL"
+        parent["source"] not in {"EXTERNAL", "PARTNER"}
         or parent["status"] != "ACTIVE"
         or parent["enrollment_status"] != "ACTIVE"
         or parent["offering_status"] not in {"OPEN", "ACTIVE"}
     ):
         raise DomainError(
-            409, "GRADE_STATE", "Lượt thực tập tự tìm không còn cho phép phê duyệt điểm"
+            409, "GRADE_STATE", "Lượt thực tập không còn cho phép phê duyệt điểm"
         )
     submission = current["submission"]
     evaluation = current["company_evaluation"]
+    eval_valid = (
+        evaluation is not None
+        and evaluation["score"] is not None
+        and evaluation["status"] == "VERIFIED"
+        and evaluation["verified_by"] is not None
+        and evaluation["verified_at"] is not None
+    )
     if (
         not submission
         or submission["status"] != "VERIFIED"
         or not submission["evidences"]
-        or not evaluation
-        or evaluation["status"] != "VERIFIED"
-        or evaluation["score"] is None
-        or evaluation["verified_by"] is None
-        or evaluation["verified_at"] is None
+        or not eval_valid
     ):
         raise DomainError(
             409,
@@ -108,7 +111,24 @@ def approve(db, principal, placement_id, payload):
             .mappings()
             .one()
         )
-        if (
+        is_enterprise_eval_file = (
+            file_id == evaluation["signed_file_id"]
+            and row["owner_id"] != parent["student_id"]
+            and bool(
+                db.scalar(
+                    text(
+                        "SELECT EXISTS(SELECT 1 FROM enterprise_members em WHERE em.enterprise_id=:eid AND em.user_id=:uid AND em.active=true)"
+                    ),
+                    {"eid": parent["enterprise_id"], "uid": row["owner_id"]},
+                )
+            )
+        )
+        if is_enterprise_eval_file:
+            if row["status"] != "READY":
+                raise DomainError(
+                    409, "FILE_NOT_READY", "Phiếu đánh giá DN không ở trạng thái READY"
+                )
+        elif (
             row["owner_id"] != parent["student_id"]
             or row["status"] != "READY"
             or row["scanned_at"] is None
@@ -219,7 +239,7 @@ def correct(db, principal, placement_id, payload: InternshipGradeCorrection):
             "Điểm thực tập hoặc nguồn dữ liệu đã thay đổi; tải lại trước khi đính chính",
         )
     if (
-        parent["source"] != "EXTERNAL"
+        parent["source"] not in {"EXTERNAL", "PARTNER"}
         or parent["status"] != "ACTIVE"
         or parent["enrollment_status"] != "ACTIVE"
         or parent["offering_status"] not in {"OPEN", "ACTIVE"}

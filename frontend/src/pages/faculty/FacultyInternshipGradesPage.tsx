@@ -132,7 +132,10 @@ export function FacultyInternshipGradesPage() {
           variant="outline"
           onClick={() => {
             setSelected(r);
-            setOfficialScore(''); setEvaluatorName('');
+            setOfficialScore(
+              r.company_evaluation?.score != null ? String(r.company_evaluation.score) : '',
+            );
+            setEvaluatorName(r.company_evaluation?.evaluator_name ?? '');
           }}
         >
           Đối chiếu hồ sơ
@@ -222,13 +225,19 @@ export function FacultyInternshipGradesPage() {
                 <>
                   <FilePreview fileId={selected.company_evaluation.signed_file_id} fileName={selected.company_evaluation.signed_file_name} mimeType={selected.company_evaluation.signed_mime_type} sizeBytes={selected.company_evaluation.signed_size_bytes} />
                   <p>Điểm sinh viên tự khai: {selected.company_evaluation.self_declared_score ?? 'Chưa khai'}. Đối chiếu hồ sơ không tự xác nhận điểm.</p>
+                  {selected.company_evaluation.status === 'SUBMITTED' && selected.company_evaluation.score != null && (
+                    <p>Điểm do DN liên kết gửi: {formatScore(selected.company_evaluation.score)} · Người đánh giá: {selected.company_evaluation.evaluator_name ?? '—'}</p>
+                  )}
                   {selected.company_evaluation.status === 'VERIFIED' && <p>Điểm trên phiếu đã đối chiếu: {formatScore(selected.company_evaluation.score)} · Người đánh giá: {selected.company_evaluation.evaluator_name}</p>}
-                  {selected.source === 'EXTERNAL' && selected.submission?.status === 'VERIFIED' && selected.company_evaluation.status === 'PENDING' ? <>
+                  {(selected.source === 'EXTERNAL' || selected.source === 'PARTNER') &&
+                  selected.submission?.status === 'VERIFIED' &&
+                  (selected.company_evaluation.status === 'PENDING' ||
+                    (selected.source === 'PARTNER' && selected.company_evaluation.status === 'SUBMITTED')) ? <>
                     <FormField label="Điểm trên phiếu đã đối chiếu (0–10)" required><Input aria-label="Điểm trên phiếu đã đối chiếu" type="number" min={0} max={10} step="0.01" value={officialScore} onChange={(e) => setOfficialScore(e.target.value)} /></FormField>
                     <FormField label="Người đánh giá trên phiếu đã xác minh" required><Input aria-label="Người đánh giá trên phiếu đã xác minh" value={evaluatorName} onChange={(e) => setEvaluatorName(e.target.value)} /></FormField>
                     <Button size="sm" disabled={!officialScore.trim() || evaluatorName.trim().length < 2 || verifyEvaluationMutation.isPending} onClick={() => setEvaluationDecision({ row: selected, action: 'VERIFIED', score: officialScore, name: evaluatorName.trim() })}>Xác minh phiếu DN</Button>
                     <Button size="sm" variant="outline" disabled={verifyEvaluationMutation.isPending} onClick={() => setEvaluationDecision({ row: selected, action: 'CHANGES_REQUESTED', score: '', name: '' })}>Yêu cầu bổ sung phiếu DN</Button>
-                  </> : selected.company_evaluation.status === 'PENDING' && <p>Cần xác minh bộ hồ sơ đạt trước khi đối chiếu phiếu và điểm DN.</p>}
+                  </> : (selected.company_evaluation.status === 'PENDING' || selected.company_evaluation.status === 'SUBMITTED') && <p>Cần xác minh bộ hồ sơ đạt trước khi đối chiếu phiếu và điểm DN.</p>}
                   <p>Xác minh phiếu là nguồn đối chiếu; quyết định điểm TT được ghi riêng bên dưới.</p>
                 </>
               ) : (

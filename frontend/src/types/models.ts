@@ -162,6 +162,7 @@ export interface GradingPolicyConfig {
   max_redefenses_in_offering: number;
   max_weekly_revisions: number;
   revision_days: number;
+  appeal_window_days?: number | null;
 }
 
 export interface GradingPolicy {
@@ -609,9 +610,15 @@ export interface ThesisSubmission {
 
 export interface RubricCriterionItem {
   criterion_code: string;
+  criterion?: string;
   label: string;
+  max_score?: number;
+  score?: number;
   weight: number;
   raw_score: number;
+  achieved?: boolean;
+  clo_required?: boolean;
+  comment?: string | null;
 }
 
 export interface AdvisorEvaluation {
@@ -674,6 +681,7 @@ export interface CouncilScore {
   id: string;
   schedule_id: string;
   member_id: string;
+  staff_id?: string;
   member_name: string;
   member_role: PanelMemberRole;
   required_flag: boolean;
@@ -783,15 +791,17 @@ export interface GradeChangeRequest {
   student_name: string;
   old_grade_id: string;
   new_grade_id: string | null;
-  old_scores: {
+  old_scores?: {
     tt_score: number | null;
     advisor_score: number | null;
+    reviewer_score?: number | null;
     council_score: number | null;
     final_display_score: number | null;
   };
-  proposed_scores: {
+  proposed_scores?: {
     tt_score: number | null;
     advisor_score: number | null;
+    reviewer_score?: number | null;
     council_score: number | null;
     final_display_score: number | null;
   };

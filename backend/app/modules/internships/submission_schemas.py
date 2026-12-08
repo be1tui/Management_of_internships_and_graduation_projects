@@ -27,7 +27,7 @@ class FinalSubmission(Input):
     expected_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
     report_file_id: UUID
     evidences: list[Evidence] = Field(min_length=1, max_length=30)
-    evaluation_file_id: UUID
+    evaluation_file_id: UUID | None = None
     evaluation_score: Decimal | None = Field(
         default=None, ge=0, le=10, max_digits=4, decimal_places=2
     )

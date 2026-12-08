@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, EyeOff } from 'lucide-react';
 import { defensesApi } from '../../features/defenses/api';
 import { useAuth } from '../../features/auth/auth-context';
+import { extractApiErrorMessage } from '../../lib/api-client';
 import { formatScore } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import type { RubricCriterionItem } from '../../types';
@@ -36,9 +37,15 @@ export function CouncilScoringPage() {
 
   useEffect(() => {
     if (activeSchedule && me) {
-      const mine = activeSchedule.scores.find((sc) => sc.member_id === me.user.id);
+      const mine = activeSchedule.scores.find(
+        (sc) => (sc.staff_id ?? sc.member_id) === me.user.id,
+      );
       if (mine) {
-        setRubric(mine.rubric_items);
+        setRubric(
+          mine.rubric_items && mine.rubric_items.length > 0
+            ? mine.rubric_items
+            : DEFAULT_COUNCIL_RUBRIC,
+        );
         setNotes(mine.notes ?? '');
       } else {
         setRubric(DEFAULT_COUNCIL_RUBRIC);
@@ -61,6 +68,7 @@ export function CouncilScoringPage() {
       });
       void queryClient.invalidateQueries({ queryKey: ['defense-schedules'] });
     },
+    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
   });
 
   if (!activeSchedule) {
@@ -74,7 +82,10 @@ export function CouncilScoringPage() {
 
   const panel = panels.find((p) => p.id === activeSchedule.panel_id);
   const requiredCount = panel?.members.filter((m) => m.required_flag).length ?? 3;
-  const myScore = activeSchedule.scores.find((sc) => sc.member_id === me?.user.id);
+  const myScore = activeSchedule.scores.find(
+    (sc) => (sc.staff_id ?? sc.member_id) === me?.user.id,
+  );
+  const isScoreLocked = myScore?.status === 'CONFIRMED' || activeSchedule.status === 'COMPLETED';
   const canSeePeerScores = Boolean(myScore) || activeSchedule.scores.length >= requiredCount;
 
   return (
@@ -110,10 +121,11 @@ export function CouncilScoringPage() {
             <StatusBadge status={activeSchedule.status} />
           </CardHeader>
           <CardContent className="space-y-4">
-            <RubricForm items={rubric} onChange={setRubric} />
+            <RubricForm items={rubric} onChange={setRubric} readOnly={isScoreLocked} />
             <FormField label="Nhận xét & Câu hỏi phản biện tại Hội đồng" required>
               <Textarea
                 rows={4}
+                disabled={isScoreLocked}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Ghi nhận câu trả lời phản biện, ưu điểm và điểm cần hoàn thiện..."
@@ -121,12 +133,16 @@ export function CouncilScoringPage() {
             </FormField>
             <div className="flex justify-end">
               <Button
-                disabled={notes.trim().length < 5}
+                disabled={isScoreLocked || notes.trim().length < 5}
                 loading={submitMutation.isPending}
                 onClick={() => submitMutation.mutate()}
               >
                 <CheckCircle2 className="h-4 w-4" />
-                {myScore ? 'Cập nhật phiếu chấm của tôi' : 'Nộp phiếu chấm độc lập'}
+                {isScoreLocked
+                  ? 'Phiếu đã xác nhận (CONFIRMED)'
+                  : myScore
+                    ? 'Cập nhật phiếu chấm của tôi'
+                    : 'Nộp phiếu chấm độc lập'}
               </Button>
             </div>
           </CardContent>

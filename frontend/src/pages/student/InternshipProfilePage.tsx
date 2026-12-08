@@ -45,7 +45,13 @@ export function InternshipProfilePage() {
 
   const submitMutation = useMutation({
     mutationFn: () => {
-      if (!activePlacement || !formRevision || !reportFiles[0] || !evalFiles[0]) throw new Error('Chọn lượt thực tập và đủ tài liệu đã quét đạt.');
+      const hasPartnerEval =
+        activePlacement?.source === 'PARTNER' &&
+        (activePlacement.company_evaluation?.status === 'SUBMITTED' ||
+          activePlacement.company_evaluation?.status === 'VERIFIED');
+      if (!activePlacement || !formRevision || !reportFiles[0] || (!hasPartnerEval && !evalFiles[0])) {
+        throw new Error('Chọn lượt thực tập và đủ tài liệu đã quét đạt.');
+      }
       if (evidenceFiles.some((file) => !evidenceTypes[file.file_id])) throw new Error('Chọn loại cho từng tệp minh chứng.');
       return internshipsApi.submitFinalInternship(activePlacement.id, {
         expected_revision: formRevision,
@@ -55,7 +61,7 @@ export function InternshipProfilePage() {
           url: e.url || undefined,
           description: e.description || undefined,
         })), ...evidenceFiles.map((file) => ({ evidence_type: evidenceTypes[file.file_id], file_id: file.file_id }))],
-        evaluation_file_id: evalFiles[0].file_id,
+        evaluation_file_id: evalFiles[0]?.file_id ?? null,
         evaluation_score: suggestedScore.trim() === '' ? null : suggestedScore,
       });
     },
@@ -107,6 +113,9 @@ export function InternshipProfilePage() {
   const sub = activePlacement.submission;
   const companyEval = activePlacement.company_evaluation;
   const grade = activePlacement.internship_grade;
+  const hasPartnerCompanyEval =
+    activePlacement.source === 'PARTNER' &&
+    (companyEval?.status === 'SUBMITTED' || companyEval?.status === 'VERIFIED');
 
   return (
     <div className="space-y-6">
@@ -248,7 +257,9 @@ export function InternshipProfilePage() {
       )}
 
       {/* Submit / Resubmit form when allowed */}
-      {activePlacement.status === 'ACTIVE' && activePlacement.source === 'EXTERNAL' && (!sub || sub.status === 'CHANGES_REQUESTED') && (
+      {activePlacement.status === 'ACTIVE' &&
+        (activePlacement.source === 'EXTERNAL' || activePlacement.source === 'PARTNER') &&
+        (!sub || sub.status === 'CHANGES_REQUESTED') && (
         <Card>
           <CardHeader>
             <h2 className="text-sm font-semibold">
@@ -350,37 +361,53 @@ export function InternshipProfilePage() {
             <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-medium">
-                  3. Phiếu đánh giá của Doanh nghiệp (bắt buộc với DN tự tìm; tùy chọn nếu DN liên kết nhập trực tiếp)
+                  3. Phiếu đánh giá của Doanh nghiệp{' '}
+                  {hasPartnerCompanyEval
+                    ? '(DN liên kết đã nộp trực tiếp trên hệ thống)'
+                    : '(bắt buộc với DN tự tìm; hoặc tải bổ sung nếu DN liên kết chưa nộp)'}
                 </span>
-                <UnverifiedBadge />
+                {!hasPartnerCompanyEval && <UnverifiedBadge />}
               </div>
-              <p className="text-xs text-slate-500">
-                Phiếu do sinh viên tải lên sẽ ở trạng thái "Chưa xác minh". Điểm tự khai không được dùng làm điểm chính thức.
-              </p>
-              <FileUploadDropzone
-                category="COMPANY_FORM"
-                label="Bản scan phiếu đánh giá có dấu/chữ ký DN"
-                files={evalFiles}
-                onChange={(files) => { setFormRevision((rev) => rev ?? activePlacement.revision); setEvalFiles(files); }}
-              />
-              {evalFiles.length > 0 && (
-                <FormField label="Điểm ghi trên phiếu đánh giá (0–10)">
-                  <Input
-                    type="number"
-                    step="0.1"
-                    min={0}
-                    max={10}
-                    value={suggestedScore}
-                    onChange={(e) => setSuggestedScore(e.target.value)}
-                    className="w-40"
+              {hasPartnerCompanyEval ? (
+                <p className="text-xs text-emerald-700 dark:text-emerald-300">
+                  Doanh nghiệp liên kết đã gửi phiếu đánh giá ({companyEval?.status}). Bạn chỉ cần nộp Báo cáo tổng kết và Minh chứng hoàn thành.
+                </p>
+              ) : (
+                <>
+                  <p className="text-xs text-slate-500">
+                    Phiếu do sinh viên tải lên sẽ ở trạng thái "Chưa xác minh". Điểm tự khai không được dùng làm điểm chính thức.
+                  </p>
+                  <FileUploadDropzone
+                    category="COMPANY_FORM"
+                    label="Bản scan phiếu đánh giá có dấu/chữ ký DN"
+                    files={evalFiles}
+                    onChange={(files) => { setFormRevision((rev) => rev ?? activePlacement.revision); setEvalFiles(files); }}
                   />
-                </FormField>
+                  {evalFiles.length > 0 && (
+                    <FormField label="Điểm ghi trên phiếu đánh giá (0–10)">
+                      <Input
+                        type="number"
+                        step="0.1"
+                        min={0}
+                        max={10}
+                        value={suggestedScore}
+                        onChange={(e) => setSuggestedScore(e.target.value)}
+                        className="w-40"
+                      />
+                    </FormField>
+                  )}
+                </>
               )}
             </div>
 
             <div className="flex justify-end">
               <Button
-                disabled={reportFiles.length === 0 || evalFiles.length === 0 || evidenceFiles.length + evidences.length === 0 || evidenceFiles.some((file) => !evidenceTypes[file.file_id])}
+                disabled={
+                  reportFiles.length === 0 ||
+                  (!hasPartnerCompanyEval && evalFiles.length === 0) ||
+                  evidenceFiles.length + evidences.length === 0 ||
+                  evidenceFiles.some((file) => !evidenceTypes[file.file_id])
+                }
                 loading={submitMutation.isPending}
                 onClick={() => submitMutation.mutate()}
               >
@@ -391,7 +418,6 @@ export function InternshipProfilePage() {
           </CardContent>
         </Card>
       )}
-      {activePlacement.source === 'PARTNER' && <p>Hồ sơ của doanh nghiệp liên kết cần phiếu đánh giá qua đại diện doanh nghiệp; luồng nộp này chưa được mở.</p>}
       <Card><CardHeader><h2 className="text-sm font-semibold">Lịch sử bộ hồ sơ cuối kỳ</h2></CardHeader><CardContent className="space-y-3">
         {historyError && <p role="alert">{extractApiErrorMessage(historyError)}</p>}
         {history?.data.map((version) => <div key={version.id} className="space-y-2"><p>Phiên bản v{version.version} · <StatusBadge status={version.status} /></p><FilePreview fileId={version.report_file_id} fileName={version.report_file_name} mimeType={version.report_mime_type} sizeBytes={version.report_size_bytes} />{version.review_note && <p>{version.review_note}</p>}{version.company_evaluation && <FilePreview fileId={version.company_evaluation.signed_file_id} fileName={version.company_evaluation.signed_file_name} mimeType={version.company_evaluation.signed_mime_type} />}</div>)}

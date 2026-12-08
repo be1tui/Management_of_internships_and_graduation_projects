@@ -436,7 +436,7 @@ def recalculate_grades(
     lock_actor(db, principal)
     req = payload or GradeRecalculateRequest()
 
-    conditions = ["e.status NOT IN ('DROPPED','CANCELLED')"]
+    conditions = ["e.status NOT IN ('WITHDRAWN','SUSPENDED')"]
     params: dict = {}
     if req.offering_id is not None:
         conditions.append("e.offering_id=:offering_id")
@@ -947,12 +947,18 @@ def list_grade_change_requests(
             text(
                 f"""SELECT cr.*, e.offering_id, e.student_id,
                     COALESCE(sp.full_name, u.username) AS student_name, sp.student_code,
-                    o.name AS offering_name
+                    o.name AS offering_name,
+                    og.tt_score AS old_tt_score, og.advisor_score AS old_advisor_score,
+                    og.council_score AS old_council_score, og.final_display_score AS old_final_display_score,
+                    ng.tt_score AS new_tt_score, ng.advisor_score AS new_advisor_score,
+                    ng.council_score AS new_council_score, ng.final_display_score AS new_final_display_score
                 FROM grade_change_requests cr
                 JOIN course_enrollments e ON e.id=cr.enrollment_id
                 JOIN course_offerings o ON o.id=e.offering_id
                 JOIN users u ON u.id=e.student_id
                 LEFT JOIN student_profiles sp ON sp.user_id=e.student_id
+                JOIN final_grades og ON og.id=cr.old_grade_id
+                LEFT JOIN final_grades ng ON ng.id=cr.new_grade_id
                 WHERE {where_sql}
                 ORDER BY cr.approved_at DESC NULLS LAST, cr.id DESC
                 LIMIT :limit OFFSET :offset"""
@@ -962,7 +968,33 @@ def list_grade_change_requests(
         .mappings()
         .all()
     )
-    return [dict(r) for r in rows], int(total or 0)
+    items = []
+    for r in rows:
+        item = dict(r)
+        old_scores = {
+            "tt_score": item.pop("old_tt_score", None),
+            "advisor_score": item.pop("old_advisor_score", None),
+            "council_score": item.pop("old_council_score", None),
+            "final_display_score": item.pop("old_final_display_score", None),
+        }
+        proposed_scores = {
+            "tt_score": item.pop("new_tt_score", None)
+            if item.get("new_grade_id")
+            else old_scores["tt_score"],
+            "advisor_score": item.pop("new_advisor_score", None)
+            if item.get("new_grade_id")
+            else old_scores["advisor_score"],
+            "council_score": item.pop("new_council_score", None)
+            if item.get("new_grade_id")
+            else old_scores["council_score"],
+            "final_display_score": item.pop("new_final_display_score", None)
+            if item.get("new_grade_id")
+            else old_scores["final_display_score"],
+        }
+        item["old_scores"] = old_scores
+        item["proposed_scores"] = proposed_scores
+        items.append(item)
+    return items, int(total or 0)
 
 
 def apply_grade_change_request(

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2 } from 'lucide-react';
 import { internshipsApi, type EnrichedPlacement } from '../../features/internships/api';
+import { extractApiErrorMessage } from '../../lib/api-client';
 import { formatDateVN, formatScore } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -46,7 +47,12 @@ export function EnterpriseInternsPage() {
       setSignedFiles([]);
       void queryClient.invalidateQueries({ queryKey: ['placements'] });
     },
+    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
   });
+
+  const isEvalLocked =
+    selected?.company_evaluation?.status === 'SUBMITTED' ||
+    selected?.company_evaluation?.status === 'VERIFIED';
 
   const columns: DataColumn<EnrichedPlacement>[] = [
     {
@@ -138,12 +144,19 @@ export function EnterpriseInternsPage() {
                 Đóng
               </Button>
               <Button
-                disabled={!notes.trim() || score === '' || Number.isNaN(Number(score))}
+                disabled={
+                  isEvalLocked ||
+                  !notes.trim() ||
+                  notes.trim().length < 5 ||
+                  score === '' ||
+                  Number.isNaN(Number(score)) ||
+                  !readySignedFile
+                }
                 loading={evalMutation.isPending}
                 onClick={() => evalMutation.mutate()}
               >
                 <CheckCircle2 className="h-4 w-4" />
-                Gửi phiếu đánh giá cuối kỳ
+                {isEvalLocked ? 'Đã gửi phiếu đánh giá' : 'Gửi phiếu đánh giá cuối kỳ'}
               </Button>
             </>
           )
@@ -157,14 +170,16 @@ export function EnterpriseInternsPage() {
                 step="0.1"
                 min={0}
                 max={10}
+                disabled={isEvalLocked}
                 value={score}
                 onChange={(e) => setScore(e.target.value)}
                 className="w-40"
               />
             </FormField>
-            <FormField label="Nhận xét năng lực, thái độ & kết quả công việc" required>
+            <FormField label="Nhận xét năng lực, thái độ & kết quả công việc (tối thiểu 5 ký tự)" required>
               <Textarea
                 rows={5}
+                disabled={isEvalLocked}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Đánh giá mức độ hoàn thành nhiệm vụ, tác phong làm việc nhóm, kỹ năng chuyên môn..."
@@ -172,10 +187,15 @@ export function EnterpriseInternsPage() {
             </FormField>
             <FileUploadDropzone
               category="COMPANY_FORM"
-              label="Phiếu đánh giá có chữ ký/dấu của doanh nghiệp (tùy chọn)"
+              label="Phiếu đánh giá có chữ ký/dấu của doanh nghiệp (Bắt buộc) *"
               files={signedFiles}
               onChange={setSignedFiles}
             />
+            {!isEvalLocked && !readySignedFile && (
+              <p className="text-xs text-amber-600 dark:text-amber-400">
+                Bắt buộc tải lên tệp phiếu đánh giá đã ký/đóng dấu (trạng thái READY) trước khi gửi.
+              </p>
+            )}
           </div>
         )}
       </EntityDrawer>

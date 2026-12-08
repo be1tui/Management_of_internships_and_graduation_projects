@@ -23,13 +23,13 @@ def verify(db, principal, evaluation_id, payload):
     parent = placements.placement(db, principal, pid, "faculty", lock=True)
     assert_source_mutable(db, pid, parent["enrollment_id"])
     if (
-        parent["source"] != "EXTERNAL"
+        parent["source"] not in {"EXTERNAL", "PARTNER"}
         or parent["status"] != "ACTIVE"
         or parent["enrollment_status"] != "ACTIVE"
         or parent["offering_status"] not in {"OPEN", "ACTIVE"}
     ):
         raise DomainError(
-            409, "EVALUATION_STATE", "Phiếu không nằm trong lượt thực tập tự tìm đang được xử lý"
+            409, "EVALUATION_STATE", "Phiếu không nằm trong lượt thực tập đang được xử lý"
         )
     sid = db.scalar(
         text(
@@ -55,7 +55,7 @@ def verify(db, principal, evaluation_id, payload):
     db.execute(
         text("SELECT id FROM company_evaluations WHERE id=:id FOR UPDATE"), {"id": evaluation_id}
     )
-    if before["status"] != "VERIFIED" or evaluation["status"] != "PENDING":
+    if before["status"] != "VERIFIED" or evaluation["status"] not in {"PENDING", "SUBMITTED"}:
         raise DomainError(
             409,
             "EVALUATION_STATE",
@@ -70,11 +70,20 @@ def verify(db, principal, evaluation_id, payload):
         .one()
     )
     if payload.decision == "VERIFIED":
-        if (
-            signed["owner_id"] != parent["student_id"]
-            or signed["status"] != "READY"
-            or signed["scanned_at"] is None
-        ):
+        is_enterprise_owner = bool(
+            db.scalar(
+                text(
+                    "SELECT EXISTS(SELECT 1 FROM enterprise_members em WHERE em.enterprise_id=:eid AND em.user_id=:uid AND em.active=true)"
+                ),
+                {"eid": parent["enterprise_id"], "uid": signed["owner_id"]},
+            )
+        )
+        if signed["owner_id"] == parent["student_id"]:
+            if signed["status"] != "READY" or signed["scanned_at"] is None:
+                raise DomainError(
+                    409, "FILE_NOT_READY", "Phiếu ký không còn chính chủ hoặc chưa quét đạt"
+                )
+        elif not is_enterprise_owner or signed["status"] != "READY":
             raise DomainError(
                 409, "FILE_NOT_READY", "Phiếu ký không còn chính chủ hoặc chưa quét đạt"
             )

@@ -50,6 +50,8 @@ export function TrainingOfferingsPage() {
   const [editStartAt, setEditStartAt] = useState('');
   const [editEndAt, setEditEndAt] = useState('');
   const [editDeadline, setEditDeadline] = useState('');
+  const [editInternshipDeadline, setEditInternshipDeadline] = useState('');
+  const [editThesisDeadline, setEditThesisDeadline] = useState('');
   const [editReserveHours, setEditReserveHours] = useState('72');
   const [editReviewerRequired, setEditReviewerRequired] = useState(true);
   const [editReason, setEditReason] = useState('');
@@ -117,6 +119,12 @@ export function TrainingOfferingsPage() {
         start_at: new Date(editStartAt).toISOString(),
         end_at: new Date(editEndAt).toISOString(),
         enrollment_deadline: new Date(editDeadline).toISOString(),
+        internship_submission_deadline: editInternshipDeadline
+          ? new Date(editInternshipDeadline).toISOString()
+          : null,
+        thesis_submission_deadline: editThesisDeadline
+          ? new Date(editThesisDeadline).toISOString()
+          : null,
         offer_reservation_hours: Number(editReserveHours) || 72,
         reviewer_required: editReviewerRequired,
         reason: editReason.trim(),
@@ -136,6 +144,14 @@ export function TrainingOfferingsPage() {
     setEditStartAt(offering.start_at.slice(0, 10));
     setEditEndAt(offering.end_at.slice(0, 10));
     setEditDeadline(offering.enrollment_deadline.slice(0, 10));
+    setEditInternshipDeadline(
+      offering.internship_submission_deadline
+        ? offering.internship_submission_deadline.slice(0, 10)
+        : '',
+    );
+    setEditThesisDeadline(
+      offering.thesis_submission_deadline ? offering.thesis_submission_deadline.slice(0, 10) : '',
+    );
     setEditReserveHours(String(offering.offer_reservation_hours));
     setEditReviewerRequired(offering.reviewer_required);
     setEditReason('');
@@ -209,6 +225,10 @@ export function TrainingOfferingsPage() {
                   <p className="tabular-nums">
                     Hạn ghi danh: {formatDateVN(o.enrollment_deadline)} · Giữ chỗ Offer:{' '}
                     {o.offer_reservation_hours} giờ
+                  </p>
+                  <p className="tabular-nums">
+                    Hạn nộp TT: {formatDateVN(o.internship_submission_deadline)} · Hạn nộp ĐATN:{' '}
+                    {formatDateVN(o.thesis_submission_deadline)}
                   </p>
                   <p>Phản biện độc lập: {o.reviewer_required ? 'Bắt buộc' : 'Không bắt buộc'}</p>
                 </div>
@@ -333,6 +353,18 @@ export function TrainingOfferingsPage() {
                     </p>
                   </div>
                   <div>
+                    <p className="text-slate-400">Hạn nộp Thực tập</p>
+                    <p className="font-medium tabular-nums">
+                      {formatDateVN(detailTarget.internship_submission_deadline)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-400">Hạn nộp ĐATN cuối kỳ</p>
+                    <p className="font-medium tabular-nums">
+                      {formatDateVN(detailTarget.thesis_submission_deadline)}
+                    </p>
+                  </div>
+                  <div>
                     <p className="text-slate-400">Giữ chỗ Offer</p>
                     <p className="font-medium tabular-nums">
                       {detailTarget.offer_reservation_hours} giờ
@@ -423,6 +455,22 @@ export function TrainingOfferingsPage() {
                     min={1}
                     value={editReserveHours}
                     onChange={(e) => setEditReserveHours(e.target.value)}
+                  />
+                </FormField>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="Hạn nộp Thực tập">
+                  <Input
+                    type="date"
+                    value={editInternshipDeadline}
+                    onChange={(e) => setEditInternshipDeadline(e.target.value)}
+                  />
+                </FormField>
+                <FormField label="Hạn nộp ĐATN cuối kỳ">
+                  <Input
+                    type="date"
+                    value={editThesisDeadline}
+                    onChange={(e) => setEditThesisDeadline(e.target.value)}
                   />
                 </FormField>
               </div>

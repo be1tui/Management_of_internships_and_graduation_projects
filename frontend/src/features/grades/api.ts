@@ -69,10 +69,18 @@ export const gradesApi = {
     return res.data.data;
   },
 
-  async applyChangeRequest(id: string) {
+  async applyChangeRequest(
+    id: string,
+    payload?: {
+      tt_score?: number;
+      advisor_score?: number;
+      reviewer_score?: number;
+      council_score?: number;
+    },
+  ) {
     const res = await apiClient.post<
       ApiResponse<{ change_request: GradeChangeRequest; new_grade: FinalGrade }>
-    >(`/grade-change-requests/${id}/apply`);
+    >(`/grade-change-requests/${id}/apply`, payload);
     return res.data.data;
   },
 
@@ -102,6 +110,8 @@ export const gradesApi = {
       start_at: string;
       end_at: string;
       enrollment_deadline: string;
+      internship_submission_deadline?: string | null;
+      thesis_submission_deadline?: string | null;
       reviewer_required: boolean;
       offer_reservation_hours: number;
       reason: string;

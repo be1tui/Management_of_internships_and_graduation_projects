@@ -146,15 +146,54 @@ class ThesisSubmissionVerify(Input):
 class RubricItemInput(Input):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    criterion: str = Field(min_length=2, max_length=300)
-    max_score: float = Field(gt=0, le=10)
-    score: float = Field(ge=0, le=10)
+    criterion_code: str | None = Field(default=None, max_length=60)
+    criterion: str | None = Field(default=None, max_length=300)
+    label: str | None = Field(default=None, max_length=300)
+    max_score: float | None = Field(default=None, gt=0, le=10)
+    score: float | None = Field(default=None, ge=0, le=10)
+    raw_score: float | None = Field(default=None, ge=0, le=10)
+    weight: float | None = Field(default=None, ge=0, le=1)
+    achieved: bool | None = None
+    clo_required: bool = False
     comment: str | None = Field(default=None, max_length=1000)
 
     @model_validator(mode="after")
     def check_bounds(self):
-        if self.score > self.max_score:
+        resolved_criterion = (self.criterion or self.label or "").strip()
+        if len(resolved_criterion) < 2:
+            raise ValueError("Tên tiêu chí rubric phải có ít nhất 2 ký tự")
+        self.criterion = resolved_criterion
+        if not self.label:
+            self.label = resolved_criterion
+
+        if self.score is None:
+            if self.achieved is not None:
+                resolved_max = self.max_score if self.max_score is not None else 1.0
+                self.max_score = resolved_max
+                self.score = resolved_max if self.achieved else 0.0
+            elif self.raw_score is not None:
+                if self.weight is not None:
+                    resolved_max = (
+                        self.max_score if self.max_score is not None else round(self.weight * 10.0, 4)
+                    )
+                    self.max_score = resolved_max
+                    self.score = round(self.raw_score * self.weight, 4)
+                else:
+                    resolved_max = self.max_score if self.max_score is not None else 10.0
+                    self.max_score = resolved_max
+                    self.score = self.raw_score
+        elif self.max_score is None:
+            self.max_score = round(self.weight * 10.0, 4) if self.weight is not None else 10.0
+
+        if self.score is None or self.max_score is None or self.max_score <= 0:
+            raise ValueError("Thiếu điểm hoặc điểm tối đa hợp lệ cho tiêu chí rubric")
+        if self.score > self.max_score + 1e-6:
             raise ValueError("Điểm tiêu chí không được vượt quá điểm tối đa")
+        self.score = min(float(self.score), float(self.max_score))
+        if self.raw_score is None:
+            self.raw_score = self.score
+        if self.weight is None:
+            self.weight = round(self.max_score / 10.0, 4)
         return self
 
 

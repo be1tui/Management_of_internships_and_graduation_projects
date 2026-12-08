@@ -308,7 +308,18 @@ def list_advisor_evaluations(db, principal, page):
         ),
         params,
     ).mappings()
-    return [dict(r) for r in rows], total
+    result_rows = []
+    for r in rows:
+        item = dict(r)
+        rj = item.get("rubric_json") or {}
+        if isinstance(rj, dict):
+            item["rubric_items"] = rj.get("items") or []
+            item["comments"] = rj.get("comments") or ""
+        else:
+            item["rubric_items"] = []
+            item["comments"] = ""
+        result_rows.append(item)
+    return result_rows, total
 
 
 def submit_advisor_evaluation(db, principal, assignment_id, payload):
@@ -419,6 +430,24 @@ LEFT JOIN reviewer_evaluations re ON re.reviewer_assignment_id = ra.id
 """
 
 
+def _reviewer_dto(row):
+    item = dict(row)
+    if item.get("evaluation_id") is not None:
+        rj = item.get("evaluation_rubric") or {}
+        rubric_items = rj.get("items", []) if isinstance(rj, dict) else []
+        item["evaluation"] = {
+            "id": item["evaluation_id"],
+            "conclusion": item.get("conclusion"),
+            "comments": item.get("evaluation_comments") or "",
+            "rubric_items": rubric_items,
+            "score": item.get("evaluation_score"),
+            "submitted_at": item.get("evaluation_submitted_at"),
+        }
+    else:
+        item["evaluation"] = None
+    return item
+
+
 def list_reviewer_assignments(db, principal, scope, page):
     params = {"actor": principal.user_id, "offset": page.offset, "limit": page.page_size}
     if scope == "me":
@@ -449,7 +478,7 @@ def list_reviewer_assignments(db, principal, scope, page):
         ),
         params,
     ).mappings()
-    return [dict(r) for r in rows], total
+    return [_reviewer_dto(r) for r in rows], total
 
 
 def assign_reviewer(db, principal, payload):
@@ -570,7 +599,7 @@ def assign_reviewer(db, principal, payload):
         .one()
     )
     db.commit()
-    return dict(row)
+    return _reviewer_dto(row)
 
 
 def submit_reviewer_evaluation(db, principal, ra_id, payload):
@@ -621,4 +650,4 @@ def submit_reviewer_evaluation(db, principal, ra_id, payload):
         .one()
     )
     db.commit()
-    return dict(row)
+    return _reviewer_dto(row)

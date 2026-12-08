@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2 } from 'lucide-react';
 import { thesesApi } from '../../features/theses/api';
+import { extractApiErrorMessage } from '../../lib/api-client';
 import { useToast } from '../../hooks/use-toast';
 import type { ReviewerAssignment, ReviewerConclusion, RubricCriterionItem } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -38,7 +39,11 @@ export function ReviewerAssignmentsPage() {
       setSelected(null);
       void queryClient.invalidateQueries({ queryKey: ['reviewer-assignments'] });
     },
+    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
   });
+
+  const isReviewLocked =
+    selected?.status === 'COMPLETED' || Boolean(selected?.evaluation);
 
   return (
     <div className="space-y-6">
@@ -71,10 +76,14 @@ export function ReviewerAssignmentsPage() {
                     setSelected(r);
                     setConclusion(r.evaluation?.conclusion ?? 'ACCEPT');
                     setComments(r.evaluation?.comments ?? '');
-                    setRubric(r.evaluation?.rubric_items ?? DEFAULT_COUNCIL_RUBRIC);
+                    setRubric(
+                      r.evaluation?.rubric_items && r.evaluation.rubric_items.length > 0
+                        ? r.evaluation.rubric_items
+                        : DEFAULT_COUNCIL_RUBRIC,
+                    );
                   }}
                 >
-                  {r.evaluation ? 'Xem / Sửa nhận xét' : 'Chấm phản biện'}
+                  {r.evaluation ? 'Xem phiếu phản biện' : 'Chấm phản biện'}
                 </Button>
               </CardContent>
             </Card>
@@ -95,12 +104,12 @@ export function ReviewerAssignmentsPage() {
                 Đóng
               </Button>
               <Button
-                disabled={comments.trim().length < 5}
+                disabled={isReviewLocked || comments.trim().length < 5}
                 loading={submitMutation.isPending}
                 onClick={() => submitMutation.mutate()}
               >
                 <CheckCircle2 className="h-4 w-4" />
-                Nộp phiếu phản biện
+                {isReviewLocked ? 'Đã nộp phiếu phản biện' : 'Nộp phiếu phản biện'}
               </Button>
             </>
           )
@@ -108,9 +117,15 @@ export function ReviewerAssignmentsPage() {
       >
         {selected && (
           <div className="space-y-4">
-            <RubricForm items={rubric} onChange={setRubric} title="Rubric đánh giá phản biện" />
+            <RubricForm
+              items={rubric}
+              onChange={setRubric}
+              readOnly={isReviewLocked}
+              title="Rubric đánh giá phản biện"
+            />
             <FormField label="Kết luận phản biện">
               <Select
+                disabled={isReviewLocked}
                 value={conclusion}
                 onChange={(e) => setConclusion(e.target.value as ReviewerConclusion)}
               >
@@ -122,6 +137,7 @@ export function ReviewerAssignmentsPage() {
             <FormField label="Nhận xét chi tiết & Câu hỏi phản biện" required>
               <Textarea
                 rows={4}
+                disabled={isReviewLocked}
                 value={comments}
                 onChange={(e) => setComments(e.target.value)}
                 placeholder="Ghi rõ điểm mạnh, hạn chế và câu hỏi đặt cho sinh viên tại buổi bảo vệ..."

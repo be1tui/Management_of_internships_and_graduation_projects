@@ -201,18 +201,50 @@ LEFT JOIN defense_minutes dm ON dm.schedule_id = ds.id
 
 def _schedule_dto(db, row):
     data = dict(row)
-    scores = db.execute(
-        text(
-            """SELECT cs.*, pm.staff_id, pm.role member_role, sp.full_name member_name
-            FROM council_scores cs
-            JOIN panel_members pm ON pm.id = cs.member_id
-            JOIN staff_profiles sp ON sp.user_id = pm.staff_id
-            WHERE cs.schedule_id = :sid
-            ORDER BY cs.created_at"""
-        ),
-        {"sid": data["id"]},
-    ).mappings()
-    data["scores"] = [dict(s) for s in scores]
+    scores = [
+        dict(s)
+        for s in db.execute(
+            text(
+                """SELECT cs.*, pm.staff_id, pm.role member_role, sp.full_name member_name
+                FROM council_scores cs
+                JOIN panel_members pm ON pm.id = cs.member_id
+                JOIN staff_profiles sp ON sp.user_id = pm.staff_id
+                WHERE cs.schedule_id = :sid
+                ORDER BY cs.created_at"""
+            ),
+            {"sid": data["id"]},
+        ).mappings()
+    ]
+    items_by_score: dict = {}
+    if scores:
+        score_ids = [s["id"] for s in scores]
+        item_rows = db.execute(
+            text(
+                """SELECT council_score_id, criterion_code, raw_score, weight
+                FROM council_score_items
+                WHERE council_score_id = ANY(:sids)
+                ORDER BY created_at, criterion_code"""
+            ),
+            {"sids": score_ids},
+        ).mappings()
+        for item in item_rows:
+            cid = item["council_score_id"]
+            max_sc = round(float(item["weight"]) * 10.0, 2)
+            sc_val = float(item["raw_score"])
+            items_by_score.setdefault(cid, []).append(
+                {
+                    "criterion_code": item["criterion_code"],
+                    "criterion": item["criterion_code"],
+                    "label": item["criterion_code"],
+                    "max_score": max_sc,
+                    "score": sc_val,
+                    "raw_score": sc_val,
+                    "weight": float(item["weight"]),
+                }
+            )
+    for s in scores:
+        s["rubric_items"] = items_by_score.get(s["id"], [])
+    data["scores"] = scores
     return data
 
 
@@ -475,8 +507,14 @@ def submit_council_score(db, principal, schedule_id, payload):
             },
         )
 
+    used_codes: set[str] = set()
     for idx, item in enumerate(payload.rubric_items, start=1):
-        weight = Decimal(str(round(item.max_score / 10.0, 4)))
+        base_code = (item.criterion_code or f"C{idx:02d}").strip()[:40] or f"C{idx:02d}"
+        code = base_code
+        if code in used_codes:
+            code = f"{base_code[:34]}_{idx}"
+        used_codes.add(code)
+        weight = Decimal(str(round((item.max_score or 10.0) / 10.0, 4)))
         db.execute(
             text(
                 """INSERT INTO council_score_items(council_score_id, criterion_code, raw_score, weight)
@@ -484,8 +522,8 @@ def submit_council_score(db, principal, schedule_id, payload):
             ),
             {
                 "cid": score_id,
-                "code": f"C{idx:02d}",
-                "raw": Decimal(str(item.score)),
+                "code": code,
+                "raw": Decimal(str(round(item.score or 0.0, 2))),
                 "weight": min(weight, Decimal("1")),
             },
         )

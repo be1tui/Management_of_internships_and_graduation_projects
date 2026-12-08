@@ -71,6 +71,15 @@ test('Rubric calculation computes weighted sum accurately', () => {
   assert.equal(score, 8.45);
 });
 
+test('Rubric calculation supports direct points mode (max_score + score)', () => {
+  const score = computeRubricScore([
+    { criterion_code: 'CLO3.2', label: 'Nội dung báo cáo', weight: 0.2, raw_score: 1.8, max_score: 2, score: 1.8 },
+    { criterion_code: 'CLO3.3', label: 'Trình bày', weight: 0.2, raw_score: 1.6, max_score: 2, score: 1.6 },
+    { criterion_code: 'CLO4.6', label: 'Trả lời', weight: 0.2, raw_score: 2.0, max_score: 2, score: 2.5 }, // clamped to max_score=2
+  ]);
+  assert.equal(score, 5.4);
+});
+
 test('TC-78 / D01: Grade state machine enforces APPROVED -> LOCKED -> PUBLISHED', () => {
   assert.equal(canTransitionGradeStatus('CALCULATED', 'APPROVED'), true);
   assert.equal(canTransitionGradeStatus('APPROVED', 'PUBLISHED'), false);

@@ -18,7 +18,13 @@ export function InternshipGradeApproval({ placement, onApproved }: { placement: 
   const { data: history, error, isPending } = useQuery({ queryKey: ['internship-grade-history', placement.id, page], queryFn: () => internshipsApi.internshipGradeHistory(placement.id, page) });
   const approved = placement.internship_grade?.status === 'APPROVED' || history?.data.some((g) => g.status === 'APPROVED');
   const policy = placement.grading_policy;
-  const ready = placement.source === 'EXTERNAL' && placement.status === 'ACTIVE' && placement.submission?.status === 'VERIFIED' && placement.company_evaluation?.status === 'VERIFIED' && Boolean(policy?.revision) && !approved;
+  const ready =
+    (placement.source === 'EXTERNAL' || placement.source === 'PARTNER') &&
+    placement.status === 'ACTIVE' &&
+    placement.submission?.status === 'VERIFIED' &&
+    placement.company_evaluation?.status === 'VERIFIED' &&
+    Boolean(policy?.revision) &&
+    !approved;
   const mutation = useMutation({
     mutationFn: ({ decision, reason }: { decision: NonNullable<typeof snapshot>; reason: string }) => {
       if (!decision.row.revision || !decision.row.grading_policy?.revision) throw new Error('Cần tải lại lượt thực tập và chính sách trước khi phê duyệt.');

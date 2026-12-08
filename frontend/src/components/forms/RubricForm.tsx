@@ -17,6 +17,41 @@ export const DEFAULT_COUNCIL_RUBRIC: RubricCriterionItem[] = [
   { criterion_code: 'QA', label: 'Trả lời câu hỏi phản biện & hội đồng', weight: 0.15, raw_score: 8.0 },
 ];
 
+export function toRubricPayload(items: RubricCriterionItem[]) {
+  return items.map((item) => {
+    const criterionText = (item.criterion || item.label || item.criterion_code || 'Tiêu chí').trim();
+    if (typeof item.max_score === 'number' && item.max_score > 0 && typeof item.score === 'number') {
+      const clampedScore = Math.max(0, Math.min(item.max_score, Number(item.score) || 0));
+      return {
+        criterion_code: item.criterion_code,
+        criterion: criterionText,
+        label: item.label || criterionText,
+        max_score: item.max_score,
+        score: Math.round(clampedScore * 100) / 100,
+        weight: item.weight ?? Math.round((item.max_score / 10) * 10000) / 10000,
+        achieved: item.achieved,
+        clo_required: Boolean(item.clo_required),
+        comment: item.comment ?? null,
+      };
+    }
+    const maxScore = Math.round((item.weight || 0.25) * 10 * 100) / 100;
+    const raw = Math.max(0, Math.min(10, Number(item.raw_score) || 0));
+    const weightedScore = Math.round(raw * (item.weight || 0) * 100) / 100;
+    return {
+      criterion_code: item.criterion_code,
+      criterion: criterionText,
+      label: item.label || criterionText,
+      max_score: maxScore > 0 ? maxScore : 10,
+      score: Math.min(maxScore > 0 ? maxScore : 10, weightedScore),
+      weight: item.weight,
+      raw_score: raw,
+      achieved: item.achieved,
+      clo_required: Boolean(item.clo_required),
+      comment: item.comment ?? null,
+    };
+  });
+}
+
 export interface RubricFormProps {
   items: RubricCriterionItem[];
   onChange: (items: RubricCriterionItem[]) => void;

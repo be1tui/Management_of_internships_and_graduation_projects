@@ -1,4 +1,5 @@
 import { apiClient } from '../../lib/api-client';
+import { toRubricPayload } from '../../components/forms/RubricForm';
 import type {
   ApiResponse,
   CouncilScore,
@@ -58,7 +59,7 @@ export const defensesApi = {
   ) {
     const res = await apiClient.post<ApiResponse<CouncilScore>>(
       `/defense/schedules/${scheduleId}/scores`,
-      payload,
+      { ...payload, rubric_items: toRubricPayload(payload.rubric_items) },
     );
     return res.data.data;
   },

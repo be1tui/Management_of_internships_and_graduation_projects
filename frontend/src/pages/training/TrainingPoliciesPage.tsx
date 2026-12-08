@@ -19,7 +19,12 @@ export function TrainingPoliciesPage() {
   const [weightDatn, setWeightDatn] = useState('0.6');
   const [advisorWeight, setAdvisorWeight] = useState('0.4');
   const [councilWeight, setCouncilWeight] = useState('0.6');
+  const [minPassTt, setMinPassTt] = useState('5.0');
+  const [minPassDatn, setMinPassDatn] = useState('5.0');
+  const [minPassCouncil, setMinPassCouncil] = useState('5.0');
   const [minPassFinal, setMinPassFinal] = useState('5.0');
+  const [requiredPanelMembers, setRequiredPanelMembers] = useState('5');
+  const [appealWindowDays, setAppealWindowDays] = useState('7');
 
   const { data } = useQuery({
     queryKey: ['academic-offerings'],
@@ -38,16 +43,17 @@ export function TrainingPoliciesPage() {
         advisor_weight: Number(advisorWeight),
         council_weight: Number(councilWeight),
         policy_json: {
-          min_pass_tt: Number(minPassFinal),
-          min_pass_datn: Number(minPassFinal),
-          min_pass_council: Number(minPassFinal),
+          min_pass_tt: Number(minPassTt),
+          min_pass_datn: Number(minPassDatn),
+          min_pass_council: Number(minPassCouncil),
           min_pass_final: Number(minPassFinal),
           round_mode: 'ROUND_HALF_UP',
           digits: 1,
-          required_panel_members: 3,
+          required_panel_members: Math.max(3, Number(requiredPanelMembers) || 5),
           max_redefenses_in_offering: 1,
           max_weekly_revisions: 3,
           revision_days: 7,
+          appeal_window_days: Math.max(1, Number(appealWindowDays) || 7),
         },
       }),
     onSuccess: () => {
@@ -95,8 +101,12 @@ export function TrainingPoliciesPage() {
                   <strong>{Math.round(p.council_weight * 100)}% Hội đồng</strong>
                 </p>
                 <p className="text-slate-500 tabular-nums">
-                  Ngưỡng đạt: ≥ {p.policy_json.min_pass_final.toFixed(1)} · Hội đồng tối thiểu:{' '}
-                  {p.policy_json.required_panel_members} thành viên · Làm tròn: {p.policy_json.round_mode}
+                  Ngưỡng đạt: TT ≥ {p.policy_json.min_pass_tt.toFixed(1)} · ĐATN ≥{' '}
+                  {p.policy_json.min_pass_datn.toFixed(1)} · HĐ ≥{' '}
+                  {p.policy_json.min_pass_council.toFixed(1)} · HP ≥{' '}
+                  {p.policy_json.min_pass_final.toFixed(1)} · Hội đồng tối thiểu:{' '}
+                  {p.policy_json.required_panel_members} TV · Phúc khảo:{' '}
+                  {p.policy_json.appeal_window_days ?? 'Chưa mở'} ngày
                 </p>
               </div>
             ))}
@@ -133,15 +143,68 @@ export function TrainingPoliciesPage() {
                 />
               </FormField>
             </div>
-            <FormField label="Ngưỡng điểm đạt tối thiểu (thang 10)">
-              <Input
-                type="number"
-                step="0.5"
-                value={minPassFinal}
-                onChange={(e) => setMinPassFinal(e.target.value)}
-                className="w-36"
-              />
-            </FormField>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <FormField label="Ngưỡng đạt TT">
+                <Input
+                  type="number"
+                  step="0.5"
+                  min={0}
+                  max={10}
+                  value={minPassTt}
+                  onChange={(e) => setMinPassTt(e.target.value)}
+                />
+              </FormField>
+              <FormField label="Ngưỡng đạt ĐATN">
+                <Input
+                  type="number"
+                  step="0.5"
+                  min={0}
+                  max={10}
+                  value={minPassDatn}
+                  onChange={(e) => setMinPassDatn(e.target.value)}
+                />
+              </FormField>
+              <FormField label="Ngưỡng đạt HĐ">
+                <Input
+                  type="number"
+                  step="0.5"
+                  min={0}
+                  max={10}
+                  value={minPassCouncil}
+                  onChange={(e) => setMinPassCouncil(e.target.value)}
+                />
+              </FormField>
+              <FormField label="Ngưỡng đạt HP">
+                <Input
+                  type="number"
+                  step="0.5"
+                  min={0}
+                  max={10}
+                  value={minPassFinal}
+                  onChange={(e) => setMinPassFinal(e.target.value)}
+                />
+              </FormField>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <FormField label="Số TV Hội đồng tối thiểu (≥ 3)">
+                <Input
+                  type="number"
+                  min={3}
+                  max={20}
+                  value={requiredPanelMembers}
+                  onChange={(e) => setRequiredPanelMembers(e.target.value)}
+                />
+              </FormField>
+              <FormField label="Thời hạn phúc khảo (ngày)">
+                <Input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={appealWindowDays}
+                  onChange={(e) => setAppealWindowDays(e.target.value)}
+                />
+              </FormField>
+            </div>
             <Button
               disabled={!offeringId}
               loading={createMutation.isPending}

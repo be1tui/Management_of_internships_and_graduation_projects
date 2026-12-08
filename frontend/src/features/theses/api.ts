@@ -1,4 +1,5 @@
 import { apiClient } from '../../lib/api-client';
+import { toRubricPayload } from '../../components/forms/RubricForm';
 import type {
   AdvisorEvaluation,
   ApiResponse,
@@ -186,7 +187,7 @@ export const thesesApi = {
   ) {
     const res = await apiClient.post<ApiResponse<AdvisorEvaluation>>(
       `/thesis/assignments/${assignmentId}/advisor-evaluation`,
-      payload,
+      { ...payload, rubric_items: toRubricPayload(payload.rubric_items) },
     );
     return res.data.data;
   },
@@ -216,7 +217,7 @@ export const thesesApi = {
   ) {
     const res = await apiClient.post<ApiResponse<ReviewerAssignment>>(
       `/reviewer-assignments/${reviewerAssignmentId}/evaluation`,
-      payload,
+      { ...payload, rubric_items: toRubricPayload(payload.rubric_items) },
     );
     return res.data.data;
   },

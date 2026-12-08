@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2 } from 'lucide-react';
 import { thesesApi } from '../../features/theses/api';
+import { extractApiErrorMessage } from '../../lib/api-client';
 import { formatScore } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import type { RubricCriterionItem, ThesisAssignment } from '../../types';
@@ -47,7 +48,14 @@ export function AdvisorEvaluationsPage() {
       setSelected(null);
       void queryClient.invalidateQueries({ queryKey: ['advisor-evaluations'] });
     },
+    onError: (err) => toast({ title: extractApiErrorMessage(err), variant: 'error' }),
   });
+
+  const selectedEvaluation = selected
+    ? evaluations.find((e) => e.assignment_id === selected.id) ?? null
+    : null;
+  const isEvaluationLocked =
+    selectedEvaluation?.status === 'SUBMITTED' || selectedEvaluation?.status === 'APPROVED';
 
   return (
     <div className="space-y-6">
@@ -106,12 +114,12 @@ export function AdvisorEvaluationsPage() {
                 Đóng
               </Button>
               <Button
-                disabled={comments.trim().length < 5}
+                disabled={isEvaluationLocked || comments.trim().length < 5}
                 loading={submitMutation.isPending}
                 onClick={() => submitMutation.mutate()}
               >
                 <CheckCircle2 className="h-4 w-4" />
-                Nộp điểm GVHD
+                {isEvaluationLocked ? 'Đã nộp phiếu đánh giá' : 'Nộp điểm GVHD'}
               </Button>
             </>
           )
@@ -119,9 +127,10 @@ export function AdvisorEvaluationsPage() {
       >
         {selected && (
           <div className="space-y-4">
-            <RubricForm items={rubric} onChange={setRubric} />
+            <RubricForm items={rubric} onChange={setRubric} readOnly={isEvaluationLocked} />
             <FormField label="Kiến nghị bảo vệ trước Hội đồng">
               <Select
+                disabled={isEvaluationLocked}
                 value={recommendation}
                 onChange={(e) => setRecommendation(e.target.value as typeof recommendation)}
               >
@@ -133,6 +142,7 @@ export function AdvisorEvaluationsPage() {
             <FormField label="Nhận xét tổng hợp của GVHD" required>
               <Textarea
                 rows={4}
+                disabled={isEvaluationLocked}
                 value={comments}
                 onChange={(e) => setComments(e.target.value)}
                 placeholder="Nhận xét ưu điểm, hạn chế của đồ án..."

@@ -73,6 +73,18 @@ def readable(db, principal, file_id):
         {"id": file_id, "owner": row["owner_id"], "actor": principal.user_id},
     ):
         return dict(row)
+    if row and db.scalar(
+        text(
+            """SELECT EXISTS(SELECT 1 FROM internship_placements p
+        JOIN course_enrollments ce ON ce.id=p.enrollment_id JOIN course_offerings o ON o.id=ce.offering_id
+        JOIN company_evaluations c ON c.placement_id=p.id
+        WHERE c.signed_file_id=:id AND (ce.student_id=:actor OR """
+            + faculty_scope()
+            + "))"
+        ),
+        {"id": file_id, "actor": principal.user_id},
+    ):
+        return dict(row)
     if (
         row
         and principal.has_role("ENTERPRISE")

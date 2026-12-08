@@ -105,6 +105,18 @@ export function computeFinalGrades(params: {
 }
 
 export function computeRubricScore(items: RubricCriterionItem[]): number {
+  if (items.length === 0) return 0;
+  const usesDirectPoints = items.every(
+    (item) => typeof item.max_score === 'number' && item.max_score > 0 && typeof item.score === 'number',
+  );
+  if (usesDirectPoints) {
+    const total = items.reduce((acc, item) => {
+      const maxSc = item.max_score ?? 10;
+      const sc = Math.max(0, Math.min(maxSc, Number(item.score) || 0));
+      return acc + sc;
+    }, 0);
+    return Math.round(total * 100) / 100;
+  }
   const total = items.reduce((acc, item) => {
     const score = Math.max(0, Math.min(10, Number(item.raw_score) || 0));
     return acc + score * item.weight;
