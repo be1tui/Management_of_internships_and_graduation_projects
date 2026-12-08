@@ -9,6 +9,7 @@ import {
   roundHalfUp,
   validateFileUpload,
 } from './business-rules';
+import { scoreToVietnameseWords } from './vietnamese-number';
 
 const defaultPolicy = {
   weight_tt: 0.4,
@@ -246,4 +247,13 @@ test('Password strength requires >= 12 characters', () => {
   const strong = evaluatePasswordStrength('DaiHocBachKhoa@2026');
   assert.equal(strong.checks.minLength, true);
   assert.equal(strong.score >= 3, true);
+});
+
+test('scoreToVietnameseWords converts scores 0..10 accurately to Vietnamese text', () => {
+  assert.equal(scoreToVietnameseWords(0), 'Không');
+  assert.equal(scoreToVietnameseWords(8), 'Tám');
+  assert.equal(scoreToVietnameseWords(8.5), 'Tám phẩy năm');
+  assert.equal(scoreToVietnameseWords(8.25), 'Tám phẩy hai lăm');
+  assert.equal(scoreToVietnameseWords(10), 'Mười');
+  assert.equal(scoreToVietnameseWords(null), 'Chưa có điểm');
 });

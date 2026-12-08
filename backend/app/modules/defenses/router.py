@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.pagination import Page
 from app.core.permissions import Principal, require_principal
 from app.db.session import get_db
-from app.modules.defenses import service
+from app.modules.defenses import minutes_formatter, service
 from app.modules.defenses.schemas import (
     CouncilScoreCreate,
     DefenseMinutesSave,
@@ -103,3 +103,12 @@ def close_session(
     db: Session = Depends(get_db),
 ):
     return {"data": service.close_session(db, principal, schedule_id)}
+
+
+@router.get("/schedules/{schedule_id}/official-minutes")
+def official_minutes(
+    schedule_id: UUID,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": minutes_formatter.get_official_minutes(db, principal, schedule_id)}

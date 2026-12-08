@@ -11,6 +11,7 @@ from app.core.pagination import Page
 from app.core.permissions import Principal, lock_actor
 from app.core.security import now
 from app.modules.auth.service import audit
+from app.modules.grades.clo_service import compute_enrollment_clo_scores
 from app.modules.grades.schemas import (
     GradeAppealCreate,
     GradeAppealResolve,
@@ -726,6 +727,7 @@ def recalculate_grades(
             policy,
             reviewer_required=bool(enrollment.get("reviewer_required", True)),
         )
+        clo_scores_json = json.dumps(compute_enrollment_clo_scores(db, enrollment["id"]))
         if existing is None:
             row = (
                 db.execute(
@@ -735,19 +737,20 @@ def recalculate_grades(
                             tt_score, advisor_score, reviewer_score, council_score,
                             a1_score, a2_score, datn_score,
                             final_score, final_display_score, letter_grade, gpa_4,
-                            grade_status, calculated_at
+                            clo_scores_json, grade_status, calculated_at
                         ) VALUES(
                             :eid, :policy_version, CAST(:snapshot AS jsonb),
                             :tt_score, :advisor_score, :reviewer_score, :council_score,
                             :a1_score, :a2_score, :datn_score,
                             :final_score, :final_display_score, :letter_grade, :gpa_4,
-                            :grade_status, :calculated_at
+                            CAST(:clo_scores AS jsonb), :grade_status, :calculated_at
                         ) RETURNING *"""
                     ),
                     {
                         "eid": enrollment["id"],
                         "policy_version": policy["version"],
                         "snapshot": json.dumps(snapshot),
+                        "clo_scores": clo_scores_json,
                         **scores,
                     },
                 )
@@ -772,6 +775,7 @@ def recalculate_grades(
                             final_display_score=:final_display_score,
                             letter_grade=:letter_grade,
                             gpa_4=:gpa_4,
+                            clo_scores_json=CAST(:clo_scores AS jsonb),
                             grade_status=:grade_status,
                             calculated_at=:calculated_at,
                             approved_by=NULL,
@@ -783,6 +787,7 @@ def recalculate_grades(
                         "id": existing["id"],
                         "policy_version": policy["version"],
                         "snapshot": json.dumps(snapshot),
+                        "clo_scores": clo_scores_json,
                         **scores,
                     },
                 )

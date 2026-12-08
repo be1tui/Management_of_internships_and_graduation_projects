@@ -10,6 +10,7 @@ import type { RubricCriterionItem } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { DEFAULT_COUNCIL_RUBRIC, RubricForm } from '../../components/forms/RubricForm';
+import { PrintableEvaluationSheet } from '../../components/print/PrintableEvaluationSheet';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader } from '../../components/ui/card';
 import { FormField, Select, Textarea } from '../../components/ui/input';
@@ -137,7 +138,16 @@ export function CouncilScoringPage() {
                 placeholder="Ghi nhận câu trả lời phản biện, ưu điểm và điểm cần hoàn thiện..."
               />
             </FormField>
-            <div className="flex justify-end">
+            <div className="flex flex-wrap justify-end gap-2">
+              <PrintableEvaluationSheet
+                sheetCode="A2.2"
+                studentName={activeSchedule.student_name}
+                studentCode={activeSchedule.student_code}
+                topicOrUnit={activeSchedule.topic_title}
+                evaluatorName={me?.user.full_name}
+                items={rubric}
+                comments={notes}
+              />
               <Button
                 disabled={isScoreLocked || notes.trim().length < 5}
                 loading={submitMutation.isPending}

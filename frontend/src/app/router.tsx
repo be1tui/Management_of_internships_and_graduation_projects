@@ -53,6 +53,7 @@ import { AdminUsersPage } from '../pages/admin/AdminUsersPage';
 import { AdminSettingsPage } from '../pages/admin/AdminSettingsPage';
 import { AdminAuditLogsPage } from '../pages/admin/AdminAuditLogsPage';
 import { AdminSystemPage } from '../pages/admin/AdminSystemPage';
+import { CloPloReportPage } from '../pages/reports/CloPloReportPage';
 import { useAuth } from '../features/auth/auth-context';
 import { getDefaultPathForRole } from '../lib/permissions';
 
@@ -131,6 +132,7 @@ export const router = createBrowserRouter([
               { path: '/faculty/thesis-review', element: <FacultyThesisReviewPage /> },
               { path: '/faculty/defenses', element: <FacultyDefensesPage /> },
               { path: '/faculty/internship-grades', element: <FacultyInternshipGradesPage /> },
+              { path: '/faculty/clo-report', element: <CloPloReportPage /> },
             ],
           },
           {
@@ -142,6 +144,7 @@ export const router = createBrowserRouter([
               { path: '/training/policies', element: <TrainingPoliciesPage /> },
               { path: '/training/grades', element: <TrainingGradesPage /> },
               { path: '/training/appeals', element: <TrainingAppealsPage /> },
+              { path: '/training/clo-report', element: <CloPloReportPage /> },
             ],
           },
           {

@@ -8,6 +8,62 @@ import type {
   RubricCriterionItem,
 } from '../../types';
 
+export interface OfficialMinutesData {
+  template_code: string;
+  institution_name: string;
+  course_name: string;
+  schedule_id: string;
+  offering_name: string;
+  faculty_name: string;
+  academic_year: string;
+  semester: number;
+  panel_name: string;
+  location: string;
+  room: string;
+  start_at: string;
+  end_at: string;
+  schedule_status: string;
+  student: { student_code: string; full_name: string; class_code: string };
+  topic_title: string;
+  advisor: {
+    full_name: string;
+    staff_code: string;
+    score: number | null;
+    recommendation: string | null;
+    comments: string | null;
+  };
+  reviewer: {
+    full_name: string;
+    staff_code: string;
+    score: number | null;
+    conclusion: string | null;
+    comments: string | null;
+  } | null;
+  members: Array<{ id: string; staff_id: string; role: string; full_name: string; staff_code: string }>;
+  scores: Array<{
+    id: string;
+    member_id: string;
+    final_score: number | null;
+    status: string;
+    notes: string | null;
+    submitted_at: string | null;
+    staff_id: string;
+    member_role: string;
+    member_name: string;
+    staff_code: string;
+  }>;
+  average_score: number | null;
+  average_score_words: string;
+  minutes: {
+    id: string;
+    conclusion: string;
+    notes: string | null;
+    attendance_json: Record<string, unknown>;
+    confirmed_at: string | null;
+  } | null;
+  signatures: Array<{ role: string; title: string }>;
+}
+
 export interface DefenseOfferingItem {
   id: string;
   name: string;
@@ -98,6 +154,13 @@ export const defensesApi = {
   async closeSession(scheduleId: string) {
     const res = await apiClient.patch<ApiResponse<DefenseSchedule>>(
       `/defense/schedules/${scheduleId}/close`,
+    );
+    return res.data.data;
+  },
+
+  async getOfficialMinutes(scheduleId: string) {
+    const res = await apiClient.get<ApiResponse<OfficialMinutesData>>(
+      `/defense/schedules/${scheduleId}/official-minutes`,
     );
     return res.data.data;
   },

@@ -12,6 +12,7 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { EntityDrawer } from '../../components/common/EntityDrawer';
 import { RubricForm } from '../../components/forms/RubricForm';
+import { PrintableEvaluationSheet } from '../../components/print/PrintableEvaluationSheet';
 import { FileUploadDropzone, type UploadedFileItem } from '../../components/files/FileUploadDropzone';
 import { DataTable, type DataColumn } from '../../components/data-table/DataTable';
 import { Button } from '../../components/ui/button';
@@ -159,6 +160,19 @@ export function EnterpriseInternsPage() {
         footer={
           selected && (
             <>
+              <PrintableEvaluationSheet
+                sheetCode="A1.1"
+                studentName={selected.student_name}
+                studentCode={selected.student_code}
+                topicOrUnit={selected.enterprise_name}
+                evaluatorName={selected.company_evaluation?.evaluator_name}
+                items={rubric}
+                comments={notes}
+                extraNotes={[
+                  { label: 'Thành tích nổi bật', value: outstandingAchievements },
+                  { label: 'Hạn chế đáng lưu ý', value: limitations },
+                ]}
+              />
               <Button variant="outline" onClick={() => setSelected(null)}>
                 Đóng
               </Button>

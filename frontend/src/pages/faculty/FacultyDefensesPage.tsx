@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarDays, Gavel, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarDays, FileText, Gavel, Plus, Trash2 } from 'lucide-react';
 import { defensesApi } from '../../features/defenses/api';
 import { thesesApi } from '../../features/theses/api';
 import { extractApiErrorMessage } from '../../lib/api-client';
@@ -11,6 +11,7 @@ import type { DefenseSchedule } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { ApprovalModal } from '../../components/common/ApprovalModal';
+import { OfficialDefenseMinutesModal } from '../../components/print/OfficialDefenseMinutesModal';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader } from '../../components/ui/card';
 import { FormField, Input, Select } from '../../components/ui/input';
@@ -83,6 +84,7 @@ export function FacultyDefensesPage() {
   const [endAt, setEndAt] = useState('2026-06-20T10:00');
 
   const [rescheduleTarget, setRescheduleTarget] = useState<DefenseSchedule | null>(null);
+  const [minutesScheduleId, setMinutesScheduleId] = useState<string | null>(null);
 
   const effPanelId = panelId || panels[0]?.id || '';
   const effAssignmentId = assignmentId || readyAssignments[0]?.id || '';
@@ -405,15 +407,31 @@ export function FacultyDefensesPage() {
                   {formatDateTimeVN(s.end_at)}
                 </p>
               </div>
-              {s.status === 'SCHEDULED' && (
-                <Button variant="outline" size="sm" onClick={() => setRescheduleTarget(s)}>
-                  Hoãn / Đổi lịch
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setMinutesScheduleId(s.id)}
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Biên bản Mẫu 17
                 </Button>
-              )}
+                {s.status === 'SCHEDULED' && (
+                  <Button variant="outline" size="sm" onClick={() => setRescheduleTarget(s)}>
+                    Hoãn / Đổi lịch
+                  </Button>
+                )}
+              </div>
             </div>
           ))}
         </CardContent>
       </Card>
+
+      <OfficialDefenseMinutesModal
+        scheduleId={minutesScheduleId}
+        open={Boolean(minutesScheduleId)}
+        onOpenChange={(o) => !o && setMinutesScheduleId(null)}
+      />
 
       <ApprovalModal
         open={Boolean(rescheduleTarget)}

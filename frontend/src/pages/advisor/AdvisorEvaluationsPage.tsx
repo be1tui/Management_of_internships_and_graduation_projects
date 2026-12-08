@@ -10,6 +10,7 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { EntityDrawer } from '../../components/common/EntityDrawer';
 import { DEFAULT_ADVISOR_RUBRIC, RubricForm } from '../../components/forms/RubricForm';
+import { PrintableEvaluationSheet } from '../../components/print/PrintableEvaluationSheet';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent } from '../../components/ui/card';
 import { FormField, Select, Textarea } from '../../components/ui/input';
@@ -114,6 +115,16 @@ export function AdvisorEvaluationsPage() {
         footer={
           selected && (
             <>
+              <PrintableEvaluationSheet
+                sheetCode="A1.2"
+                studentName={selected.student_name}
+                studentCode={selected.student_code}
+                topicOrUnit={selected.topic_title}
+                evaluatorName={selected.advisor_name}
+                items={rubric}
+                comments={comments}
+                conclusionLabel={recommendation}
+              />
               <Button variant="outline" onClick={() => setSelected(null)}>
                 Đóng
               </Button>

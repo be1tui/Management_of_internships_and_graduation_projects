@@ -12,6 +12,7 @@ import { StatusBadge, UnverifiedBadge } from '../../components/common/StatusBadg
 import { EntityDrawer } from '../../components/common/EntityDrawer';
 import { ApprovalModal } from '../../components/common/ApprovalModal';
 import { FilePreview } from '../../components/files/FilePreview';
+import { PrintableEvaluationSheet } from '../../components/print/PrintableEvaluationSheet';
 import { DataTable, type DataColumn } from '../../components/data-table/DataTable';
 import { Button } from '../../components/ui/button';
 import { FormField, Input } from '../../components/ui/input';
@@ -282,6 +283,33 @@ export function FacultyInternshipGradesPage() {
                           <p className="text-slate-600 dark:text-slate-300">
                             <strong>Hạn chế đáng lưu ý:</strong> {rj.limitations}
                           </p>
+                        )}
+                        {items.length > 0 && (
+                          <div className="pt-1">
+                            <PrintableEvaluationSheet
+                              sheetCode="A1.1"
+                              studentName={selected.student_name}
+                              studentCode={selected.student_code}
+                              topicOrUnit={selected.enterprise_name}
+                              evaluatorName={selected.company_evaluation?.evaluator_name}
+                              items={items.map((it, idx) => ({
+                                criterion_code: it.criterion_code ?? `A11_${idx + 1}`,
+                                criterion: it.criterion ?? it.label ?? `Tiêu chí ${idx + 1}`,
+                                label: it.label ?? it.criterion ?? `Tiêu chí ${idx + 1}`,
+                                max_score: it.max_score,
+                                score: it.score,
+                                achieved: it.achieved,
+                                clo_required: it.clo_required,
+                                weight: 0.1,
+                                raw_score: Number(it.score ?? (it.achieved ? (it.max_score ?? 1) : 0)),
+                              }))}
+                              comments={selected.company_evaluation?.evaluator_notes}
+                              extraNotes={[
+                                { label: 'Thành tích nổi bật', value: rj?.outstanding_achievements },
+                                { label: 'Hạn chế đáng lưu ý', value: rj?.limitations },
+                              ]}
+                            />
+                          </div>
                         )}
                       </div>
                     );

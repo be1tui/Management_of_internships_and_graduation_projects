@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, Response
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from app.core.permissions import Principal, require_principal
@@ -44,4 +46,27 @@ def grades_csv(
         content=content,
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="final-grades-report.csv"'},
+    )
+
+
+@router.get("/clo-plo")
+def clo_plo_report(
+    offering_id: UUID | None = Query(None),
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": service.get_clo_plo_report(db, principal, offering_id)}
+
+
+@router.get("/clo-plo.csv")
+def clo_plo_csv(
+    offering_id: UUID | None = Query(None),
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    content = service.export_clo_plo_csv(db, principal, offering_id)
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="clo-plo-report.csv"'},
     )

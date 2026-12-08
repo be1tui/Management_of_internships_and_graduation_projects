@@ -90,6 +90,7 @@ const ROLE_NAV: Record<UserRole, NavItem[]> = {
     { to: '/faculty/thesis-review', label: 'Xác minh ĐATN & GVPB', icon: ClipboardCheck },
     { to: '/faculty/defenses', label: 'Hội đồng & Lịch bảo vệ', icon: Gavel },
     { to: '/faculty/internship-grades', label: 'Xác minh & Điểm TT', icon: Award },
+    { to: '/faculty/clo-report', label: 'Báo cáo CLO/PLO', icon: FileSpreadsheet },
   ],
   TRAINING: [
     { to: '/training/offerings', label: 'Đợt học phần', icon: FolderKanban },
@@ -98,6 +99,7 @@ const ROLE_NAV: Record<UserRole, NavItem[]> = {
     { to: '/training/policies', label: 'Chính sách điểm', icon: Sliders },
     { to: '/training/grades', label: 'Bảng điểm & Công bố', icon: FileSpreadsheet },
     { to: '/training/appeals', label: 'Phúc khảo & Đính chính', icon: Scale },
+    { to: '/training/clo-report', label: 'Báo cáo CLO/PLO', icon: Award },
   ],
   PANEL: [
     { to: '/council/schedules', label: 'Lịch bảo vệ', icon: CalendarDays },

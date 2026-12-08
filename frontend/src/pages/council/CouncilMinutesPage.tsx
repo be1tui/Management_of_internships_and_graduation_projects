@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Lock } from 'lucide-react';
+import { CheckCircle2, FileText, Lock } from 'lucide-react';
 import { defensesApi } from '../../features/defenses/api';
 import { useToast } from '../../hooks/use-toast';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { OfficialDefenseMinutesModal } from '../../components/print/OfficialDefenseMinutesModal';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader } from '../../components/ui/card';
 import { FormField, Select, Textarea } from '../../components/ui/input';
@@ -27,6 +28,7 @@ export function CouncilMinutesPage() {
   const [conclusion, setConclusion] = useState<'PASS' | 'FAIL' | 'NEEDS_REVISION' | 'POSTPONED'>('PASS');
   const [notes, setNotes] = useState('');
   const [confirmClose, setConfirmClose] = useState(false);
+  const [minutesModalOpen, setMinutesModalOpen] = useState(false);
 
   const activeSchedule = schedules.find((s) => s.id === selectedId) ?? schedules[0] ?? null;
 
@@ -139,6 +141,10 @@ export function CouncilMinutesPage() {
           </FormField>
 
           <div className="flex flex-wrap justify-end gap-2.5">
+            <Button variant="outline" onClick={() => setMinutesModalOpen(true)}>
+              <FileText className="h-4 w-4" />
+              Xem &amp; In Biên bản Mẫu 17
+            </Button>
             <Button
               variant="outline"
               disabled={notes.trim().length < 5}
@@ -158,6 +164,12 @@ export function CouncilMinutesPage() {
           </div>
         </CardContent>
       </Card>
+
+      <OfficialDefenseMinutesModal
+        scheduleId={activeSchedule.id}
+        open={minutesModalOpen}
+        onOpenChange={setMinutesModalOpen}
+      />
 
       <ConfirmDialog
         open={confirmClose}

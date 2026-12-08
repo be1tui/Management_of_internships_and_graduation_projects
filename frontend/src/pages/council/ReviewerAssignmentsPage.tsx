@@ -10,6 +10,7 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { EntityDrawer } from '../../components/common/EntityDrawer';
 import { DEFAULT_REVIEWER_RUBRIC, RubricForm } from '../../components/forms/RubricForm';
+import { PrintableEvaluationSheet } from '../../components/print/PrintableEvaluationSheet';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent } from '../../components/ui/card';
@@ -104,6 +105,16 @@ export function ReviewerAssignmentsPage() {
         footer={
           selected && (
             <>
+              <PrintableEvaluationSheet
+                sheetCode="A2.1"
+                studentName={selected.student_name}
+                studentCode={selected.student_code}
+                topicOrUnit={selected.topic_title}
+                evaluatorName={selected.reviewer_name}
+                items={rubric}
+                comments={comments}
+                conclusionLabel={conclusion}
+              />
               <Button variant="outline" onClick={() => setSelected(null)}>
                 Đóng
               </Button>

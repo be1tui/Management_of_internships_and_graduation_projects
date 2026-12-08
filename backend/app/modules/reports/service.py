@@ -161,3 +161,149 @@ def export_grades_csv(db, principal):
         ],
         rows,
     )
+
+
+def get_clo_plo_report(db, principal, offering_id=None):
+    scope = _scope_clause(principal)
+    params: dict = {"actor": principal.user_id}
+    off_filter = ""
+    if offering_id is not None:
+        off_filter = " AND ce.offering_id = :oid"
+        params["oid"] = offering_id
+
+    rows = (
+        db.execute(
+            text(
+                f"""SELECT sp.student_code, sp.full_name AS student_name, sc.code AS class_code,
+                           o.id AS offering_id, o.name AS offering_name,
+                           fg.final_display_score, fg.letter_grade, fg.gpa_4,
+                           fg.grade_status, fg.clo_scores_json, ce.status AS enrollment_status
+                    FROM final_grades fg
+                    JOIN course_enrollments ce ON ce.id = fg.enrollment_id
+                    JOIN course_offerings o ON o.id = ce.offering_id
+                    JOIN student_profiles sp ON sp.user_id = ce.student_id
+                    JOIN student_classes sc ON sc.id = sp.class_id
+                    WHERE fg.is_current = true AND {scope} {off_filter}
+                    ORDER BY o.name, sc.code, sp.student_code"""
+            ),
+            params,
+        )
+        .mappings()
+        .all()
+    )
+
+    students = []
+    clo_totals: dict[str, dict] = {}
+    plo_totals: dict[str, dict] = {}
+    for r in rows:
+        clo_json = r["clo_scores_json"] if isinstance(r["clo_scores_json"], dict) else {}
+        clos = clo_json.get("clos") if isinstance(clo_json.get("clos"), dict) else {}
+        overall_pct = clo_json.get("overall_attainment_pct", 0.0)
+        students.append(
+            {
+                "student_code": r["student_code"],
+                "student_name": r["student_name"],
+                "class_code": r["class_code"],
+                "offering_id": str(r["offering_id"]),
+                "offering_name": r["offering_name"],
+                "final_display_score": float(r["final_display_score"])
+                if r["final_display_score"] is not None
+                else None,
+                "letter_grade": r["letter_grade"],
+                "gpa_4": float(r["gpa_4"]) if r["gpa_4"] is not None else None,
+                "grade_status": r["grade_status"],
+                "enrollment_status": r["enrollment_status"],
+                "overall_attainment_pct": overall_pct,
+                "clos": clos,
+            }
+        )
+        for clo_code, cdata in clos.items():
+            if not isinstance(cdata, dict):
+                continue
+            ct = clo_totals.setdefault(
+                clo_code,
+                {
+                    "clo": clo_code,
+                    "plo": cdata.get("plo", "PLO_OTHER"),
+                    "label": cdata.get("label", clo_code),
+                    "sum_pct": 0.0,
+                    "count": 0,
+                    "achieved_count": 0,
+                },
+            )
+            pct = float(cdata.get("attainment_pct", 0.0))
+            ct["sum_pct"] += pct
+            ct["count"] += 1
+            if cdata.get("achieved"):
+                ct["achieved_count"] += 1
+
+            plo = cdata.get("plo", "PLO_OTHER")
+            pt = plo_totals.setdefault(plo, {"plo": plo, "sum_pct": 0.0, "count": 0, "achieved_count": 0})
+            pt["sum_pct"] += pct
+            pt["count"] += 1
+            if cdata.get("achieved"):
+                pt["achieved_count"] += 1
+
+    clo_summary = [
+        {
+            "clo": v["clo"],
+            "plo": v["plo"],
+            "label": v["label"],
+            "avg_attainment_pct": round(v["sum_pct"] / v["count"], 2) if v["count"] else 0.0,
+            "student_count": v["count"],
+            "achieved_count": v["achieved_count"],
+        }
+        for v in sorted(clo_totals.values(), key=lambda x: x["clo"])
+    ]
+    plo_summary = [
+        {
+            "plo": v["plo"],
+            "avg_attainment_pct": round(v["sum_pct"] / v["count"], 2) if v["count"] else 0.0,
+            "sample_count": v["count"],
+            "achieved_count": v["achieved_count"],
+        }
+        for v in sorted(plo_totals.values(), key=lambda x: x["plo"])
+    ]
+    return {
+        "total_students": len(students),
+        "students": students,
+        "clo_summary": clo_summary,
+        "plo_summary": plo_summary,
+    }
+
+
+def export_clo_plo_csv(db, principal, offering_id=None):
+    report = get_clo_plo_report(db, principal, offering_id)
+    rows = []
+    for st in report["students"]:
+        clo_details = "; ".join(
+            f"{code}: {info.get('attainment_pct', 0)}% ({info.get('plo', '')})"
+            for code, info in sorted(st["clos"].items())
+        )
+        rows.append(
+            [
+                st["student_code"],
+                st["student_name"],
+                st["class_code"],
+                st["offering_name"],
+                st["final_display_score"] if st["final_display_score"] is not None else "",
+                st["letter_grade"] or "",
+                st["enrollment_status"],
+                st["overall_attainment_pct"],
+                clo_details,
+            ]
+        )
+    return _to_csv_bytes(
+        [
+            "Mã SV",
+            "Họ tên",
+            "Lớp",
+            "Đợt học phần",
+            "Điểm tổng kết",
+            "Điểm chữ",
+            "Trạng thái HP",
+            "Tỷ lệ đạt CLO (%)",
+            "Chi tiết từng CLO",
+        ],
+        rows,
+    )
