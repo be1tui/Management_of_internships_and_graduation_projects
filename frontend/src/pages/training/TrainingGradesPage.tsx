@@ -7,6 +7,7 @@ import { formatScore } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import type { FinalGrade } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
+import { OfferingFilterBar, useOfferingFilter } from '../../components/common/OfferingFilterBar';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { DataTable, type DataColumn } from '../../components/data-table/DataTable';
@@ -15,6 +16,14 @@ import { Button } from '../../components/ui/button';
 export function TrainingGradesPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const {
+    offeringId,
+    setOfferingId,
+    includeArchived,
+    setIncludeArchived,
+    offerings,
+    isReadOnly,
+  } = useOfferingFilter();
   const [confirmAction, setConfirmAction] = useState<{
     grade: FinalGrade;
     action: 'approve' | 'lock' | 'publish';
@@ -23,12 +32,16 @@ export function TrainingGradesPage() {
   } | null>(null);
 
   const { data: grades = [] } = useQuery({
-    queryKey: ['grades', 'all'],
-    queryFn: () => gradesApi.listGrades(),
+    queryKey: ['grades', 'all', offeringId, includeArchived],
+    queryFn: () =>
+      gradesApi.listGrades({
+        offering_id: offeringId || undefined,
+        include_archived: includeArchived || undefined,
+      }),
   });
 
   const recalcMutation = useMutation({
-    mutationFn: () => gradesApi.recalculateAll(),
+    mutationFn: () => gradesApi.recalculateAll(offeringId || undefined),
     onSuccess: () => {
       toast({ title: 'Đã tính lại toàn bộ bảng điểm đủ thành phần', variant: 'success' });
       void queryClient.invalidateQueries({ queryKey: ['grades'] });
@@ -121,6 +134,7 @@ export function TrainingGradesPage() {
             <Button
               size="sm"
               variant="outline"
+              disabled={isReadOnly}
               onClick={() =>
                 setConfirmAction({
                   grade: r,
@@ -138,6 +152,7 @@ export function TrainingGradesPage() {
             <Button
               size="sm"
               variant="outline"
+              disabled={isReadOnly}
               onClick={() =>
                 setConfirmAction({
                   grade: r,
@@ -155,6 +170,7 @@ export function TrainingGradesPage() {
           {canTransitionGradeStatus(r.grade_status, 'PUBLISHED') && (
             <Button
               size="sm"
+              disabled={isReadOnly}
               onClick={() =>
                 setConfirmAction({
                   grade: r,
@@ -179,11 +195,24 @@ export function TrainingGradesPage() {
         title="Bảng điểm tổng hợp, Khóa & Công bố"
         description="Quy trình nghiêm ngặt: INCOMPLETE → CALCULATED → APPROVED → LOCKED → PUBLISHED. Điểm thiếu thành phần không bao giờ bị thay bằng 0."
         actions={
-          <Button loading={recalcMutation.isPending} onClick={() => recalcMutation.mutate()}>
+          <Button
+            disabled={isReadOnly}
+            loading={recalcMutation.isPending}
+            onClick={() => recalcMutation.mutate()}
+          >
             <Calculator className="h-4 w-4" />
             Tính lại điểm tự động
           </Button>
         }
+      />
+
+      <OfferingFilterBar
+        offeringId={offeringId}
+        onOfferingChange={setOfferingId}
+        includeArchived={includeArchived}
+        onIncludeArchivedChange={setIncludeArchived}
+        offerings={offerings}
+        isReadOnly={isReadOnly}
       />
 
       <DataTable

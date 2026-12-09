@@ -129,7 +129,7 @@ def get_weekly_calendar(db, principal, assignment_id):
     return [_enrich_report(db, r) for r in rows]
 
 
-def list_weekly_reports(db, principal, scope, page):
+def list_weekly_reports(db, principal, scope, page, offering_id=None, include_archived=False):
     params = {"actor": principal.user_id, "offset": page.offset, "limit": page.page_size}
     if scope == "advisor":
         if not principal.has_role("ADVISOR"):
@@ -141,6 +141,14 @@ def list_weekly_reports(db, principal, scope, page):
         cond = faculty_scope("o")
     else:
         raise DomainError(422, "INVALID_SCOPE", "Phạm vi không hợp lệ")
+
+    from app.modules.academic.offering_scope import offering_visibility_sql
+
+    cond = cond + " AND " + offering_visibility_sql(
+        "o", offering_id=offering_id, include_archived=include_archived
+    )
+    if offering_id is not None:
+        params["offering_id"] = offering_id
 
     total = db.scalar(
         text(

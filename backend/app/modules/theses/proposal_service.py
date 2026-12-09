@@ -8,6 +8,7 @@ from sqlalchemy import text
 from app.core.exceptions import DomainError
 from app.core.permissions import lock_actor
 from app.modules.academic.catalog_changes import with_revision
+from app.modules.academic.offering_scope import ensure_offering_writable, offering_visibility_sql
 from app.modules.internships.external_service import faculty_scope
 from app.modules.theses.assignment_service import _notify
 from app.modules.theses.auto_assign_service import (
@@ -269,7 +270,7 @@ def list_advisors(db, principal, offering_id=None, faculty_id=None):
     return [dict(r) for r in rows]
 
 
-def list_proposals(db, principal, scope, page):
+def list_proposals(db, principal, scope, page, offering_id=None, include_archived=False):
     params = {"actor": principal.user_id, "offset": page.offset, "limit": page.page_size}
     if scope == "student":
         if not principal.has_role("STUDENT"):
@@ -278,11 +279,19 @@ def list_proposals(db, principal, scope, page):
     elif scope == "advisor":
         if not principal.has_role("ADVISOR"):
             raise DomainError(403, "FORBIDDEN", "Cần vai trò Giảng viên hướng dẫn")
-        cond = "tp.advisor_id = :actor"
+        cond = "tp.advisor_id = :actor AND " + offering_visibility_sql(
+            "o", offering_id=offering_id, include_archived=include_archived
+        )
+        if offering_id is not None:
+            params["offering_id"] = offering_id
     elif scope == "faculty":
         if not principal.has_role("FACULTY"):
             raise DomainError(403, "FORBIDDEN", "Cần vai trò Khoa")
-        cond = faculty_scope("o")
+        cond = faculty_scope("o") + " AND " + offering_visibility_sql(
+            "o", offering_id=offering_id, include_archived=include_archived
+        )
+        if offering_id is not None:
+            params["offering_id"] = offering_id
     else:
         raise DomainError(422, "INVALID_SCOPE", "Phạm vi không hợp lệ")
 
@@ -609,6 +618,7 @@ def advisor_review_proposal(db, principal, proposal_id, payload):
         raise DomainError(
             404, "NOT_FOUND", "Không tìm thấy đề xuất trong danh sách hướng dẫn của bạn"
         )
+    ensure_offering_writable(db, before["offering_id"])
     if payload.expected_revision and _row_to_dict(before)["revision"] != payload.expected_revision:
         raise DomainError(409, "STALE_PROPOSAL", "Đề xuất đã thay đổi; tải lại trước khi duyệt")
     if before["status"] != "SUBMITTED":
@@ -674,6 +684,7 @@ def faculty_approve_proposal(db, principal, proposal_id, payload):
         raise DomainError(
             404, "NOT_FOUND", "Không tìm thấy đề xuất trong phạm vi khoa/đợt được cấp"
         )
+    ensure_offering_writable(db, before["offering_id"])
     if payload.expected_revision and _row_to_dict(before)["revision"] != payload.expected_revision:
         raise DomainError(409, "STALE_PROPOSAL", "Đề xuất đã thay đổi; tải lại trước khi duyệt")
     if before["status"] != "ADVISOR_APPROVED":

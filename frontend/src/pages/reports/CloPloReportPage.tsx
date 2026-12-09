@@ -1,36 +1,37 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Award, CheckCircle2, Download, FileSpreadsheet } from 'lucide-react';
-import { defensesApi } from '../../features/defenses/api';
 import { reportsApi } from '../../features/reports/api';
 import { formatScore } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import { extractApiErrorMessage } from '../../lib/api-client';
 import { PageHeader } from '../../components/common/PageHeader';
+import { OfferingFilterBar, useOfferingFilter } from '../../components/common/OfferingFilterBar';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader } from '../../components/ui/card';
-import { Select } from '../../components/ui/input';
 
 export function CloPloReportPage() {
   const { toast } = useToast();
-  const [offeringId, setOfferingId] = useState('');
+  const {
+    offeringId,
+    setOfferingId,
+    includeArchived,
+    setIncludeArchived,
+    offerings,
+    isReadOnly,
+  } = useOfferingFilter();
   const [downloading, setDownloading] = useState(false);
 
-  const { data: offerings = [] } = useQuery({
-    queryKey: ['defense-offerings'],
-    queryFn: () => defensesApi.listOfferings(),
-  });
-
   const { data: report, isLoading } = useQuery({
-    queryKey: ['clo-plo-report', offeringId],
-    queryFn: () => reportsApi.getCloPloReport(offeringId || undefined),
+    queryKey: ['clo-plo-report', offeringId, includeArchived],
+    queryFn: () => reportsApi.getCloPloReport(offeringId || undefined, includeArchived),
   });
 
   const handleDownloadCsv = async () => {
     try {
       setDownloading(true);
-      await reportsApi.downloadCloPloCsv(offeringId || undefined);
+      await reportsApi.downloadCloPloCsv(offeringId || undefined, includeArchived);
     } catch (err) {
       toast({ title: extractApiErrorMessage(err), variant: 'error' });
     } finally {
@@ -44,23 +45,20 @@ export function CloPloReportPage() {
         title="Báo cáo Chuẩn đầu ra CLO & PLO (SWE30021)"
         description="Tổng hợp mức độ đạt từng CLO (A1.1, A1.2, A2.1, A2.2) và quy chiếu Chuẩn đầu ra Chương trình đào tạo (PLO) phục vụ kiểm định."
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="min-w-[220px]">
-              <Select value={offeringId} onChange={(e) => setOfferingId(e.target.value)}>
-                <option value="">Tất cả đợt học phần</option>
-                {offerings.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <Button size="sm" loading={downloading} onClick={handleDownloadCsv}>
-              <Download className="h-3.5 w-3.5" />
-              Xuất CSV (UTF-8 BOM)
-            </Button>
-          </div>
+          <Button size="sm" loading={downloading} onClick={handleDownloadCsv}>
+            <Download className="h-3.5 w-3.5" />
+            Xuất CSV (UTF-8 BOM)
+          </Button>
         }
+      />
+
+      <OfferingFilterBar
+        offeringId={offeringId}
+        onOfferingChange={setOfferingId}
+        includeArchived={includeArchived}
+        onIncludeArchivedChange={setIncludeArchived}
+        offerings={offerings}
+        isReadOnly={isReadOnly}
       />
 
       {isLoading || !report ? (

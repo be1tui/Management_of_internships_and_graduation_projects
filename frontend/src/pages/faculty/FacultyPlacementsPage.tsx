@@ -7,6 +7,7 @@ import type { InternshipApplication } from '../../types';
 import { formatDateTimeVN, formatDateVN, formatScore } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import { PageHeader } from '../../components/common/PageHeader';
+import { OfferingFilterBar, useOfferingFilter } from '../../components/common/OfferingFilterBar';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { Button } from '../../components/ui/button';
@@ -16,6 +17,14 @@ import { DataTable, type DataColumn } from '../../components/data-table/DataTabl
 export function FacultyPlacementsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const {
+    offeringId,
+    setOfferingId,
+    includeArchived,
+    setIncludeArchived,
+    offerings,
+    isReadOnly,
+  } = useOfferingFilter();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [confirmTarget, setConfirmTarget] = useState<InternshipApplication | null>(null);
@@ -59,8 +68,15 @@ export function FacultyPlacementsPage() {
   });
 
   const { data: response, error, isFetching } = useQuery({
-    queryKey: ['placements', 'faculty', page, search],
-    queryFn: () => internshipsApi.placementPage('faculty', { page, page_size: 20, search }),
+    queryKey: ['placements', 'faculty', page, search, offeringId, includeArchived],
+    queryFn: () =>
+      internshipsApi.placementPage('faculty', {
+        page,
+        page_size: 20,
+        search,
+        offering_id: offeringId || undefined,
+        include_archived: includeArchived || undefined,
+      }),
   });
   const placements = response?.data ?? [];
 
@@ -120,6 +136,21 @@ export function FacultyPlacementsPage() {
       <PageHeader
         title="Danh sách đơn vị thực tập (Placements)"
         description="Xác nhận các đơn thực tập đối tác sinh viên đã đồng ý và theo dõi vị trí thực tập đang hoạt động."
+      />
+
+      <OfferingFilterBar
+        offeringId={offeringId}
+        onOfferingChange={(id) => {
+          setOfferingId(id);
+          setPage(1);
+        }}
+        includeArchived={includeArchived}
+        onIncludeArchivedChange={(checked) => {
+          setIncludeArchived(checked);
+          setPage(1);
+        }}
+        offerings={offerings}
+        isReadOnly={isReadOnly}
       />
 
       <Card>
@@ -183,7 +214,7 @@ export function FacultyPlacementsPage() {
                         <Button
                           size="sm"
                           onClick={() => setConfirmTarget(app)}
-                          disabled={confirmMutation.isPending}
+                          disabled={isReadOnly || confirmMutation.isPending}
                         >
                           <CheckCircle2 className="mr-1.5 h-4 w-4" />
                           Xác nhận phân công

@@ -51,16 +51,22 @@ export interface CloPloReportData {
 }
 
 export const reportsApi = {
-  async getCloPloReport(offeringId?: string) {
+  async getCloPloReport(offeringId?: string, includeArchived?: boolean) {
     const res = await apiClient.get<ApiResponse<CloPloReportData>>('/reports/clo-plo', {
-      params: offeringId ? { offering_id: offeringId } : undefined,
+      params: {
+        ...(offeringId ? { offering_id: offeringId } : {}),
+        ...(includeArchived ? { include_archived: true } : {}),
+      },
     });
     return res.data.data;
   },
 
-  async downloadCloPloCsv(offeringId?: string) {
+  async downloadCloPloCsv(offeringId?: string, includeArchived?: boolean) {
     const res = await apiClient.get<Blob>('/reports/clo-plo.csv', {
-      params: offeringId ? { offering_id: offeringId } : undefined,
+      params: {
+        ...(offeringId ? { offering_id: offeringId } : {}),
+        ...(includeArchived ? { include_archived: true } : {}),
+      },
       responseType: 'blob',
     });
     const url = URL.createObjectURL(res.data);

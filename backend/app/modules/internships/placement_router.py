@@ -69,10 +69,20 @@ def placements(
     page: Annotated[Page, Query()],
     scope: Literal["student", "faculty", "enterprise"] = "student",
     search: str | None = Query(None, max_length=200),
+    offering_id: UUID | None = Query(None),
+    include_archived: bool = Query(False),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    rows, total = service.listing(db, principal, scope, page, search)
+    rows, total = service.listing(
+        db,
+        principal,
+        scope,
+        page,
+        search,
+        offering_id=offering_id,
+        include_archived=include_archived,
+    )
     return {"data": rows, "meta": page.meta(total)}
 
 

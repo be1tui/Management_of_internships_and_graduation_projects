@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from app.core.exceptions import DomainError
 from app.core.permissions import lock_actor
+from app.modules.academic.offering_scope import ensure_offering_writable, offering_visibility_sql
 from app.modules.ai.corpus import require_qa
 from app.modules.ai.document import ParserError
 from app.modules.ai.operations import maybe_enqueue_submission, maybe_index_verified_submission
@@ -254,6 +255,7 @@ def verify_thesis_submission(db, principal, submission_id, payload):
     )
     if not allowed:
         raise DomainError(404, "NOT_FOUND", "Không tìm thấy bài nộp trong phạm vi khoa/đợt")
+    ensure_offering_writable(db, get_assignment(db, sub["assignment_id"])["offering_id"])
     if sub["status"] != "SUBMITTED":
         raise DomainError(409, "INVALID_STATUS", "Chỉ xác minh bài nộp đang ở trạng thái SUBMITTED")
 
@@ -321,7 +323,7 @@ def verify_thesis_submission(db, principal, submission_id, payload):
 # ---------------------------------------------------------------------------
 
 
-def list_advisor_evaluations(db, principal, page):
+def list_advisor_evaluations(db, principal, page, offering_id=None, include_archived=False):
     params = {"actor": principal.user_id, "offset": page.offset, "limit": page.page_size}
     if principal.has_role("ADVISOR"):
         cond = "ae.evaluator_id = :actor"
@@ -329,6 +331,11 @@ def list_advisor_evaluations(db, principal, page):
         cond = faculty_scope("o")
     else:
         raise DomainError(403, "FORBIDDEN", "Cần vai trò GVHD hoặc Khoa")
+    cond = cond + " AND " + offering_visibility_sql(
+        "o", offering_id=offering_id, include_archived=include_archived
+    )
+    if offering_id is not None:
+        params["offering_id"] = offering_id
 
     total = db.scalar(
         text(
@@ -381,6 +388,7 @@ def submit_advisor_evaluation(db, principal, assignment_id, payload):
         )
     if assignment["status"] != "ACTIVE":
         raise DomainError(409, "INVALID_STATUS", "Phân công không ở trạng thái ACTIVE")
+    ensure_offering_writable(db, assignment["offering_id"])
 
     total_score = Decimal(str(round(sum(i.score for i in payload.rubric_items), 2)))
     if total_score < 0 or total_score > 10:
@@ -455,12 +463,21 @@ SELECT_REVIEWER_ASSIGNMENT = """
 SELECT ra.*,
     ta.advisor_id,
     ta.offering_id,
+    o.name AS offering_name,
     ce.student_id,
     sp.student_code,
     sp.full_name student_name,
     t.title topic_title,
+    COALESCE(adv.full_name, '') AS advisor_name,
     rev.full_name reviewer_name,
     rev.staff_code reviewer_code,
+    tsv.revision_no,
+    tsv.github_url,
+    tsv.product_url,
+    tsv.report_file_id,
+    rf.original_name AS report_file_name,
+    tsv.slide_file_id,
+    sf.original_name AS slide_file_name,
     re.id evaluation_id,
     re.conclusion,
     re.score evaluation_score,
@@ -473,7 +490,11 @@ JOIN course_enrollments ce ON ce.id = ta.enrollment_id
 JOIN course_offerings o ON o.id = ta.offering_id
 JOIN student_profiles sp ON sp.user_id = ce.student_id
 JOIN thesis_topics t ON t.id = ta.topic_id
+LEFT JOIN staff_profiles adv ON adv.user_id = ta.advisor_id
 JOIN staff_profiles rev ON rev.user_id = ra.reviewer_id
+LEFT JOIN thesis_submission_versions tsv ON tsv.id = ra.submission_version_id
+LEFT JOIN files rf ON rf.id = tsv.report_file_id
+LEFT JOIN files sf ON sf.id = tsv.slide_file_id
 LEFT JOIN reviewer_evaluations re ON re.reviewer_assignment_id = ra.id
 """
 
@@ -496,7 +517,7 @@ def _reviewer_dto(row):
     return item
 
 
-def list_reviewer_assignments(db, principal, scope, page):
+def list_reviewer_assignments(db, principal, scope, page, offering_id=None, include_archived=False):
     params = {"actor": principal.user_id, "offset": page.offset, "limit": page.page_size}
     if scope == "me":
         if not principal.has_role("REVIEWER"):
@@ -508,6 +529,11 @@ def list_reviewer_assignments(db, principal, scope, page):
         cond = faculty_scope("o")
     else:
         raise DomainError(422, "INVALID_SCOPE", "Phạm vi không hợp lệ")
+    cond = cond + " AND " + offering_visibility_sql(
+        "o", offering_id=offering_id, include_archived=include_archived
+    )
+    if offering_id is not None:
+        params["offering_id"] = offering_id
 
     total = db.scalar(
         text(
@@ -547,6 +573,7 @@ def assign_reviewer(db, principal, payload):
         raise DomainError(404, "NOT_FOUND", "Không tìm thấy phân công trong phạm vi khoa/đợt")
     if assignment["status"] != "ACTIVE":
         raise DomainError(409, "INVALID_STATUS", "Phân công không ở trạng thái ACTIVE")
+    ensure_offering_writable(db, assignment["offering_id"])
 
     if payload.reviewer_id == assignment["advisor_id"]:
         raise DomainError(
@@ -628,6 +655,14 @@ def assign_reviewer(db, principal, payload):
     )
     db.execute(
         text(
+            """UPDATE course_enrollments
+               SET assigned_reviewer_id = :rid, updated_at = now()
+               WHERE id = :eid"""
+        ),
+        {"rid": payload.reviewer_id, "eid": assignment["enrollment_id"]},
+    )
+    db.execute(
+        text(
             """INSERT INTO notifications(recipient_id, type, subject, payload_json)
             VALUES(:uid, 'REVIEWER_ASSIGNED', 'Bạn được phân công phản biện ĐATN', CAST(:payload AS jsonb))"""
         ),
@@ -667,6 +702,7 @@ def submit_reviewer_evaluation(db, principal, ra_id, payload):
         raise DomainError(404, "NOT_FOUND", "Không tìm thấy phân công phản biện của bạn")
     if ra["status"] not in {"ASSIGNED", "IN_REVIEW"}:
         raise DomainError(409, "INVALID_STATUS", "Phân công phản biện đã hoàn thành hoặc bị hủy")
+    ensure_offering_writable(db, get_assignment(db, ra["assignment_id"])["offering_id"])
 
     rev_score = None
     if payload.rubric_items:
@@ -715,7 +751,7 @@ def submit_reviewer_evaluation(db, principal, ra_id, payload):
     return _reviewer_dto(row)
 
 
-def list_faculty_review_board(db, principal, offering_id=None):
+def list_faculty_review_board(db, principal, offering_id=None, include_archived=False):
     if not (principal.has_role("FACULTY") or principal.has_role("TRAINING")):
         raise DomainError(403, "FORBIDDEN", "Chỉ Khoa hoặc Đào tạo mới được xem bảng xét duyệt ĐATN")
 
@@ -723,9 +759,11 @@ def list_faculty_review_board(db, principal, offering_id=None):
     params: dict = {"actor": principal.user_id}
     if not principal.has_role("TRAINING"):
         conditions.append(faculty_scope("o"))
+    conditions.append(
+        offering_visibility_sql("o", offering_id=offering_id, include_archived=include_archived)
+    )
     if offering_id is not None:
-        conditions.append("ta.offering_id = :oid")
-        params["oid"] = offering_id
+        params["offering_id"] = offering_id
 
     where_sql = " AND ".join(conditions)
     rows = (

@@ -6,6 +6,7 @@ from app.core.exceptions import DomainError
 from app.core.permissions import lock_actor
 from app.core.security import now
 from app.modules.academic.catalog_changes import with_revision
+from app.modules.academic.offering_scope import offering_visibility_sql
 from app.modules.admin.service import search_pattern
 from app.modules.files import service as files
 from app.modules.internships.external_service import faculty_scope
@@ -158,18 +159,28 @@ def enriched(db, row, scope):
     return with_revision("internship_placements", result)
 
 
-def listing(db, principal, scope, page, search=None):
+def listing(db, principal, scope, page, search=None, offering_id=None, include_archived=False):
     condition = (
         scope_sql(principal, scope)
         + " AND (CAST(:search AS text) IS NULL OR sp.student_code ILIKE :pattern OR sp.full_name ILIKE :pattern OR e.legal_name ILIKE :pattern)"
     )
-    params = {
+    params: dict = {
         "actor": principal.user_id,
         "search": (search or "").strip() or None,
         "pattern": search_pattern(search),
         "offset": page.offset,
         "limit": page.page_size,
     }
+    if scope != "student":
+        condition = (
+            condition
+            + " AND "
+            + offering_visibility_sql(
+                "o", offering_id=offering_id, include_archived=include_archived
+            )
+        )
+        if offering_id is not None:
+            params["offering_id"] = offering_id
     total = db.scalar(text("SELECT count(*) " + JOIN + " WHERE " + condition), params)
     rows = (
         db.execute(

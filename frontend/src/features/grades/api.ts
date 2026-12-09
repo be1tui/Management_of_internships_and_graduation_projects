@@ -34,13 +34,16 @@ export const gradesApi = {
     return res.data.data;
   },
 
-  async listGrades() {
-    const res = await apiClient.get<ApiResponse<FinalGrade[]>>('/grades');
+  async listGrades(params?: { offering_id?: string; include_archived?: boolean }) {
+    const res = await apiClient.get<ApiResponse<FinalGrade[]>>('/grades', { params });
     return res.data.data;
   },
 
-  async recalculateAll() {
-    const res = await apiClient.post<ApiResponse<FinalGrade[]>>('/grades/recalculate');
+  async recalculateAll(offeringId?: string) {
+    const res = await apiClient.post<ApiResponse<FinalGrade[]>>(
+      '/grades/recalculate',
+      offeringId ? { offering_id: offeringId } : {},
+    );
     return res.data.data;
   },
 
@@ -54,8 +57,8 @@ export const gradesApi = {
     return res.data.data;
   },
 
-  async listAppeals() {
-    const res = await apiClient.get<ApiResponse<GradeAppeal[]>>('/grade-appeals');
+  async listAppeals(params?: { offering_id?: string; include_archived?: boolean }) {
+    const res = await apiClient.get<ApiResponse<GradeAppeal[]>>('/grade-appeals', { params });
     return res.data.data;
   },
 
@@ -64,8 +67,10 @@ export const gradesApi = {
     return res.data.data;
   },
 
-  async listChangeRequests() {
-    const res = await apiClient.get<ApiResponse<GradeChangeRequest[]>>('/grade-change-requests');
+  async listChangeRequests(params?: { offering_id?: string; include_archived?: boolean }) {
+    const res = await apiClient.get<ApiResponse<GradeChangeRequest[]>>('/grade-change-requests', {
+      params,
+    });
     return res.data.data;
   },
 

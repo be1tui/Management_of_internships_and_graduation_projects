@@ -5,6 +5,7 @@ from sqlalchemy import text
 from app.core.exceptions import DomainError
 from app.core.permissions import lock_actor
 from app.modules.academic.catalog_changes import with_revision
+from app.modules.academic.offering_scope import ensure_offering_writable
 from app.modules.files import service as files
 from app.modules.internships import placement_service as placements
 from app.modules.internships.grading_protection import assert_source_mutable
@@ -35,6 +36,7 @@ def approve(db, principal, placement_id, payload):
         text("SELECT id FROM users WHERE id=:id FOR KEY SHARE"), {"id": initial["student_id"]}
     )
     parent = placements.placement(db, principal, placement_id, "faculty", lock=True)
+    ensure_offering_writable(db, parent["offering_id"])
     if db.scalar(
         text(
             "SELECT EXISTS(SELECT 1 FROM internship_grades WHERE placement_id=:id AND status='APPROVED')"
@@ -231,6 +233,7 @@ def correct(db, principal, placement_id, payload: InternshipGradeCorrection):
         text("SELECT id FROM users WHERE id=:id FOR KEY SHARE"), {"id": initial["student_id"]}
     )
     parent = placements.placement(db, principal, placement_id, "faculty", lock=True)
+    ensure_offering_writable(db, parent["offering_id"])
     current = placements.enriched(db, parent, "faculty")
     if current["revision"] != payload.expected_revision:
         raise DomainError(

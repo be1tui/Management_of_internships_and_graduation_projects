@@ -10,6 +10,7 @@ from app.core.exceptions import DomainError
 from app.core.pagination import Page
 from app.core.permissions import Principal, lock_actor
 from app.core.security import now
+from app.modules.academic.offering_scope import ensure_offering_writable, offering_visibility_sql
 from app.modules.auth.service import audit
 from app.modules.grades.clo_service import compute_enrollment_clo_scores
 from app.modules.grades.schemas import (
@@ -322,6 +323,7 @@ def list_grades(
     offering_id: UUID | None = None,
     grade_status: str | None = None,
     is_current: bool | None = None,
+    include_archived: bool = False,
 ):
     _require_grade_manager(principal)
     conditions = [
@@ -337,8 +339,10 @@ def list_grades(
         )"""
     ]
     params: dict = {"actor_id": principal.user_id}
+    conditions.append(
+        offering_visibility_sql("o", offering_id=offering_id, include_archived=include_archived)
+    )
     if offering_id is not None:
-        conditions.append("e.offering_id=:offering_id")
         params["offering_id"] = offering_id
     if grade_status is not None:
         conditions.append("g.grade_status=:grade_status")
@@ -624,11 +628,19 @@ def recalculate_grades(
     conditions = ["e.status NOT IN ('WITHDRAWN','SUSPENDED')"]
     params: dict = {}
     if req.offering_id is not None:
+        ensure_offering_writable(db, req.offering_id)
         conditions.append("e.offering_id=:offering_id")
         params["offering_id"] = req.offering_id
     if req.enrollment_id is not None:
+        enr_oid = db.scalar(
+            text("SELECT offering_id FROM course_enrollments WHERE id=:eid"),
+            {"eid": req.enrollment_id},
+        )
+        ensure_offering_writable(db, enr_oid)
         conditions.append("e.id=:enrollment_id")
         params["enrollment_id"] = req.enrollment_id
+    if req.offering_id is None and req.enrollment_id is None:
+        conditions.append("o.status NOT IN ('CLOSED', 'ARCHIVED')")
 
     enrollments = (
         db.execute(
@@ -830,6 +842,7 @@ def transition_grade(db: Session, principal: Principal, grade_id: UUID, action: 
         raise DomainError(404, "NOT_FOUND", "Không tìm thấy bảng điểm")
     if not _can_manage_grade(principal, grade["faculty_id"], grade["offering_id"]):
         raise DomainError(403, "FORBIDDEN", "Không có quyền thao tác trên bảng điểm này")
+    ensure_offering_writable(db, grade["offering_id"])
     if not grade["is_current"]:
         raise DomainError(
             409, "GRADE_NOT_CURRENT", "Chỉ được thao tác trên phiên bản điểm hiện tại"
@@ -968,12 +981,15 @@ def list_grade_appeals(
     page: Page,
     offering_id: UUID | None = None,
     status: str | None = None,
+    include_archived: bool = False,
 ):
     _require_grade_manager(principal)
-    conditions = [_scope_sql_filter()]
+    conditions = [
+        _scope_sql_filter(),
+        offering_visibility_sql("o", offering_id=offering_id, include_archived=include_archived),
+    ]
     params: dict = {"actor_id": principal.user_id}
     if offering_id is not None:
-        conditions.append("e.offering_id=:offering_id")
         params["offering_id"] = offering_id
     if status is not None:
         conditions.append("a.status=:status")
@@ -1040,6 +1056,7 @@ def resolve_grade_appeal(
         raise DomainError(404, "NOT_FOUND", "Không tìm thấy yêu cầu phúc khảo")
     if not _can_manage_grade(principal, appeal["faculty_id"], appeal["offering_id"]):
         raise DomainError(403, "FORBIDDEN", "Không có quyền xử lý phúc khảo này")
+    ensure_offering_writable(db, appeal["offering_id"])
     if appeal["status"] not in ("SUBMITTED", "IN_REVIEW"):
         raise DomainError(409, "APPEAL_ALREADY_RESOLVED", "Yêu cầu phúc khảo đã được xử lý")
 
@@ -1154,12 +1171,15 @@ def list_grade_change_requests(
     page: Page,
     offering_id: UUID | None = None,
     status: str | None = None,
+    include_archived: bool = False,
 ):
     _require_grade_manager(principal)
-    conditions = [_scope_sql_filter()]
+    conditions = [
+        _scope_sql_filter(),
+        offering_visibility_sql("o", offering_id=offering_id, include_archived=include_archived),
+    ]
     params: dict = {"actor_id": principal.user_id}
     if offering_id is not None:
-        conditions.append("e.offering_id=:offering_id")
         params["offering_id"] = offering_id
     if status is not None:
         conditions.append("cr.status=:status")
@@ -1266,6 +1286,7 @@ def apply_grade_change_request(
         raise DomainError(404, "NOT_FOUND", "Không tìm thấy yêu cầu điều chỉnh điểm")
     if not _can_manage_grade(principal, cr["faculty_id"], cr["offering_id"]):
         raise DomainError(403, "FORBIDDEN", "Không có quyền áp dụng điều chỉnh điểm này")
+    ensure_offering_writable(db, cr["offering_id"])
     if cr["status"] != "APPROVED":
         raise DomainError(409, "INVALID_CHANGE_REQUEST_STATUS", "Chỉ được áp dụng yêu cầu đã duyệt")
 

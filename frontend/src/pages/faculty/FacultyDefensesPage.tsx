@@ -10,6 +10,7 @@ import { formatDateTimeVN } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import type { DefenseSchedule } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
+import { OfferingFilterBar, useOfferingFilter } from '../../components/common/OfferingFilterBar';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { ApprovalModal } from '../../components/common/ApprovalModal';
 import { OfficialDefenseMinutesModal } from '../../components/print/OfficialDefenseMinutesModal';
@@ -20,34 +21,43 @@ import { FormField, Input, Select } from '../../components/ui/input';
 export function FacultyDefensesPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const {
+    offeringId: filterOfferingId,
+    setOfferingId: setFilterOfferingId,
+    includeArchived,
+    setIncludeArchived,
+    offerings,
+    isReadOnly,
+  } = useOfferingFilter();
 
-  const { data: offerings = [] } = useQuery({
-    queryKey: ['defense-offerings'],
-    queryFn: () => defensesApi.listOfferings(),
-  });
+  const scopeExtra = {
+    offering_id: filterOfferingId || undefined,
+    include_archived: includeArchived || undefined,
+  };
+
   const { data: panels = [] } = useQuery({
-    queryKey: ['defense-panels'],
-    queryFn: () => defensesApi.listPanels(),
+    queryKey: ['defense-panels', filterOfferingId, includeArchived],
+    queryFn: () => defensesApi.listPanels(scopeExtra),
   });
   const { data: schedules = [] } = useQuery({
-    queryKey: ['defense-schedules', 'faculty'],
-    queryFn: () => defensesApi.listSchedules('faculty'),
+    queryKey: ['defense-schedules', 'faculty', filterOfferingId, includeArchived],
+    queryFn: () => defensesApi.listSchedules('faculty', scopeExtra),
   });
   const { data: assignments = [] } = useQuery({
-    queryKey: ['thesis-assignments', 'faculty'],
-    queryFn: () => thesesApi.listAssignments('faculty'),
+    queryKey: ['thesis-assignments', 'faculty', filterOfferingId, includeArchived],
+    queryFn: () => thesesApi.listAssignments('faculty', scopeExtra),
   });
   const { data: panelStaff = [] } = useQuery({
     queryKey: ['thesis-staff', 'PANEL'],
     queryFn: () => thesesApi.listStaffByRole('PANEL'),
   });
   const { data: reviewBoard = [] } = useQuery({
-    queryKey: ['faculty-review-board'],
-    queryFn: () => thesesApi.getFacultyReviewBoard(),
+    queryKey: ['faculty-review-board', filterOfferingId, includeArchived],
+    queryFn: () => thesesApi.getFacultyReviewBoard(filterOfferingId || undefined, includeArchived),
   });
 
   // Panel form (3 to 5 members, roles: CHAIR / SECRETARY / REVIEWER / MEMBER)
-  const [offeringId, setOfferingId] = useState('');
+  const [panelOfferingId, setPanelOfferingId] = useState('');
   const [panelName, setPanelName] = useState('Hội đồng CNTT 02');
   const [panelLocation, setPanelLocation] = useState('B1-304');
   const [panelSessionAt, setPanelSessionAt] = useState('2026-06-21T08:00');
@@ -59,7 +69,7 @@ export function FacultyDefensesPage() {
     { staff_id: '', role: 'REVIEWER' },
   ]);
 
-  const effOfferingId = offeringId || offerings[0]?.id || '';
+  const effOfferingId = filterOfferingId || panelOfferingId || offerings[0]?.id || '';
   const resolvedMembers = useMemo(
     () =>
       memberRows.map((row, idx) => ({
@@ -175,6 +185,15 @@ export function FacultyDefensesPage() {
         description="Kiểm tra xung đột thời gian nửa mở [start, end) cho phòng, sinh viên, thành viên hội đồng và GVHD."
       />
 
+      <OfferingFilterBar
+        offeringId={filterOfferingId}
+        onOfferingChange={setFilterOfferingId}
+        includeArchived={includeArchived}
+        onIncludeArchivedChange={setIncludeArchived}
+        offerings={offerings}
+        isReadOnly={isReadOnly}
+      />
+
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
@@ -185,7 +204,11 @@ export function FacultyDefensesPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <FormField label="Đợt học phần">
-              <Select value={effOfferingId} onChange={(e) => setOfferingId(e.target.value)}>
+              <Select
+                value={effOfferingId}
+                disabled={Boolean(filterOfferingId)}
+                onChange={(e) => setPanelOfferingId(e.target.value)}
+              >
                 {offerings.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.name}
@@ -296,6 +319,7 @@ export function FacultyDefensesPage() {
             <Button
               size="sm"
               disabled={
+                isReadOnly ||
                 !effOfferingId ||
                 resolvedMembers.length < 3 ||
                 resolvedMembers.some((m) => !m.staff_id) ||
@@ -374,7 +398,7 @@ export function FacultyDefensesPage() {
 
             <Button
               size="sm"
-              disabled={liveConflicts.length > 0 || !effPanelId || !effAssignmentId}
+              disabled={isReadOnly || liveConflicts.length > 0 || !effPanelId || !effAssignmentId}
               loading={createScheduleMutation.isPending}
               onClick={() => createScheduleMutation.mutate()}
             >
@@ -420,7 +444,12 @@ export function FacultyDefensesPage() {
                 {s.status === 'SCHEDULED' && (
                   <>
                     <PanelBindingButton schedule={s} />
-                    <Button variant="outline" size="sm" onClick={() => setRescheduleTarget(s)}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={isReadOnly}
+                      onClick={() => setRescheduleTarget(s)}
+                    >
                       Hoãn / Đổi lịch
                     </Button>
                   </>

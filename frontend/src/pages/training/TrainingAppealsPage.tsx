@@ -8,6 +8,7 @@ import { formatDateTimeVN, formatScore } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import type { GradeAppeal, GradeChangeRequest } from '../../types';
 import { PageHeader } from '../../components/common/PageHeader';
+import { OfferingFilterBar, useOfferingFilter } from '../../components/common/OfferingFilterBar';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { ApprovalModal } from '../../components/common/ApprovalModal';
 import { Button } from '../../components/ui/button';
@@ -17,6 +18,14 @@ import { FormField, Input } from '../../components/ui/input';
 export function TrainingAppealsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const {
+    offeringId,
+    setOfferingId,
+    includeArchived,
+    setIncludeArchived,
+    offerings,
+    isReadOnly,
+  } = useOfferingFilter();
   const [appealTarget, setAppealTarget] = useState<{
     appeal: GradeAppeal;
     status: 'ACCEPTED' | 'REJECTED';
@@ -28,13 +37,21 @@ export function TrainingAppealsPage() {
   const [newCouncilScore, setNewCouncilScore] = useState('');
 
   const { data: appeals = [] } = useQuery({
-    queryKey: ['grade-appeals'],
-    queryFn: () => gradesApi.listAppeals(),
+    queryKey: ['grade-appeals', offeringId, includeArchived],
+    queryFn: () =>
+      gradesApi.listAppeals({
+        offering_id: offeringId || undefined,
+        include_archived: includeArchived || undefined,
+      }),
   });
 
   const { data: changeRequests = [] } = useQuery({
-    queryKey: ['grade-change-requests'],
-    queryFn: () => gradesApi.listChangeRequests(),
+    queryKey: ['grade-change-requests', offeringId, includeArchived],
+    queryFn: () =>
+      gradesApi.listChangeRequests({
+        offering_id: offeringId || undefined,
+        include_archived: includeArchived || undefined,
+      }),
   });
 
   const resolveMutation = useMutation({
@@ -99,6 +116,15 @@ export function TrainingAppealsPage() {
         description="Bảng điểm LOCKED/PUBLISHED không sửa trực tiếp; phê duyệt đính chính sẽ sinh phiên bản bảng điểm mới và giữ nguyên dấu vết phiên bản cũ."
       />
 
+      <OfferingFilterBar
+        offeringId={offeringId}
+        onOfferingChange={setOfferingId}
+        includeArchived={includeArchived}
+        onIncludeArchivedChange={setIncludeArchived}
+        offerings={offerings}
+        isReadOnly={isReadOnly}
+      />
+
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
@@ -124,6 +150,7 @@ export function TrainingAppealsPage() {
                   <div className="flex gap-2 pt-1">
                     <Button
                       size="sm"
+                      disabled={isReadOnly}
                       onClick={() => setAppealTarget({ appeal: a, status: 'ACCEPTED' })}
                     >
                       Chấp thuận rà soát
@@ -131,6 +158,7 @@ export function TrainingAppealsPage() {
                     <Button
                       size="sm"
                       variant="danger"
+                      disabled={isReadOnly}
                       onClick={() => setAppealTarget({ appeal: a, status: 'REJECTED' })}
                     >
                       Bác đơn
@@ -210,7 +238,7 @@ export function TrainingAppealsPage() {
                   </div>
 
                   {(req.status === 'APPROVED' || req.status === 'PENDING') && (
-                    <Button size="sm" onClick={() => openApplyDialog(req)}>
+                    <Button size="sm" disabled={isReadOnly} onClick={() => openApplyDialog(req)}>
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       Nhập điểm mới & Sinh phiên bản v+1
                     </Button>

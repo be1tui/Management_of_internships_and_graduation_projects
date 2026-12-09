@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import DomainError
 from app.core.permissions import lock_actor
+from app.modules.academic.offering_scope import ensure_offering_writable, offering_visibility_sql
 from app.modules.internships.external_service import faculty_scope
 from app.modules.theses.assignment_service import _notify
 
@@ -29,33 +30,41 @@ def _panel_dto(db, row):
     return data
 
 
-def list_offerings(db, principal):
+def list_offerings(db, principal, *, include_archived: bool = False):
     if not (principal.has_role("FACULTY") or principal.has_role("TRAINING")):
         raise DomainError(403, "FORBIDDEN", "Cần vai trò Khoa hoặc Đào tạo")
     params = {"actor": principal.user_id}
     scope_cond = "1=1" if principal.has_role("TRAINING") else faculty_scope("o")
+    status_cond = "1=1" if include_archived else "o.status NOT IN ('CLOSED', 'ARCHIVED')"
     rows = db.execute(
         text(
             f"""SELECT o.id, o.name, o.status, o.faculty_id, o.start_at, o.end_at,
-                o.reviewer_required, f.name AS faculty_name
+                o.reviewer_required, f.name AS faculty_name, t.academic_year, t.semester
             FROM course_offerings o
             JOIN faculties f ON f.id = o.faculty_id
-            WHERE {scope_cond} AND o.status NOT IN ('ARCHIVED')
-            ORDER BY o.start_at DESC, o.name"""
+            JOIN academic_terms t ON t.id = o.term_id
+            WHERE {scope_cond} AND {status_cond}
+            ORDER BY CASE WHEN o.status IN ('OPEN', 'ACTIVE') THEN 0 ELSE 1 END, o.start_at DESC, o.name"""
         ),
         params,
     ).mappings()
     return [dict(r) for r in rows]
 
 
-def list_panels(db, principal, page):
+def list_panels(db, principal, page, *, offering_id=None, include_archived: bool = False):
     if not principal.roles:
         raise DomainError(403, "FORBIDDEN", "Cần vai trò hợp lệ")
     params = {"actor": principal.user_id, "offset": page.offset, "limit": page.page_size}
+    if offering_id is not None:
+        params["offering_id"] = offering_id
+    vis = offering_visibility_sql("o", offering_id=offering_id, include_archived=include_archived)
     if principal.has_role("FACULTY"):
-        cond = faculty_scope("o")
+        cond = f"{faculty_scope('o')} AND {vis}"
     elif principal.has_role("PANEL"):
-        cond = "EXISTS(SELECT 1 FROM panel_members pm WHERE pm.panel_id=dp.id AND pm.staff_id=:actor AND pm.active=true)"
+        cond = (
+            "EXISTS(SELECT 1 FROM panel_members pm WHERE pm.panel_id=dp.id AND pm.staff_id=:actor AND pm.active=true)"
+            f" AND {vis}"
+        )
     elif principal.has_role("STUDENT"):
         cond = """EXISTS(
             SELECT 1 FROM defense_schedules ds
@@ -118,6 +127,7 @@ def create_panel(db, principal, payload):
         raise DomainError(
             404, "OFFERING_NOT_FOUND", "Không tìm thấy đợt học phần trong phạm vi khoa"
         )
+    ensure_offering_writable(db, offering["id"])
 
     # Kiểm tra từng thành viên phải có staff_profiles ACTIVE và vai trò PANEL còn hiệu lực
     for m in payload.member_ids:
@@ -317,8 +327,11 @@ def _get_schedule(db, schedule_id, lock=False):
     return dict(row)
 
 
-def list_schedules(db, principal, scope, page):
+def list_schedules(db, principal, scope, page, *, offering_id=None, include_archived: bool = False):
     params = {"actor": principal.user_id, "offset": page.offset, "limit": page.page_size}
+    if offering_id is not None:
+        params["offering_id"] = offering_id
+    vis = offering_visibility_sql("o", offering_id=offering_id, include_archived=include_archived)
     if scope == "student":
         if not principal.has_role("STUDENT"):
             raise DomainError(403, "FORBIDDEN", "Cần vai trò Sinh viên")
@@ -326,11 +339,14 @@ def list_schedules(db, principal, scope, page):
     elif scope == "council":
         if not principal.has_role("PANEL"):
             raise DomainError(403, "FORBIDDEN", "Cần vai trò Thành viên hội đồng")
-        cond = "EXISTS(SELECT 1 FROM panel_members pm WHERE pm.panel_id=ds.panel_id AND pm.staff_id=:actor AND pm.active=true)"
+        cond = (
+            "EXISTS(SELECT 1 FROM panel_members pm WHERE pm.panel_id=ds.panel_id AND pm.staff_id=:actor AND pm.active=true)"
+            f" AND {vis}"
+        )
     elif scope == "faculty":
         if not principal.has_role("FACULTY"):
             raise DomainError(403, "FORBIDDEN", "Cần vai trò Khoa")
-        cond = faculty_scope("o")
+        cond = f"{faculty_scope('o')} AND {vis}"
     else:
         raise DomainError(422, "INVALID_SCOPE", "Phạm vi không hợp lệ")
 
@@ -478,6 +494,7 @@ def create_schedule(db, principal, payload):
     )
     if not panel:
         raise DomainError(404, "NOT_FOUND", "Không tìm thấy hội đồng trong phạm vi khoa")
+    ensure_offering_writable(db, panel["offering_id"])
 
     assignment = (
         db.execute(
@@ -606,6 +623,7 @@ def reschedule(db, principal, schedule_id, payload):
         raise DomainError(404, "NOT_FOUND", "Không tìm thấy lịch bảo vệ trong phạm vi khoa")
     if before["status"] == "COMPLETED":
         raise DomainError(409, "SESSION_CLOSED", "Phiên bảo vệ đã đóng, không thể thay đổi")
+    ensure_offering_writable(db, before["offering_id"])
 
     if payload.status == "SCHEDULED":
         _check_schedule_conflicts(
@@ -647,6 +665,7 @@ def submit_council_score(db, principal, schedule_id, payload):
         raise DomainError(403, "FORBIDDEN", "Chỉ thành viên hội đồng mới được chấm điểm")
 
     schedule = _get_schedule(db, schedule_id, lock=True)
+    ensure_offering_writable(db, schedule["offering_id"])
     if schedule["status"] not in {"SCHEDULED", "IN_PROGRESS"}:
         raise DomainError(
             409, "SESSION_NOT_OPEN", "Phiên bảo vệ không ở trạng thái cho phép chấm điểm"
@@ -766,6 +785,7 @@ def submit_council_score(db, principal, schedule_id, payload):
 def save_minutes(db, principal, schedule_id, payload):
     lock_actor(db, principal)
     schedule = _get_schedule(db, schedule_id, lock=True)
+    ensure_offering_writable(db, schedule["offering_id"])
 
     is_officer = db.scalar(
         text(
@@ -844,6 +864,7 @@ def save_minutes(db, principal, schedule_id, payload):
 def close_session(db, principal, schedule_id):
     lock_actor(db, principal)
     schedule = _get_schedule(db, schedule_id, lock=True)
+    ensure_offering_writable(db, schedule["offering_id"])
 
     is_chair = db.scalar(
         text(

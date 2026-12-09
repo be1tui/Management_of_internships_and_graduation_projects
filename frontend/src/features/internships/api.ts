@@ -18,6 +18,7 @@ import type {
 } from '../../types';
 
 export interface EnrichedPlacement extends InternshipPlacement {
+  offering_status?: string;
   grading_policy?: InternshipGradePolicy | null;
   submission: InternshipSubmission | null;
   company_evaluation: CompanyEvaluation | null;
@@ -31,7 +32,10 @@ export const internshipsApi = {
   async internshipGradeHistory(id: string, page: number) {
     return (await apiClient.get<ApiResponse<InternshipGradeDecision[]>>(`/internship-placements/${id}/grades`, { params: { page, page_size: 10 } })).data;
   },
-  async placementPage(scope: 'student' | 'faculty', params: { page: number; page_size: number; search?: string }) {
+  async placementPage(
+    scope: 'student' | 'faculty',
+    params: { page: number; page_size: number; search?: string; offering_id?: string; include_archived?: boolean },
+  ) {
     return (await apiClient.get<ApiResponse<EnrichedPlacement[]>>('/internship-placements', { params: { scope, ...params } })).data;
   },
   async submissionHistory(id: string, scope: 'student' | 'faculty', page: number) {

@@ -70,19 +70,28 @@ export interface DefenseOfferingItem {
   status: string;
   faculty_id: string;
   faculty_name: string;
+  academic_year?: string;
+  semester?: number;
   start_at: string;
   end_at: string;
   reviewer_required: boolean;
 }
 
+export interface OfferingScopeParams {
+  offering_id?: string;
+  include_archived?: boolean;
+}
+
 export const defensesApi = {
-  async listOfferings() {
-    const res = await apiClient.get<ApiResponse<DefenseOfferingItem[]>>('/defense/offerings');
+  async listOfferings(params?: { include_archived?: boolean }) {
+    const res = await apiClient.get<ApiResponse<DefenseOfferingItem[]>>('/defense/offerings', {
+      params,
+    });
     return res.data.data;
   },
 
-  async listPanels() {
-    const res = await apiClient.get<ApiResponse<DefensePanel[]>>('/defense/panels');
+  async listPanels(params?: OfferingScopeParams) {
+    const res = await apiClient.get<ApiResponse<DefensePanel[]>>('/defense/panels', { params });
     return res.data.data;
   },
 
@@ -100,9 +109,9 @@ export const defensesApi = {
     return res.data.data;
   },
 
-  async listSchedules(scope?: 'council' | 'student' | 'faculty') {
+  async listSchedules(scope?: 'council' | 'student' | 'faculty', extra?: OfferingScopeParams) {
     const res = await apiClient.get<ApiResponse<DefenseSchedule[]>>('/defense/schedules', {
-      params: { scope },
+      params: { scope, ...extra },
     });
     return res.data.data;
   },

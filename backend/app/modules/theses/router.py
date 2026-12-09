@@ -4,7 +4,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import DomainError
 from app.core.pagination import Page
 from app.core.permissions import Principal, require_principal
 from app.db.session import get_db
@@ -69,20 +68,29 @@ def list_staff_by_role(
 @router.get("/thesis/faculty-review-board")
 def faculty_review_board(
     offering_id: UUID | None = Query(None),
+    include_archived: bool = Query(False),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    return {"data": submission_service.list_faculty_review_board(db, principal, offering_id)}
+    return {
+        "data": submission_service.list_faculty_review_board(
+            db, principal, offering_id=offering_id, include_archived=include_archived
+        )
+    }
 
 
 @router.get("/thesis/proposals")
 def list_proposals(
     page: Annotated[Page, Query()],
     scope: Literal["student", "advisor", "faculty"] = "student",
+    offering_id: UUID | None = Query(None),
+    include_archived: bool = Query(False),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    rows, total = proposal_service.list_proposals(db, principal, scope, page)
+    rows, total = proposal_service.list_proposals(
+        db, principal, scope, page, offering_id=offering_id, include_archived=include_archived
+    )
     return {"data": rows, "meta": page.meta(total)}
 
 
@@ -119,10 +127,14 @@ def faculty_approve(
 def list_assignments(
     page: Annotated[Page, Query()],
     scope: Literal["student", "advisor", "faculty"] = "student",
+    offering_id: UUID | None = Query(None),
+    include_archived: bool = Query(False),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    rows, total = assignment_service.list_assignments(db, principal, scope, page)
+    rows, total = assignment_service.list_assignments(
+        db, principal, scope, page, offering_id=offering_id, include_archived=include_archived
+    )
     return {"data": rows, "meta": page.meta(total)}
 
 
@@ -148,20 +160,12 @@ def set_defense_eligibility(
     }
 
 
-def _reviewer_flow_disabled():
-    raise DomainError(
-        410,
-        "REVIEWER_FLOW_DISABLED",
-        "Chức năng Giảng viên phản biện đang được tạm ngưng để thiết kế lại",
-    )
-
-
 @router.get("/thesis/reviewers")
 def list_reviewers(
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    _reviewer_flow_disabled()
+    return {"data": assignment_service.list_reviewers(db, principal)}
 
 
 @router.get("/thesis/my-staff")
@@ -174,27 +178,44 @@ def get_my_staff(
 
 @router.get("/thesis/advisor/students")
 def list_advisor_students(
+    offering_id: UUID | None = Query(None),
+    include_archived: bool = Query(False),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    return {"data": assignment_service.list_advisor_students(db, principal)}
+    return {
+        "data": assignment_service.list_advisor_students(
+            db, principal, offering_id=offering_id, include_archived=include_archived
+        )
+    }
 
 
 @router.get("/thesis/reviewer/students")
 def list_reviewer_students(
+    offering_id: UUID | None = Query(None),
+    include_archived: bool = Query(False),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    _reviewer_flow_disabled()
+    return {
+        "data": assignment_service.list_reviewer_students(
+            db, principal, offering_id=offering_id, include_archived=include_archived
+        )
+    }
 
 
 @router.get("/thesis/faculty/enrollments")
 def list_faculty_enrollments(
     offering_id: UUID | None = None,
+    include_archived: bool = Query(False),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    return {"data": assignment_service.list_faculty_enrollments(db, principal, offering_id)}
+    return {
+        "data": assignment_service.list_faculty_enrollments(
+            db, principal, offering_id=offering_id, include_archived=include_archived
+        )
+    }
 
 
 @router.get("/thesis/faculty/advisor-history")
@@ -315,10 +336,14 @@ def weekly_calendar(
 def list_weekly_reports(
     page: Annotated[Page, Query()],
     scope: Literal["advisor", "faculty"] = "advisor",
+    offering_id: UUID | None = Query(None),
+    include_archived: bool = Query(False),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    rows, total = weekly_service.list_weekly_reports(db, principal, scope, page)
+    rows, total = weekly_service.list_weekly_reports(
+        db, principal, scope, page, offering_id=offering_id, include_archived=include_archived
+    )
     return {"data": rows, "meta": page.meta(total)}
 
 
@@ -381,10 +406,14 @@ def verify_thesis_submission(
 @router.get("/advisor-evaluations")
 def list_advisor_evaluations(
     page: Annotated[Page, Query()],
+    offering_id: UUID | None = Query(None),
+    include_archived: bool = Query(False),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    rows, total = submission_service.list_advisor_evaluations(db, principal, page)
+    rows, total = submission_service.list_advisor_evaluations(
+        db, principal, page, offering_id=offering_id, include_archived=include_archived
+    )
     return {"data": rows, "meta": page.meta(total)}
 
 
@@ -404,10 +433,14 @@ def submit_advisor_evaluation(
 def list_reviewer_assignments(
     page: Annotated[Page, Query()],
     scope: Literal["me", "faculty"] = "me",
+    offering_id: UUID | None = Query(None),
+    include_archived: bool = Query(False),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    rows, total = submission_service.list_reviewer_assignments(db, principal, scope, page)
+    rows, total = submission_service.list_reviewer_assignments(
+        db, principal, scope, page, offering_id=offering_id, include_archived=include_archived
+    )
     return {"data": rows, "meta": page.meta(total)}
 
 

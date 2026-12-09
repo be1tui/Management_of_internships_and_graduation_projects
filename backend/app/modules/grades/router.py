@@ -17,6 +17,7 @@ def list_grades(
     offering_id: UUID | None = Query(default=None),
     grade_status: str | None = Query(default=None),
     is_current: bool | None = Query(default=None),
+    include_archived: bool = Query(default=False),
     page: Page = Depends(),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
@@ -28,6 +29,7 @@ def list_grades(
         offering_id=offering_id,
         grade_status=grade_status,
         is_current=is_current,
+        include_archived=include_archived,
     )
     return {"data": rows, "meta": page.meta(total)}
 
@@ -73,12 +75,13 @@ def transition_grade(
 def list_grade_appeals(
     offering_id: UUID | None = Query(default=None),
     status: str | None = Query(default=None),
+    include_archived: bool = Query(default=False),
     page: Page = Depends(),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
     rows, total = service.list_grade_appeals(
-        db, principal, page, offering_id=offering_id, status=status
+        db, principal, page, offering_id=offering_id, status=status, include_archived=include_archived
     )
     return {"data": rows, "meta": page.meta(total)}
 
@@ -97,12 +100,13 @@ def resolve_grade_appeal(
 def list_grade_change_requests(
     offering_id: UUID | None = Query(default=None),
     status: str | None = Query(default=None),
+    include_archived: bool = Query(default=False),
     page: Page = Depends(),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
     rows, total = service.list_grade_change_requests(
-        db, principal, page, offering_id=offering_id, status=status
+        db, principal, page, offering_id=offering_id, status=status, include_archived=include_archived
     )
     return {"data": rows, "meta": page.meta(total)}
 

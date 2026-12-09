@@ -6,6 +6,7 @@ import io
 from sqlalchemy import text
 
 from app.core.exceptions import DomainError
+from app.modules.academic.offering_scope import offering_visibility_sql
 
 
 def _scope_clause(principal):
@@ -43,8 +44,14 @@ def _to_csv_bytes(headers, rows):
     return ("\ufeff" + buf.getvalue()).encode("utf-8")
 
 
-def export_internships_csv(db, principal):
+def export_internships_csv(db, principal, offering_id=None, include_archived=False):
     scope = _scope_clause(principal)
+    vis_sql = offering_visibility_sql(
+        "o", offering_id=offering_id, include_archived=include_archived
+    )
+    params: dict = {"actor": principal.user_id}
+    if offering_id is not None:
+        params["offering_id"] = offering_id
     rows = db.execute(
         text(
             f"""SELECT sp.student_code, sp.full_name, sc.code class_code,
@@ -60,10 +67,10 @@ def export_internships_csv(db, principal):
                 JOIN enterprises e ON e.id = ip.enterprise_id
                 LEFT JOIN internship_grades ig
                   ON ig.placement_id = ip.id AND ig.status != 'SUPERSEDED'
-                WHERE {scope}
+                WHERE {scope} AND {vis_sql}
                 ORDER BY o.name, sc.code, sp.student_code"""
         ),
-        {"actor": principal.user_id},
+        params,
     ).all()
     return _to_csv_bytes(
         [
@@ -83,8 +90,14 @@ def export_internships_csv(db, principal):
     )
 
 
-def export_thesis_progress_csv(db, principal):
+def export_thesis_progress_csv(db, principal, offering_id=None, include_archived=False):
     scope = _scope_clause(principal)
+    vis_sql = offering_visibility_sql(
+        "o", offering_id=offering_id, include_archived=include_archived
+    )
+    params: dict = {"actor": principal.user_id}
+    if offering_id is not None:
+        params["offering_id"] = offering_id
     rows = db.execute(
         text(
             f"""SELECT sp.student_code, sp.full_name, sc.code class_code,
@@ -102,12 +115,12 @@ def export_thesis_progress_csv(db, principal):
                 JOIN student_classes sc ON sc.id = sp.class_id
                 LEFT JOIN weekly_reports wr ON wr.assignment_id = ta.id
                 LEFT JOIN weekly_report_versions v ON v.id = wr.current_version_id
-                WHERE ta.status = 'ACTIVE' AND {scope}
+                WHERE ta.status = 'ACTIVE' AND {scope} AND {vis_sql}
                 GROUP BY sp.student_code, sp.full_name, sc.code, o.name,
                          t.title, adv.full_name, ta.defense_eligibility
                 ORDER BY o.name, sc.code, sp.student_code"""
         ),
-        {"actor": principal.user_id},
+        params,
     ).all()
     return _to_csv_bytes(
         [
@@ -126,8 +139,14 @@ def export_thesis_progress_csv(db, principal):
     )
 
 
-def export_grades_csv(db, principal):
+def export_grades_csv(db, principal, offering_id=None, include_archived=False):
     scope = _scope_clause(principal)
+    vis_sql = offering_visibility_sql(
+        "o", offering_id=offering_id, include_archived=include_archived
+    )
+    params: dict = {"actor": principal.user_id}
+    if offering_id is not None:
+        params["offering_id"] = offering_id
     rows = db.execute(
         text(
             f"""SELECT sp.student_code, sp.full_name, sc.code class_code,
@@ -139,10 +158,10 @@ def export_grades_csv(db, principal):
                 JOIN course_offerings o ON o.id = ce.offering_id
                 JOIN student_profiles sp ON sp.user_id = ce.student_id
                 JOIN student_classes sc ON sc.id = sp.class_id
-                WHERE fg.is_current = true AND {scope}
+                WHERE fg.is_current = true AND {scope} AND {vis_sql}
                 ORDER BY o.name, sc.code, sp.student_code"""
         ),
-        {"actor": principal.user_id},
+        params,
     ).all()
     return _to_csv_bytes(
         [
@@ -163,13 +182,14 @@ def export_grades_csv(db, principal):
     )
 
 
-def get_clo_plo_report(db, principal, offering_id=None):
+def get_clo_plo_report(db, principal, offering_id=None, include_archived=False):
     scope = _scope_clause(principal)
     params: dict = {"actor": principal.user_id}
-    off_filter = ""
+    off_filter = " AND " + offering_visibility_sql(
+        "o", offering_id=offering_id, include_archived=include_archived
+    )
     if offering_id is not None:
-        off_filter = " AND ce.offering_id = :oid"
-        params["oid"] = offering_id
+        params["offering_id"] = offering_id
 
     rows = (
         db.execute(
@@ -272,8 +292,10 @@ def get_clo_plo_report(db, principal, offering_id=None):
     }
 
 
-def export_clo_plo_csv(db, principal, offering_id=None):
-    report = get_clo_plo_report(db, principal, offering_id)
+def export_clo_plo_csv(db, principal, offering_id=None, include_archived=False):
+    report = get_clo_plo_report(
+        db, principal, offering_id=offering_id, include_archived=include_archived
+    )
     rows = []
     for st in report["students"]:
         clo_details = "; ".join(

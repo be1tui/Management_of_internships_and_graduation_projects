@@ -21,19 +21,24 @@ router = APIRouter(prefix="/api/v1/defense", tags=["defense"])
 
 @router.get("/offerings")
 def list_offerings(
+    include_archived: bool = Query(default=False),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    return {"data": service.list_offerings(db, principal)}
+    return {"data": service.list_offerings(db, principal, include_archived=include_archived)}
 
 
 @router.get("/panels")
 def list_panels(
     page: Annotated[Page, Query()],
+    offering_id: UUID | None = Query(default=None),
+    include_archived: bool = Query(default=False),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    rows, total = service.list_panels(db, principal, page)
+    rows, total = service.list_panels(
+        db, principal, page, offering_id=offering_id, include_archived=include_archived
+    )
     return {"data": rows, "meta": page.meta(total)}
 
 
@@ -50,10 +55,14 @@ def create_panel(
 def list_schedules(
     page: Annotated[Page, Query()],
     scope: Literal["council", "student", "faculty"] = "faculty",
+    offering_id: UUID | None = Query(default=None),
+    include_archived: bool = Query(default=False),
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ):
-    rows, total = service.list_schedules(db, principal, scope, page)
+    rows, total = service.list_schedules(
+        db, principal, scope, page, offering_id=offering_id, include_archived=include_archived
+    )
     return {"data": rows, "meta": page.meta(total)}
 
 

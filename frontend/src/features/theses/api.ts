@@ -386,10 +386,15 @@ export const thesesApi = {
     return res.data.data;
   },
 
-  async getFacultyReviewBoard(offeringId?: string) {
+  async getFacultyReviewBoard(offeringId?: string, includeArchived?: boolean) {
     const res = await apiClient.get<ApiResponse<FacultyReviewBoardItem[]>>(
       '/thesis/faculty-review-board',
-      { params: offeringId ? { offering_id: offeringId } : undefined },
+      {
+        params: {
+          ...(offeringId ? { offering_id: offeringId } : {}),
+          ...(includeArchived ? { include_archived: true } : {}),
+        },
+      },
     );
     return res.data.data;
   },
@@ -405,9 +410,12 @@ export const thesesApi = {
     return res.data.data;
   },
 
-  async listProposals(scope?: 'student' | 'advisor' | 'faculty') {
+  async listProposals(
+    scope?: 'student' | 'advisor' | 'faculty',
+    extra?: { offering_id?: string; include_archived?: boolean },
+  ) {
     const res = await apiClient.get<ApiResponse<TopicProposal[]>>('/thesis/proposals', {
-      params: { scope },
+      params: { scope, ...extra },
     });
     return res.data.data;
   },
@@ -454,9 +462,12 @@ export const thesesApi = {
     return res.data.data;
   },
 
-  async listAssignments(scope?: 'student' | 'advisor' | 'faculty') {
+  async listAssignments(
+    scope?: 'student' | 'advisor' | 'faculty',
+    extra?: { offering_id?: string; include_archived?: boolean },
+  ) {
     const res = await apiClient.get<ApiResponse<ThesisAssignment[]>>('/thesis/assignments', {
-      params: { scope },
+      params: { scope, ...extra },
     });
     return res.data.data;
   },
@@ -576,9 +587,12 @@ export const thesesApi = {
     );
     return res.data.data;
   },
-  async listReviewerAssignments(scope?: 'me' | 'faculty') {
+  async listReviewerAssignments(
+    scope?: 'me' | 'faculty',
+    extra?: { offering_id?: string; include_archived?: boolean },
+  ) {
     const res = await apiClient.get<ApiResponse<ReviewerAssignment[]>>('/reviewer-assignments', {
-      params: { scope },
+      params: { scope, ...extra },
     });
     return res.data.data;
   },

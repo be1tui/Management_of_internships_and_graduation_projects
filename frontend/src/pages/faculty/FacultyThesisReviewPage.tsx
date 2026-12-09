@@ -2,11 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, FileCheck2, ShieldAlert, ShieldCheck, UserCheck, XCircle } from 'lucide-react';
 import { thesesApi, type FacultyReviewBoardItem } from '../../features/theses/api';
-import { defensesApi } from '../../features/defenses/api';
 import { extractApiErrorMessage } from '../../lib/api-client';
 import { formatScore } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import { PageHeader } from '../../components/common/PageHeader';
+import { OfferingFilterBar, useOfferingFilter } from '../../components/common/OfferingFilterBar';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader } from '../../components/ui/card';
@@ -15,19 +15,21 @@ import { FormField, Input, Select, Textarea } from '../../components/ui/input';
 export function FacultyThesisReviewPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [offeringId, setOfferingId] = useState('');
+  const {
+    offeringId,
+    setOfferingId,
+    includeArchived,
+    setIncludeArchived,
+    offerings,
+    isReadOnly,
+  } = useOfferingFilter();
   const [reviewerByAssignment, setReviewerByAssignment] = useState<Record<string, string>>({});
   const [reasonBySubmission, setReasonBySubmission] = useState<Record<string, string>>({});
   const [eligibilityReasonById, setEligibilityReasonById] = useState<Record<string, string>>({});
 
-  const { data: offerings = [] } = useQuery({
-    queryKey: ['defense-offerings'],
-    queryFn: () => defensesApi.listOfferings(),
-  });
-
   const { data: board = [], isLoading } = useQuery({
-    queryKey: ['faculty-review-board', offeringId],
-    queryFn: () => thesesApi.getFacultyReviewBoard(offeringId || undefined),
+    queryKey: ['faculty-review-board', offeringId, includeArchived],
+    queryFn: () => thesesApi.getFacultyReviewBoard(offeringId || undefined, includeArchived),
   });
 
   const { data: reviewers = [] } = useQuery({
@@ -120,18 +122,15 @@ export function FacultyThesisReviewPage() {
       <PageHeader
         title="Xác minh ĐATN cuối kỳ, Phân công GVPB & Cổng READY"
         description="Khoa kiểm tra 4 điều kiện cứng (Điểm TT APPROVED, Hồ sơ ĐATN VERIFIED, GVHD A1.2 READY, GVPB A2.1 ACCEPT) trước khi mở khóa Cổng READY để xếp lịch Hội đồng."
-        actions={
-          <div className="min-w-[240px]">
-            <Select value={offeringId} onChange={(e) => setOfferingId(e.target.value)}>
-              <option value="">Tất cả đợt học phần</option>
-              {offerings.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-        }
+      />
+
+      <OfferingFilterBar
+        offeringId={offeringId}
+        onOfferingChange={setOfferingId}
+        includeArchived={includeArchived}
+        onIncludeArchivedChange={setIncludeArchived}
+        offerings={offerings}
+        isReadOnly={isReadOnly}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/30 p-4 text-xs text-indigo-900 dark:text-indigo-200">
@@ -222,7 +221,7 @@ export function FacultyThesisReviewPage() {
                             <div className="flex flex-wrap gap-2">
                               <Button
                                 size="sm"
-                                disabled={!subReason.trim()}
+                                disabled={isReadOnly || !subReason.trim()}
                                 loading={verifyMutation.isPending}
                                 onClick={() =>
                                   verifyMutation.mutate({
@@ -237,7 +236,7 @@ export function FacultyThesisReviewPage() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                disabled={!subReason.trim()}
+                                disabled={isReadOnly || !subReason.trim()}
                                 loading={verifyMutation.isPending}
                                 onClick={() =>
                                   verifyMutation.mutate({
@@ -295,7 +294,7 @@ export function FacultyThesisReviewPage() {
                         {!row.reviewer_assignment_id && (
                           <Button
                             size="sm"
-                            disabled={!selectedRevId}
+                            disabled={isReadOnly || !selectedRevId}
                             loading={assignReviewerMutation.isPending}
                             onClick={() =>
                               assignReviewerMutation.mutate({
@@ -335,7 +334,7 @@ export function FacultyThesisReviewPage() {
                       {row.defense_eligibility !== 'READY' ? (
                         <Button
                           size="sm"
-                          disabled={!row.gate_checks.all_passed || eligReason.trim().length < 5}
+                          disabled={isReadOnly || !row.gate_checks.all_passed || eligReason.trim().length < 5}
                           loading={eligibilityMutation.isPending}
                           onClick={() =>
                             eligibilityMutation.mutate({
@@ -351,7 +350,7 @@ export function FacultyThesisReviewPage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={eligReason.trim().length < 5}
+                          disabled={isReadOnly || eligReason.trim().length < 5}
                           loading={eligibilityMutation.isPending}
                           onClick={() =>
                             eligibilityMutation.mutate({

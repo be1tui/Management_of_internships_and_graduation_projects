@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import DomainError
 from app.core.permissions import Principal, lock_actor
 from app.modules.academic.catalog_changes import with_revision
+from app.modules.academic.offering_scope import ensure_offering_writable, offering_visibility_sql
 from app.modules.internships.external_service import faculty_scope
 from app.modules.theses.auto_assign_service import classify_gpa_tier, resolve_staff_max_supervisions
 
@@ -92,7 +93,7 @@ def get_assignment(db, assignment_id, lock=False):
     return dict(row)
 
 
-def list_assignments(db, principal, scope, page):
+def list_assignments(db, principal, scope, page, offering_id=None, include_archived=False):
     params = {"actor": principal.user_id, "offset": page.offset, "limit": page.page_size}
     if scope == "student":
         if not principal.has_role("STUDENT"):
@@ -101,11 +102,19 @@ def list_assignments(db, principal, scope, page):
     elif scope == "advisor":
         if not principal.has_role("ADVISOR"):
             raise DomainError(403, "FORBIDDEN", "Cần vai trò Giảng viên hướng dẫn")
-        cond = "ta.advisor_id = :actor"
+        cond = "ta.advisor_id = :actor AND " + offering_visibility_sql(
+            "o", offering_id=offering_id, include_archived=include_archived
+        )
+        if offering_id is not None:
+            params["offering_id"] = offering_id
     elif scope == "faculty":
         if not principal.has_role("FACULTY"):
             raise DomainError(403, "FORBIDDEN", "Cần vai trò Khoa")
-        cond = faculty_scope("o")
+        cond = faculty_scope("o") + " AND " + offering_visibility_sql(
+            "o", offering_id=offering_id, include_archived=include_archived
+        )
+        if offering_id is not None:
+            params["offering_id"] = offering_id
     else:
         raise DomainError(422, "INVALID_SCOPE", "Phạm vi không hợp lệ")
 
@@ -420,6 +429,7 @@ def set_defense_eligibility(db, principal, assignment_id, payload):
         raise DomainError(
             409, "INVALID_STATUS", "Chỉ xét điều kiện bảo vệ cho phân công đang ACTIVE"
         )
+    ensure_offering_writable(db, before["offering_id"])
 
     if payload.defense_eligibility == "READY":
         gate = evaluate_defense_gate(
@@ -489,8 +499,13 @@ def list_reviewers(db: Session, principal: Principal) -> list[dict]:
                 """SELECT sp.user_id, sp.staff_code, sp.title, sp.expertise, sp.max_supervisions,
                           COALESCE(sp.full_name, u.username::text) AS full_name,
                           u.email, COALESCE(sp.phone, u.phone) AS phone,
-                          (SELECT count(*) FROM course_enrollments ce
-                           WHERE ce.assigned_reviewer_id = sp.user_id AND ce.status = 'ACTIVE') AS current_reviews
+                          (SELECT count(*)
+                           FROM reviewer_assignments ra
+                           JOIN thesis_assignments ta ON ta.id = ra.assignment_id
+                           JOIN course_offerings o ON o.id = ta.offering_id
+                           WHERE ra.reviewer_id = sp.user_id
+                             AND ra.status IN ('ASSIGNED', 'IN_REVIEW', 'COMPLETED')
+                             AND o.status IN ('OPEN', 'ACTIVE')) AS current_reviews
                    FROM staff_profiles sp
                    JOIN users u ON u.id = sp.user_id
                    WHERE u.status = 'ACTIVE'
@@ -521,11 +536,26 @@ def get_student_my_staff(db: Session, principal: Principal) -> dict | None:
                           COALESCE(asp.full_name, au.username::text) AS advisor_name,
                           au.email AS advisor_email,
                           COALESCE(asp.phone, au.phone) AS advisor_phone,
-                          asp.staff_code AS advisor_staff_code, asp.title AS advisor_title, asp.expertise AS advisor_expertise
+                          asp.staff_code AS advisor_staff_code, asp.title AS advisor_title, asp.expertise AS advisor_expertise,
+                          COALESCE(lra.reviewer_id, ce.assigned_reviewer_id) AS effective_reviewer_id,
+                          COALESCE(rsp.full_name, ru.username::text) AS reviewer_name,
+                          ru.email AS reviewer_email,
+                          COALESCE(rsp.phone, ru.phone) AS reviewer_phone,
+                          rsp.staff_code AS reviewer_staff_code, rsp.title AS reviewer_title, rsp.expertise AS reviewer_expertise
                    FROM course_enrollments ce
                    JOIN course_offerings o ON o.id = ce.offering_id
                    LEFT JOIN users au ON au.id = ce.assigned_advisor_id
                    LEFT JOIN staff_profiles asp ON asp.user_id = ce.assigned_advisor_id
+                   LEFT JOIN thesis_assignments ta ON ta.enrollment_id = ce.id AND ta.status = 'ACTIVE'
+                   LEFT JOIN LATERAL (
+                       SELECT ra.reviewer_id
+                       FROM reviewer_assignments ra
+                       WHERE ra.assignment_id = ta.id AND ra.status <> 'CANCELLED'
+                       ORDER BY ra.assigned_at DESC, ra.id DESC
+                       LIMIT 1
+                   ) lra ON TRUE
+                   LEFT JOIN users ru ON ru.id = COALESCE(lra.reviewer_id, ce.assigned_reviewer_id)
+                   LEFT JOIN staff_profiles rsp ON rsp.user_id = COALESCE(lra.reviewer_id, ce.assigned_reviewer_id)
                    WHERE ce.student_id = :sid AND ce.status = 'ACTIVE' AND o.status IN ('OPEN', 'ACTIVE')
                    ORDER BY o.created_at DESC
                    LIMIT 1"""
@@ -554,17 +584,38 @@ def get_student_my_staff(db: Session, principal: Principal) -> dict | None:
             if row["assigned_advisor_id"]
             else None
         ),
-        "assigned_reviewer": None,
+        "assigned_reviewer": (
+            {
+                "user_id": str(row["effective_reviewer_id"]),
+                "full_name": row["reviewer_name"],
+                "email": row["reviewer_email"],
+                "phone": row["reviewer_phone"],
+                "staff_code": row["reviewer_staff_code"],
+                "title": row["reviewer_title"],
+                "expertise": row["reviewer_expertise"],
+            }
+            if row["effective_reviewer_id"]
+            else None
+        ),
     }
 
 
-def list_advisor_students(db: Session, principal: Principal) -> list[dict]:
+def list_advisor_students(
+    db: Session,
+    principal: Principal,
+    offering_id: UUID | None = None,
+    include_archived: bool = False,
+) -> list[dict]:
     if not principal.has_role("ADVISOR"):
         raise DomainError(403, "FORBIDDEN", "Cần vai trò Giảng viên hướng dẫn")
+    vis_sql = offering_visibility_sql("o", offering_id=offering_id, include_archived=include_archived)
+    params: dict = {"aid": principal.user_id}
+    if offering_id is not None:
+        params["offering_id"] = offering_id
     rows = (
         db.execute(
             text(
-                """SELECT ce.id AS enrollment_id, ce.offering_id,
+                f"""SELECT ce.id AS enrollment_id, ce.offering_id,
                           o.name AS offering_name,
                           ce.student_id, sp.full_name AS student_name, su.email AS student_email,
                           sp.student_code, sp.gpa, sp.skills, sc.code AS class_code,
@@ -601,10 +652,65 @@ def list_advisor_students(db: Session, principal: Principal) -> list[dict]:
                    LEFT JOIN thesis_topics t ON t.id = ta.topic_id
                    WHERE ce.assigned_advisor_id = :aid
                      AND ce.status = 'ACTIVE'
-                     AND o.status IN ('OPEN', 'ACTIVE')
+                     AND o.status <> 'DRAFT'
+                     AND {vis_sql}
                    ORDER BY sp.student_code ASC"""
             ),
-            {"aid": principal.user_id},
+            params,
+        )
+        .mappings()
+        .all()
+    )
+    return [_row_to_dict(r) for r in rows]
+
+
+def list_reviewer_students(
+    db: Session,
+    principal: Principal,
+    offering_id: UUID | None = None,
+    include_archived: bool = False,
+) -> list[dict]:
+    if not principal.has_role("REVIEWER"):
+        raise DomainError(403, "FORBIDDEN", "Cần vai trò Giảng viên phản biện")
+    vis_sql = offering_visibility_sql("o", offering_id=offering_id, include_archived=include_archived)
+    params: dict = {"rid": principal.user_id}
+    if offering_id is not None:
+        params["offering_id"] = offering_id
+    rows = (
+        db.execute(
+            text(
+                f"""SELECT ra.id AS reviewer_assignment_id,
+                          ta.id AS assignment_id,
+                          ce.id AS enrollment_id,
+                          ce.offering_id,
+                          o.name AS offering_name,
+                          ce.student_id,
+                          sp.full_name AS student_name,
+                          su.email AS student_email,
+                          sp.student_code,
+                          sc.code AS class_code,
+                          t.title AS topic_title,
+                          COALESCE(adv.full_name, '') AS advisor_name,
+                          ra.status AS reviewer_status,
+                          re.conclusion,
+                          re.score,
+                          ra.assigned_at
+                   FROM reviewer_assignments ra
+                   JOIN thesis_assignments ta ON ta.id = ra.assignment_id
+                   JOIN course_enrollments ce ON ce.id = ta.enrollment_id
+                   JOIN course_offerings o ON o.id = ta.offering_id
+                   JOIN student_profiles sp ON sp.user_id = ce.student_id
+                   JOIN users su ON su.id = ce.student_id
+                   JOIN student_classes sc ON sc.id = sp.class_id
+                   JOIN thesis_topics t ON t.id = ta.topic_id
+                   LEFT JOIN staff_profiles adv ON adv.user_id = ta.advisor_id
+                   LEFT JOIN reviewer_evaluations re ON re.reviewer_assignment_id = ra.id
+                   WHERE ra.reviewer_id = :rid
+                     AND ra.status <> 'CANCELLED'
+                     AND {vis_sql}
+                   ORDER BY ra.assigned_at DESC, ra.id DESC"""
+            ),
+            params,
         )
         .mappings()
         .all()
@@ -656,20 +762,23 @@ _ENROLLMENT_SELECT = """
 
 
 def list_faculty_enrollments(
-    db: Session, principal: Principal, offering_id: UUID | None = None
+    db: Session,
+    principal: Principal,
+    offering_id: UUID | None = None,
+    include_archived: bool = False,
 ) -> list[dict]:
     if not (principal.has_role("FACULTY") or principal.has_role("ADMIN")):
         raise DomainError(403, "FORBIDDEN", "Chỉ Khoa hoặc Quản trị viên mới được xem danh sách phân công")
     scope_cond = "TRUE" if principal.has_role("ADMIN") else faculty_scope("o")
-    offering_cond = "AND o.id = :offering_id" if offering_id else ""
+    vis_sql = offering_visibility_sql("o", offering_id=offering_id, include_archived=include_archived)
     params: dict = {"actor": principal.user_id}
-    if offering_id:
+    if offering_id is not None:
         params["offering_id"] = offering_id
     rows = (
         db.execute(
             text(
                 _ENROLLMENT_SELECT
-                + f" WHERE ce.status = 'ACTIVE' AND o.status IN ('OPEN', 'ACTIVE') AND {scope_cond} {offering_cond} "
+                + f" WHERE ce.status = 'ACTIVE' AND o.status <> 'DRAFT' AND {scope_cond} AND {vis_sql} "
                 + " ORDER BY o.created_at DESC, sp.student_code ASC"
             ),
             params,

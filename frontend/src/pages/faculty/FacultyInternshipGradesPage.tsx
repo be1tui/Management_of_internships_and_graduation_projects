@@ -8,6 +8,11 @@ import type { InternshipSubmission } from '../../types';
 import { formatScore } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import { PageHeader } from '../../components/common/PageHeader';
+import {
+  isOfferingArchivedStatus,
+  OfferingFilterBar,
+  useOfferingFilter,
+} from '../../components/common/OfferingFilterBar';
 import { StatusBadge, UnverifiedBadge } from '../../components/common/StatusBadge';
 import { EntityDrawer } from '../../components/common/EntityDrawer';
 import { ApprovalModal } from '../../components/common/ApprovalModal';
@@ -26,11 +31,26 @@ export function FacultyInternshipGradesPage() {
   const [evaluatorName, setEvaluatorName] = useState('');
   const [evaluationDecision, setEvaluationDecision] = useState<{ row: EnrichedPlacement; action: 'VERIFIED' | 'CHANGES_REQUESTED'; score: string; name: string } | null>(null);
 
+  const {
+    offeringId,
+    setOfferingId,
+    includeArchived,
+    setIncludeArchived,
+    offerings,
+    isReadOnly,
+  } = useOfferingFilter();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const { data: response, error, isFetching } = useQuery({
-    queryKey: ['placements', 'faculty', page, search],
-    queryFn: () => internshipsApi.placementPage('faculty', { page, page_size: 20, search }),
+    queryKey: ['placements', 'faculty', page, search, offeringId, includeArchived],
+    queryFn: () =>
+      internshipsApi.placementPage('faculty', {
+        page,
+        page_size: 20,
+        search,
+        offering_id: offeringId || undefined,
+        include_archived: includeArchived || undefined,
+      }),
   });
   const placements = response?.data ?? [];
 
@@ -152,6 +172,21 @@ export function FacultyInternshipGradesPage() {
         description="Khoa đối chiếu báo cáo cuối kỳ, minh chứng và xác minh phiếu đánh giá (đặc biệt phiếu do sinh viên tự tải lên) trước khi chốt điểm Thực tập."
       />
 
+      <OfferingFilterBar
+        offeringId={offeringId}
+        onOfferingChange={(id) => {
+          setOfferingId(id);
+          setPage(1);
+        }}
+        includeArchived={includeArchived}
+        onIncludeArchivedChange={(checked) => {
+          setIncludeArchived(checked);
+          setPage(1);
+        }}
+        offerings={offerings}
+        isReadOnly={isReadOnly}
+      />
+
       <DataTable
         data={placements}
         columns={columns}
@@ -183,7 +218,7 @@ export function FacultyInternshipGradesPage() {
                     sizeBytes={selected.submission.report_size_bytes}
                   />
                   {selected.submission.evidences.map((ev) => <div key={ev.id}>{ev.file_id ? <FilePreview fileId={ev.file_id} fileName={ev.file_name ?? 'Tệp minh chứng'} mimeType={ev.mime_type} sizeBytes={ev.size_bytes} /> : <a href={ev.url ?? undefined} target="_blank" rel="noreferrer">{ev.description || ev.url}</a>}</div>)}
-                  {selected.submission.status === 'SUBMITTED' && (
+                  {selected.submission.status === 'SUBMITTED' && !(isReadOnly || isOfferingArchivedStatus(selected.offering_status)) && (
                     <div className="flex gap-2">
                       <Button
                         size="sm"
@@ -320,8 +355,8 @@ export function FacultyInternshipGradesPage() {
                     (selected.source === 'PARTNER' && selected.company_evaluation.status === 'SUBMITTED')) ? <>
                     <FormField label="Điểm trên phiếu đã đối chiếu (0–10)" required><Input aria-label="Điểm trên phiếu đã đối chiếu" type="number" min={0} max={10} step="0.01" value={officialScore} onChange={(e) => setOfficialScore(e.target.value)} /></FormField>
                     <FormField label="Người đánh giá trên phiếu đã xác minh" required><Input aria-label="Người đánh giá trên phiếu đã xác minh" value={evaluatorName} onChange={(e) => setEvaluatorName(e.target.value)} /></FormField>
-                    <Button size="sm" disabled={!officialScore.trim() || evaluatorName.trim().length < 2 || verifyEvaluationMutation.isPending} onClick={() => setEvaluationDecision({ row: selected, action: 'VERIFIED', score: officialScore, name: evaluatorName.trim() })}>Xác minh phiếu DN</Button>
-                    <Button size="sm" variant="outline" disabled={verifyEvaluationMutation.isPending} onClick={() => setEvaluationDecision({ row: selected, action: 'CHANGES_REQUESTED', score: '', name: '' })}>Yêu cầu bổ sung phiếu DN</Button>
+                    <Button size="sm" disabled={isReadOnly || isOfferingArchivedStatus(selected.offering_status) || !officialScore.trim() || evaluatorName.trim().length < 2 || verifyEvaluationMutation.isPending} onClick={() => setEvaluationDecision({ row: selected, action: 'VERIFIED', score: officialScore, name: evaluatorName.trim() })}>Xác minh phiếu DN</Button>
+                    <Button size="sm" variant="outline" disabled={isReadOnly || isOfferingArchivedStatus(selected.offering_status) || verifyEvaluationMutation.isPending} onClick={() => setEvaluationDecision({ row: selected, action: 'CHANGES_REQUESTED', score: '', name: '' })}>Yêu cầu bổ sung phiếu DN</Button>
                   </> : (selected.company_evaluation.status === 'PENDING' || selected.company_evaluation.status === 'SUBMITTED') && <p>Cần xác minh bộ hồ sơ đạt trước khi đối chiếu phiếu và điểm DN.</p>}
                   <p>Xác minh phiếu là nguồn đối chiếu; quyết định điểm TT được ghi riêng bên dưới.</p>
                 </>
@@ -329,7 +364,9 @@ export function FacultyInternshipGradesPage() {
                 <p className="text-slate-500">Chưa có phiếu đánh giá từ doanh nghiệp hoặc sinh viên.</p>
               )}
             </div>
-            <InternshipGradeApproval key={selected.id} placement={selected} onApproved={() => setSelected(null)} />
+            {!(isReadOnly || isOfferingArchivedStatus(selected.offering_status)) && (
+              <InternshipGradeApproval key={selected.id} placement={selected} onApproved={() => setSelected(null)} />
+            )}
           </div>
         )}
       </EntityDrawer>
