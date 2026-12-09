@@ -236,7 +236,23 @@ export type AdvisorHistorySource =
   | 'BULK'
   | 'EXCEL'
   | 'AUTO_ASSIGN'
-  | 'ASSIGNMENT_REASSIGN';
+  | 'ASSIGNMENT_REASSIGN'
+  | 'ROLLBACK';
+
+export interface RollbackAdvisorAssignmentsResponse {
+  offering_id: string;
+  offering_name: string;
+  reverted_count: number;
+  skipped_count: number;
+  reverted_enrollment_ids: string[];
+  skipped: Array<{
+    enrollment_id: string;
+    student_code: string;
+    student_name: string;
+    code?: string;
+    reason: string;
+  }>;
+}
 
 export interface AdvisorHistoryRow {
   id: string;
@@ -352,6 +368,18 @@ export const thesesApi = {
   }) {
     const res = await apiClient.post<ApiResponse<AutoAssignCommitResponse>>(
       '/thesis/faculty/enrollments/auto-assign/commit',
+      payload,
+    );
+    return res.data.data;
+  },
+
+  async rollbackOfferingAdvisors(payload: {
+    offering_id: string;
+    reason: string;
+    enrollment_ids?: string[];
+  }) {
+    const res = await apiClient.post<ApiResponse<RollbackAdvisorAssignmentsResponse>>(
+      '/thesis/faculty/enrollments/rollback-advisors',
       payload,
     );
     return res.data.data;

@@ -27,6 +27,7 @@ from app.modules.theses.schemas import (
     ReassignAdvisorInput,
     ReviewerAssignCreate,
     ReviewerEvaluationCreate,
+    RollbackAdvisorAssignmentsInput,
     ThesisSubmissionCreate,
     ThesisSubmissionVerify,
     WeeklyReportVersionCreate,
@@ -234,6 +235,7 @@ def list_faculty_advisor_history(
         "EXCEL",
         "AUTO_ASSIGN",
         "ASSIGNMENT_REASSIGN",
+        "ROLLBACK",
     ]
     | None = None,
     advisor_id: UUID | None = None,
@@ -292,6 +294,15 @@ def commit_auto_assign(
     db: Session = Depends(get_db),
 ):
     return {"data": auto_assign_service.commit_auto_assign(db, principal, payload)}
+
+
+@router.post("/thesis/faculty/enrollments/rollback-advisors")
+def rollback_offering_advisors(
+    payload: RollbackAdvisorAssignmentsInput,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+):
+    return {"data": assignment_service.rollback_offering_advisors(db, principal, payload)}
 
 
 @router.get("/thesis/faculty/enrollments/export-template")

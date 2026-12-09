@@ -166,6 +166,14 @@ class AutoAssignCommitInput(Input):
     )
 
 
+class RollbackAdvisorAssignmentsInput(Input):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    offering_id: UUID
+    reason: str = Field(min_length=5, max_length=2000)
+    enrollment_ids: list[UUID] | None = Field(default=None, max_length=500)
+
+
 class DefenseEligibilityInput(Input):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 

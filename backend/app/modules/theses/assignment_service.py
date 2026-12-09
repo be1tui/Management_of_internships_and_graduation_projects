@@ -1357,6 +1357,202 @@ def bulk_assign_enrollment_staff(db: Session, principal: Principal, payload) -> 
     return results
 
 
+def rollback_offering_advisors(db: Session, principal: Principal, payload) -> dict:
+    """Hoàn tác phân công GVHD theo đợt để Khoa có thể chia lại từ đầu."""
+    lock_actor(db, principal)
+    if not (principal.has_role("FACULTY") or principal.has_role("ADMIN")):
+        raise DomainError(
+            403, "FORBIDDEN", "Chỉ Khoa hoặc Quản trị viên mới được hoàn tác phân công GVHD"
+        )
+
+    scope_cond = "TRUE" if principal.has_role("ADMIN") else faculty_scope("o")
+    offering = (
+        db.execute(
+            text(
+                f"""SELECT o.id, o.name, o.faculty_id, o.status
+                    FROM course_offerings o
+                    WHERE o.id = :oid AND {scope_cond}"""
+            ),
+            {"oid": payload.offering_id, "actor": principal.user_id},
+        )
+        .mappings()
+        .first()
+    )
+    if not offering:
+        raise DomainError(
+            404, "OFFERING_NOT_FOUND", "Không tìm thấy đợt học phần trong phạm vi Khoa"
+        )
+    if offering["status"] not in {"OPEN", "ACTIVE"}:
+        raise DomainError(
+            409,
+            "OFFERING_NOT_ACTIVE",
+            "Chỉ hoàn tác phân công GVHD cho đợt học phần đang ở trạng thái OPEN hoặc ACTIVE",
+        )
+
+    effective_reason = _require_change_reason(payload.reason, "hoàn tác phân công GVHD")
+
+    conds = [
+        "ce.offering_id = :oid",
+        "ce.status = 'ACTIVE'",
+        "ce.assigned_advisor_id IS NOT NULL",
+    ]
+    params: dict = {"oid": payload.offering_id}
+    if payload.enrollment_ids:
+        conds.append("ce.id = ANY(:eids)")
+        params["eids"] = payload.enrollment_ids
+
+    rows = (
+        db.execute(
+            text(
+                f"""SELECT ce.id, ce.student_id, ce.assigned_advisor_id,
+                           sp.student_code, sp.full_name AS student_name
+                    FROM course_enrollments ce
+                    JOIN student_profiles sp ON sp.user_id = ce.student_id
+                    WHERE {' AND '.join(conds)}
+                    ORDER BY ce.id ASC
+                    FOR UPDATE OF ce"""
+            ),
+            params,
+        )
+        .mappings()
+        .all()
+    )
+    if not rows:
+        raise DomainError(
+            409,
+            "NO_ASSIGNED_STUDENTS",
+            "Đợt học phần hiện chưa có sinh viên nào được phân công GVHD để hoàn tác",
+        )
+
+    reverted_ids: list[str] = []
+    skipped: list[dict] = []
+    advisor_cache: dict[str, dict | None] = {}
+    removed_by_advisor: dict[str, list[dict]] = {}
+
+    for ce in rows:
+        eid: UUID = ce["id"]
+        try:
+            _assert_advisor_change_allowed(db, eid, is_unassign=True)
+        except DomainError as exc:
+            skipped.append(
+                {
+                    "enrollment_id": str(eid),
+                    "student_code": ce["student_code"],
+                    "student_name": ce["student_name"],
+                    "code": exc.code,
+                    "reason": exc.message,
+                }
+            )
+            continue
+
+        old_adv_id: UUID = ce["assigned_advisor_id"]
+        old_adv_key = str(old_adv_id)
+        if old_adv_key not in advisor_cache:
+            advisor_cache[old_adv_key] = _fetch_advisor_brief(db, old_adv_id)
+        old_adv = advisor_cache[old_adv_key]
+        old_name = old_adv["full_name"] if old_adv else "GVHD trước"
+
+        db.execute(
+            text(
+                "UPDATE course_enrollments SET assigned_advisor_id = NULL, updated_at = now() WHERE id = :eid"
+            ),
+            {"eid": eid},
+        )
+        db.execute(
+            text(
+                """UPDATE topic_proposals
+                   SET advisor_id = NULL,
+                       status = CASE WHEN status = 'CHANGES_REQUESTED' THEN 'DRAFT' ELSE status END,
+                       advisor_feedback = CASE WHEN status = 'CHANGES_REQUESTED' THEN NULL ELSE advisor_feedback END,
+                       updated_at = now()
+                   WHERE enrollment_id = :eid AND status IN ('DRAFT', 'CHANGES_REQUESTED')"""
+            ),
+            {"eid": eid},
+        )
+        _write_enrollment_advisor_audit(
+            db,
+            principal.user_id,
+            eid,
+            "ENROLLMENT_ADVISOR_UNASSIGNED",
+            old_adv,
+            None,
+            effective_reason,
+            "ROLLBACK",
+        )
+        _notify(
+            db,
+            ce["student_id"],
+            "ENROLLMENT_ADVISOR_UNASSIGNED",
+            f"Khoa đã hoàn tác phân công Giảng viên hướng dẫn ({old_name}) để phân công lại. Lý do: {effective_reason}",
+            {
+                "enrollment_id": str(eid),
+                "offering_id": str(offering["id"]),
+                "previous_advisor_id": old_adv_key,
+                "reason": effective_reason,
+                "source": "ROLLBACK",
+            },
+        )
+        removed_by_advisor.setdefault(old_adv_key, []).append(
+            {"student_code": ce["student_code"], "student_name": ce["student_name"]}
+        )
+        reverted_ids.append(str(eid))
+
+    if not reverted_ids:
+        db.rollback()
+        raise DomainError(
+            409,
+            "ALL_STUDENTS_LOCKED",
+            "Không thể hoàn tác vì tất cả sinh viên đã có đề tài ĐATN chính thức, đề xuất đang chờ duyệt hoặc bảng điểm đã khóa",
+            details={"skipped": skipped},
+        )
+
+    for adv_key, students in removed_by_advisor.items():
+        preview_names = ", ".join(
+            f"{s['student_name']} ({s['student_code']})" for s in students[:3]
+        )
+        if len(students) > 3:
+            preview_names += f" và {len(students) - 3} SV khác"
+        _notify(
+            db,
+            UUID(adv_key),
+            "ADVISOR_UNASSIGNED",
+            f"Khoa đã hoàn tác phân công hướng dẫn {len(students)} sinh viên ({offering['name']}): {preview_names}. Lý do: {effective_reason}",
+            {
+                "offering_id": str(offering["id"]),
+                "reverted_count": len(students),
+                "reason": effective_reason,
+                "source": "ROLLBACK",
+            },
+        )
+
+    db.execute(
+        text(
+            """INSERT INTO audit_logs(actor_id, entity, entity_id, action, after_json)
+               VALUES (:actor, 'course_offerings', :oid, 'ROLLBACK_ADVISOR_ASSIGNMENTS', CAST(:after AS jsonb))"""
+        ),
+        {
+            "actor": principal.user_id,
+            "oid": offering["id"],
+            "after": json.dumps(
+                {
+                    "reverted_count": len(reverted_ids),
+                    "skipped_count": len(skipped),
+                    "reason": effective_reason,
+                }
+            ),
+        },
+    )
+    db.commit()
+    return {
+        "offering_id": str(offering["id"]),
+        "offering_name": offering["name"],
+        "reverted_count": len(reverted_ids),
+        "skipped_count": len(skipped),
+        "reverted_enrollment_ids": reverted_ids,
+        "skipped": skipped,
+    }
+
+
 def export_enrollment_staff_template(
     db: Session, principal: Principal, offering_id: UUID | None = None
 ) -> bytes:

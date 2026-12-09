@@ -150,6 +150,7 @@ export function formatHistorySourceLabel(source: string | null | undefined): str
   if (source === 'BULK') return 'Hàng loạt';
   if (source === 'EXCEL') return 'Excel';
   if (source === 'ASSIGNMENT_REASSIGN') return 'Điều chỉnh ĐATN';
+  if (source === 'ROLLBACK') return 'Hoàn tác đợt';
   return 'Thủ công';
 }
 
@@ -215,4 +216,38 @@ export function buildBulkReassignWarning(
     );
   }
   return parts.length > 0 ? `Lưu ý: Trong nhóm đổi GVHD có ${parts.join('; ')}.` : undefined;
+}
+
+export interface RollbackEligibilitySummary {
+  assignedCount: number;
+  eligibleCount: number;
+  lockedCount: number;
+  lockedActiveThesisCount: number;
+  lockedProposalCount: number;
+}
+
+export function summarizeRollbackEligibility(
+  enrollments: FacultyEnrollmentRow[],
+  offeringId: string,
+): RollbackEligibilitySummary {
+  const inOffering = enrollments.filter(
+    (e) => e.offering_id === offeringId && Boolean(e.assigned_advisor_id),
+  );
+  let lockedActiveThesisCount = 0;
+  let lockedProposalCount = 0;
+  for (const e of inOffering) {
+    if (e.assignment_id || isEnrollmentLockedForAdvisorChange(e)) {
+      lockedActiveThesisCount += 1;
+    } else if (isProposalLockedForUnassign(e)) {
+      lockedProposalCount += 1;
+    }
+  }
+  const lockedCount = lockedActiveThesisCount + lockedProposalCount;
+  return {
+    assignedCount: inOffering.length,
+    eligibleCount: Math.max(0, inOffering.length - lockedCount),
+    lockedCount,
+    lockedActiveThesisCount,
+    lockedProposalCount,
+  };
 }

@@ -19,6 +19,7 @@ import {
   requiresChangeReasonForSingle,
   resolveAdvisorMaxCap,
   resolveInitialAutoOfferingId,
+  summarizeRollbackEligibility,
 } from './advisor-view-utils.ts';
 
 function makeAdvisor(overrides: Partial<StaffProfile>): StaffProfile {
@@ -215,6 +216,7 @@ test('history formatters translate actions and sources to readable Vietnamese', 
   assert.equal(formatHistorySourceLabel('EXCEL'), 'Excel');
   assert.equal(formatHistorySourceLabel('BULK'), 'Hàng loạt');
   assert.equal(formatHistorySourceLabel('MANUAL'), 'Thủ công');
+  assert.equal(formatHistorySourceLabel('ROLLBACK'), 'Hoàn tác đợt');
 });
 
 test('resolveInitialAutoOfferingId keeps selected offering 2 when outer filter is ALL', () => {
@@ -259,4 +261,42 @@ test('buildBulkReassignWarning warns when bulk selection includes active thesis 
   assert.match(msg!, /1 SV có đề xuất GVHD đã duyệt/);
 
   assert.equal(buildBulkReassignWarning(rows, ['e3', 'e4'], 'adv-2'), undefined);
+});
+
+test('summarizeRollbackEligibility counts eligible vs locked students in offering', () => {
+  const rows: FacultyEnrollmentRow[] = [
+    makeEnrollment({ enrollment_id: 'e1', offering_id: 'off-1', assigned_advisor_id: 'adv-1' }),
+    makeEnrollment({
+      enrollment_id: 'e2',
+      offering_id: 'off-1',
+      assigned_advisor_id: 'adv-1',
+      proposal_status: 'DRAFT',
+    }),
+    makeEnrollment({
+      enrollment_id: 'e3',
+      offering_id: 'off-1',
+      assigned_advisor_id: 'adv-2',
+      proposal_status: 'SUBMITTED',
+    }),
+    makeEnrollment({
+      enrollment_id: 'e4',
+      offering_id: 'off-1',
+      assigned_advisor_id: 'adv-2',
+      assignment_id: 'ta-1',
+    }),
+    makeEnrollment({ enrollment_id: 'e5', offering_id: 'off-1', assigned_advisor_id: null }),
+    makeEnrollment({ enrollment_id: 'e6', offering_id: 'off-2', assigned_advisor_id: 'adv-1' }),
+  ];
+
+  const sum1 = summarizeRollbackEligibility(rows, 'off-1');
+  assert.equal(sum1.assignedCount, 4);
+  assert.equal(sum1.eligibleCount, 2);
+  assert.equal(sum1.lockedActiveThesisCount, 1);
+  assert.equal(sum1.lockedProposalCount, 1);
+  assert.equal(sum1.lockedCount, 2);
+
+  const sum2 = summarizeRollbackEligibility(rows, 'off-2');
+  assert.equal(sum2.assignedCount, 1);
+  assert.equal(sum2.eligibleCount, 1);
+  assert.equal(sum2.lockedCount, 0);
 });

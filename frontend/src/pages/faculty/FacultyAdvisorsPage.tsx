@@ -11,6 +11,7 @@ import {
   GraduationCap,
   History,
   RefreshCw,
+  RotateCcw,
   SlidersHorizontal,
   UserCheck,
   UserMinus,
@@ -61,6 +62,7 @@ import {
   isValidChangeReason,
   requiresChangeReasonForSingle,
   resolveAdvisorMaxCap,
+  summarizeRollbackEligibility,
   type AdvisorLoadFilter,
   type StudentStatusFilter,
   type TierFilter,
@@ -75,6 +77,7 @@ interface PendingReasonRequest {
   warningNote?: string;
   affectedCount?: number;
   enrollmentId?: string;
+  offeringId?: string;
   nextAdvisorId?: string;
 }
 
@@ -335,6 +338,32 @@ export function FacultyAdvisorsPage() {
     onError: (err) => {
       toast({
         title: 'Lỗi phân công hàng loạt',
+        description: extractApiErrorMessage(err),
+        variant: 'error',
+      });
+    },
+  });
+
+  const rollbackMutation = useMutation({
+    mutationFn: ({ offeringId, reason }: { offeringId: string; reason: string }) =>
+      thesesApi.rollbackOfferingAdvisors({ offering_id: offeringId, reason }),
+    onSuccess: (res) => {
+      toast({
+        title: `Đã hoàn tác phân công GVHD cho ${res.reverted_count} sinh viên`,
+        description:
+          res.skipped_count > 0
+            ? `Đã bỏ qua ${res.skipped_count} sinh viên đã có đề tài ĐATN hoặc đề xuất đang duyệt. Bạn có thể chia lại GVHD cho các sinh viên chưa phân công.`
+            : 'Tất cả sinh viên đã trở về trạng thái Chưa có GVHD và sẵn sàng chia lại.',
+        variant: 'success',
+      });
+      setSelectedIds([]);
+      setRecentlyAiIds([]);
+      setPendingReason(null);
+      invalidateAll();
+    },
+    onError: (err) => {
+      toast({
+        title: 'Không thể hoàn tác phân công GVHD',
         description: extractApiErrorMessage(err),
         variant: 'error',
       });
@@ -1137,19 +1166,80 @@ export function FacultyAdvisorsPage() {
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setAiDrawerOpen(true)}
-            className="inline-flex items-center gap-2 rounded-lg bg-slate-900 dark:bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 dark:hover:bg-indigo-500 transition-colors cursor-pointer"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span>Phân công tự động</span>
-            {kpiStats.unassigned > 0 && (
-              <span className="rounded bg-white/15 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums">
-                {kpiStats.unassigned} chờ
-              </span>
-            )}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={rollbackMutation.isPending}
+              onClick={() => {
+                const targetOfferingId =
+                  offeringFilter !== 'ALL'
+                    ? offeringFilter
+                    : offerings.length === 1
+                      ? offerings[0].id
+                      : '';
+                if (!targetOfferingId) {
+                  toast({
+                    title: 'Vui lòng chọn 1 đợt học phần cụ thể ở bộ lọc phía trên trước khi hoàn tác',
+                    variant: 'error',
+                  });
+                  return;
+                }
+                const targetOffering = offerings.find((o) => o.id === targetOfferingId);
+                const summary = summarizeRollbackEligibility(allEnrollments, targetOfferingId);
+                if (summary.assignedCount === 0) {
+                  toast({
+                    title: 'Đợt học phần này chưa có sinh viên nào được phân công GVHD để hoàn tác',
+                    variant: 'error',
+                  });
+                  return;
+                }
+                if (summary.eligibleCount === 0) {
+                  toast({
+                    title: 'Không thể hoàn tác vì tất cả sinh viên đã có đề tài hoặc đề xuất đang chờ duyệt',
+                    variant: 'error',
+                  });
+                  return;
+                }
+                const warnParts: string[] = [];
+                if (summary.lockedActiveThesisCount > 0) {
+                  warnParts.push(`${summary.lockedActiveThesisCount} SV đã có đề tài ĐATN chính thức`);
+                }
+                if (summary.lockedProposalCount > 0) {
+                  warnParts.push(`${summary.lockedProposalCount} SV có đề xuất đang chờ duyệt`);
+                }
+                setPendingReason({
+                  mode: 'ROLLBACK_OFFERING',
+                  studentLabel: `${targetOffering?.label ?? 'Đợt học phần'} · Sẽ hoàn tác ${summary.eligibleCount}/${summary.assignedCount} sinh viên về chưa có GVHD`,
+                  fromAdvisorLabel: `${summary.eligibleCount} SV đã phân công GVHD`,
+                  warningNote:
+                    warnParts.length > 0
+                      ? `Hệ thống sẽ tự động giữ nguyên ${warnParts.join(' và ')}.`
+                      : undefined,
+                  affectedCount: summary.eligibleCount,
+                  offeringId: targetOfferingId,
+                });
+              }}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Hoàn tác phân công</span>
+            </Button>
+
+            <button
+              type="button"
+              onClick={() => setAiDrawerOpen(true)}
+              className="inline-flex items-center gap-2 rounded-lg bg-slate-900 dark:bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 dark:hover:bg-indigo-500 transition-colors cursor-pointer"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>Phân công tự động</span>
+              {kpiStats.unassigned > 0 && (
+                <span className="rounded bg-white/15 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums">
+                  {kpiStats.unassigned} chờ
+                </span>
+              )}
+            </button>
+          </div>
         </div>
 
         {activeView === 'STUDENTS' ? (
@@ -1294,6 +1384,7 @@ export function FacultyAdvisorsPage() {
                   <option value="EXCEL">Excel</option>
                   <option value="AUTO_ASSIGN">Tự động</option>
                   <option value="ASSIGNMENT_REASSIGN">Điều chỉnh ĐATN</option>
+                  <option value="ROLLBACK">Hoàn tác đợt</option>
                 </Select>
 
                 <Select
@@ -1695,11 +1786,17 @@ export function FacultyAdvisorsPage() {
         toAdvisorLabel={pendingReason?.toAdvisorLabel}
         warningNote={pendingReason?.warningNote}
         affectedCount={pendingReason?.affectedCount}
-        loading={inlineAssignMutation.isPending || bulkAssignMutation.isPending}
+        loading={
+          inlineAssignMutation.isPending ||
+          bulkAssignMutation.isPending ||
+          rollbackMutation.isPending
+        }
         onCancel={() => setPendingReason(null)}
         onConfirm={(reason) => {
           if (!pendingReason) return;
-          if (pendingReason.mode === 'REASSIGN_BULK') {
+          if (pendingReason.mode === 'ROLLBACK_OFFERING' && pendingReason.offeringId) {
+            rollbackMutation.mutate({ offeringId: pendingReason.offeringId, reason });
+          } else if (pendingReason.mode === 'REASSIGN_BULK') {
             bulkAssignMutation.mutate(reason);
           } else if (pendingReason.enrollmentId) {
             inlineAssignMutation.mutate({

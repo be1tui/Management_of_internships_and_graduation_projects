@@ -4,7 +4,11 @@ import { AlertCircle, ArrowRight, X } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { MIN_CHANGE_REASON_LENGTH, isValidChangeReason } from './advisor-view-utils';
 
-export type ChangeReasonMode = 'REASSIGN_SINGLE' | 'UNASSIGN_SINGLE' | 'REASSIGN_BULK';
+export type ChangeReasonMode =
+  | 'REASSIGN_SINGLE'
+  | 'UNASSIGN_SINGLE'
+  | 'REASSIGN_BULK'
+  | 'ROLLBACK_OFFERING';
 
 export interface AdvisorChangeReasonModalProps {
   open: boolean;
@@ -20,6 +24,7 @@ export interface AdvisorChangeReasonModalProps {
 }
 
 const QUICK_REASONS = [
+  'Hoàn tác phân công để chia lại GVHD cho đợt học phần',
   'Điều chỉnh theo đúng định hướng chuyên môn đề tài',
   'Cân đối lại số lượng sinh viên hướng dẫn trong Khoa',
   'Giảng viên bận công tác / nghỉ phép dài hạn',
@@ -50,9 +55,11 @@ export function AdvisorChangeReasonModal({
   const title =
     mode === 'UNASSIGN_SINGLE'
       ? 'Xác nhận gỡ phân công GVHD'
-      : mode === 'REASSIGN_BULK'
-        ? `Xác nhận đổi GVHD hàng loạt (${affectedCount} sinh viên)`
-        : 'Xác nhận đổi Giảng viên hướng dẫn';
+      : mode === 'ROLLBACK_OFFERING'
+        ? `Hoàn tác phân công GVHD (${affectedCount} sinh viên)`
+        : mode === 'REASSIGN_BULK'
+          ? `Xác nhận đổi GVHD hàng loạt (${affectedCount} sinh viên)`
+          : 'Xác nhận đổi Giảng viên hướng dẫn';
 
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && !loading && onCancel()}>
@@ -85,12 +92,16 @@ export function AdvisorChangeReasonModal({
               <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
               <span
                 className={
-                  mode === 'UNASSIGN_SINGLE'
+                  mode === 'UNASSIGN_SINGLE' || mode === 'ROLLBACK_OFFERING'
                     ? 'text-rose-600 dark:text-rose-400'
                     : 'text-indigo-600 dark:text-indigo-400'
                 }
               >
-                {mode === 'UNASSIGN_SINGLE' ? 'Gỡ phân công' : toAdvisorLabel || 'GVHD mới'}
+                {mode === 'UNASSIGN_SINGLE'
+                  ? 'Gỡ phân công'
+                  : mode === 'ROLLBACK_OFFERING'
+                    ? 'Đưa về trạng thái Chưa có GVHD'
+                    : toAdvisorLabel || 'GVHD mới'}
               </span>
             </div>
             <p className="text-slate-500 dark:text-slate-400 flex items-start gap-1.5">
@@ -160,7 +171,9 @@ export function AdvisorChangeReasonModal({
               loading={loading}
               onClick={() => onConfirm(reason.trim())}
             >
-              Xác nhận lưu &amp; gửi thông báo
+              {mode === 'ROLLBACK_OFFERING'
+                ? 'Xác nhận hoàn tác'
+                : 'Xác nhận lưu & gửi thông báo'}
             </Button>
           </div>
         </Dialog.Content>
