@@ -77,6 +77,7 @@ interface PendingReasonRequest {
   warningNote?: string;
   affectedCount?: number;
   enrollmentId?: string;
+  enrollmentIds?: string[];
   offeringId?: string;
   nextAdvisorId?: string;
 }
@@ -345,8 +346,20 @@ export function FacultyAdvisorsPage() {
   });
 
   const rollbackMutation = useMutation({
-    mutationFn: ({ offeringId, reason }: { offeringId: string; reason: string }) =>
-      thesesApi.rollbackOfferingAdvisors({ offering_id: offeringId, reason }),
+    mutationFn: ({
+      offeringId,
+      reason,
+      enrollmentIds,
+    }: {
+      offeringId: string;
+      reason: string;
+      enrollmentIds?: string[];
+    }) =>
+      thesesApi.rollbackOfferingAdvisors({
+        offering_id: offeringId,
+        reason,
+        enrollment_ids: enrollmentIds,
+      }),
     onSuccess: (res) => {
       toast({
         title: `Đã hoàn tác phân công GVHD cho ${res.reverted_count} sinh viên`,
@@ -1223,7 +1236,7 @@ export function FacultyAdvisorsPage() {
               }}
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              <span>Hoàn tác phân công</span>
+              <span>Hoàn tác cả đợt</span>
             </Button>
 
             <button
@@ -1491,6 +1504,70 @@ export function FacultyAdvisorsPage() {
             >
               <CheckSquare className="h-3.5 w-3.5" />
               Áp dụng ({selectedIds.length} SV)
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              loading={rollbackMutation.isPending}
+              onClick={() => {
+                const selectedRows = allEnrollments.filter((e) =>
+                  selectedIds.includes(e.enrollment_id),
+                );
+                const offeringIds = Array.from(new Set(selectedRows.map((e) => e.offering_id)));
+                if (offeringIds.length !== 1) {
+                  toast({
+                    title: 'Vui lòng chỉ chọn sinh viên trong cùng 1 đợt học phần để hoàn tác',
+                    variant: 'error',
+                  });
+                  return;
+                }
+                const targetOfferingId = offeringIds[0];
+                const summary = summarizeRollbackEligibility(
+                  allEnrollments,
+                  targetOfferingId,
+                  selectedIds,
+                );
+                if (summary.assignedCount === 0) {
+                  toast({
+                    title: 'Các sinh viên đã chọn hiện chưa có GVHD để hoàn tác',
+                    variant: 'error',
+                  });
+                  return;
+                }
+                if (summary.eligibleCount === 0) {
+                  toast({
+                    title:
+                      'Tất cả sinh viên đã chọn đều đã có đề tài hoặc đề xuất đang chờ duyệt, không thể hoàn tác',
+                    variant: 'error',
+                  });
+                  return;
+                }
+                const warnParts: string[] = [];
+                if (summary.lockedActiveThesisCount > 0) {
+                  warnParts.push(
+                    `${summary.lockedActiveThesisCount} SV đã có đề tài ĐATN chính thức`,
+                  );
+                }
+                if (summary.lockedProposalCount > 0) {
+                  warnParts.push(`${summary.lockedProposalCount} SV có đề xuất đang chờ duyệt`);
+                }
+                setPendingReason({
+                  mode: 'ROLLBACK_OFFERING',
+                  studentLabel: `Hoàn tác ${summary.eligibleCount}/${selectedIds.length} sinh viên đã tích chọn về trạng thái Chưa có GVHD`,
+                  fromAdvisorLabel: `${summary.eligibleCount} SV đã tích chọn`,
+                  warningNote:
+                    warnParts.length > 0
+                      ? `Hệ thống sẽ tự động giữ nguyên ${warnParts.join(' và ')}.`
+                      : undefined,
+                  affectedCount: summary.eligibleCount,
+                  offeringId: targetOfferingId,
+                  enrollmentIds: selectedIds,
+                });
+              }}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Hoàn tác đã chọn
             </Button>
             <Button size="sm" variant="outline" onClick={() => setSelectedIds([])}>
               Bỏ chọn
@@ -1795,7 +1872,11 @@ export function FacultyAdvisorsPage() {
         onConfirm={(reason) => {
           if (!pendingReason) return;
           if (pendingReason.mode === 'ROLLBACK_OFFERING' && pendingReason.offeringId) {
-            rollbackMutation.mutate({ offeringId: pendingReason.offeringId, reason });
+            rollbackMutation.mutate({
+              offeringId: pendingReason.offeringId,
+              reason,
+              enrollmentIds: pendingReason.enrollmentIds,
+            });
           } else if (pendingReason.mode === 'REASSIGN_BULK') {
             bulkAssignMutation.mutate(reason);
           } else if (pendingReason.enrollmentId) {

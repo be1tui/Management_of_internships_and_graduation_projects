@@ -229,9 +229,14 @@ export interface RollbackEligibilitySummary {
 export function summarizeRollbackEligibility(
   enrollments: FacultyEnrollmentRow[],
   offeringId: string,
+  enrollmentIds?: string[],
 ): RollbackEligibilitySummary {
+  const idSet = enrollmentIds ? new Set(enrollmentIds) : null;
   const inOffering = enrollments.filter(
-    (e) => e.offering_id === offeringId && Boolean(e.assigned_advisor_id),
+    (e) =>
+      e.offering_id === offeringId &&
+      Boolean(e.assigned_advisor_id) &&
+      (!idSet || idSet.has(e.enrollment_id)),
   );
   let lockedActiveThesisCount = 0;
   let lockedProposalCount = 0;

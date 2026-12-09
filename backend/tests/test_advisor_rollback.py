@@ -294,3 +294,61 @@ def test_rollback_offering_advisors_rbac_partial_skip_and_reauto_assign(
         },
     )
     assert r_comm2.status_code == 200 and r_comm2.json()["data"]["updated_count"] == 2
+
+
+def test_rollback_selected_enrollments_only_reverts_checked_students(
+    client, db, school, create_user
+):
+    offering_id = school["offering"]["id"]
+    faculty_id = school["faculties"][0]["id"]
+
+    approve_student(client, school)
+    preview_commit(
+        client,
+        "enrollments/import",
+        {"offering_id": offering_id, "rows": [{"student_code": "TEST_SV"}]},
+    )
+    sv1_id = db.scalar(text("SELECT id FROM users WHERE username='official_test_student'"))
+    eid1 = db.scalar(
+        text("SELECT id FROM course_enrollments WHERE student_id=:sid AND offering_id=:oid"),
+        {"sid": sv1_id, "oid": offering_id},
+    )
+    sv2 = _create_enrolled_student(client, db, school, "SV_SEL_02", 3.55)
+
+    faculty = create_user("FACULTY", faculty=faculty_id)
+    adv1 = _create_advisor(db, faculty_id, "GV_SEL_1", "FastAPI, React")
+
+    login(client, faculty)
+    r_bulk = client.post(
+        f"{BASE}/faculty/enrollments/bulk-assign",
+        json={"enrollment_ids": [str(eid1), str(sv2["enrollment_id"])], "advisor_id": str(adv1["id"])},
+    )
+    assert r_bulk.status_code == 200
+
+    # Chỉ hoàn tác SV thứ 2 (được tích chọn), SV thứ 1 phải giữ nguyên GVHD
+    r_rb = client.post(
+        f"{BASE}/faculty/enrollments/rollback-advisors",
+        json={
+            "offering_id": offering_id,
+            "enrollment_ids": [str(sv2["enrollment_id"])],
+            "reason": "Hoàn tác riêng sinh viên đã tích chọn",
+        },
+    )
+    assert r_rb.status_code == 200, r_rb.text
+    data = r_rb.json()["data"]
+    assert data["reverted_count"] == 1
+    assert data["reverted_enrollment_ids"] == [str(sv2["enrollment_id"])]
+    assert (
+        db.scalar(
+            text("SELECT assigned_advisor_id FROM course_enrollments WHERE id=:eid"),
+            {"eid": sv2["enrollment_id"]},
+        )
+        is None
+    )
+    assert (
+        db.scalar(
+            text("SELECT assigned_advisor_id FROM course_enrollments WHERE id=:eid"),
+            {"eid": eid1},
+        )
+        == adv1["id"]
+    )

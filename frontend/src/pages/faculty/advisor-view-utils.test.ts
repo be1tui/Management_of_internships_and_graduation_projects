@@ -299,4 +299,10 @@ test('summarizeRollbackEligibility counts eligible vs locked students in offerin
   assert.equal(sum2.assignedCount, 1);
   assert.equal(sum2.eligibleCount, 1);
   assert.equal(sum2.lockedCount, 0);
+
+  const sumSelected = summarizeRollbackEligibility(rows, 'off-1', ['e1', 'e3', 'e5']);
+  assert.equal(sumSelected.assignedCount, 2);
+  assert.equal(sumSelected.eligibleCount, 1);
+  assert.equal(sumSelected.lockedProposalCount, 1);
+  assert.equal(sumSelected.lockedCount, 1);
 });
