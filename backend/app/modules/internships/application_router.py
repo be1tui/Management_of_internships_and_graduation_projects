@@ -32,7 +32,7 @@ def apply_to_posting(
 @router.get("/internship-applications")
 def list_applications(
     page: Annotated[Page, Query()],
-    scope: Literal["student", "enterprise"] = "student",
+    scope: Literal["student", "enterprise", "faculty"] = "student",
     status: ApplicationStatus | None = None,
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),

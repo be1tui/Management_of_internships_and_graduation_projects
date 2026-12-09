@@ -21,6 +21,7 @@ SELECT ia.*,
     e.legal_name enterprise_name,
     ce.student_id,
     ce.offering_id,
+    o.name offering_name,
     sp.student_code,
     sp.full_name student_name,
     sc.code class_code,
@@ -33,6 +34,7 @@ JOIN internship_postings p ON p.id = ia.posting_id
 JOIN enterprise_partnerships ep ON ep.id = p.partnership_id
 JOIN enterprises e ON e.id = ep.enterprise_id
 JOIN course_enrollments ce ON ce.id = ia.enrollment_id
+JOIN course_offerings o ON o.id = ce.offering_id
 JOIN student_profiles sp ON sp.user_id = ce.student_id
 JOIN student_classes sc ON sc.id = sp.class_id
 JOIN student_cvs cv ON cv.id = ia.cv_id
@@ -262,6 +264,13 @@ def list_applications(db, principal, scope, page, status=None):
         member = _require_enterprise_member(db, principal)
         conds.append("ep.enterprise_id = :eid")
         params["eid"] = member["enterprise_id"]
+    elif scope == "faculty":
+        from app.modules.internships.external_service import faculty_scope
+
+        if not principal.has_role("FACULTY"):
+            raise DomainError(403, "FORBIDDEN", "Cần vai trò Khoa")
+        conds.append(faculty_scope("o"))
+        params["actor"] = principal.user_id
     else:
         raise DomainError(422, "INVALID_SCOPE", "Phạm vi không hợp lệ")
 
@@ -274,16 +283,23 @@ def list_applications(db, principal, scope, page, status=None):
             "SELECT count(*) FROM internship_applications ia "
             "JOIN internship_postings p ON p.id = ia.posting_id "
             "JOIN enterprise_partnerships ep ON ep.id = p.partnership_id "
-            "JOIN course_enrollments ce ON ce.id = ia.enrollment_id WHERE " + where
+            "JOIN course_enrollments ce ON ce.id = ia.enrollment_id "
+            "JOIN course_offerings o ON o.id = ce.offering_id WHERE " + where
         ),
         params,
+    )
+    order_by = (
+        "(ia.status = 'STUDENT_CONFIRMED') DESC, ia.student_confirmed_at DESC NULLS LAST, "
+        "ia.applied_at DESC, ia.id DESC"
+        if scope == "faculty"
+        else "ia.applied_at DESC, ia.id DESC"
     )
     rows = db.execute(
         text(
             SELECT_APPLICATION
             + " WHERE "
             + where
-            + " ORDER BY ia.applied_at DESC, ia.id DESC OFFSET :offset LIMIT :limit"
+            + f" ORDER BY {order_by} OFFSET :offset LIMIT :limit"
         ),
         params,
     ).mappings()

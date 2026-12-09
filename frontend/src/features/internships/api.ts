@@ -91,10 +91,26 @@ export const internshipsApi = {
     await apiClient.patch(`/student-cvs/${cvId}/default`);
   },
 
-  async listApplications(params?: { scope?: 'student' | 'enterprise'; status?: string }) {
+  async listApplications(params?: {
+    scope?: 'student' | 'enterprise' | 'faculty';
+    status?: string;
+    page?: number;
+    page_size?: number;
+  }) {
     const res = await apiClient.get<ApiResponse<InternshipApplication[]>>(
       '/internship-applications',
       { params },
+    );
+    return res.data.data;
+  },
+
+  async facultyConfirmApplication(
+    id: string,
+    payload?: { reason?: string; expected_row_version?: number },
+  ) {
+    const res = await apiClient.post<ApiResponse<InternshipApplication>>(
+      `/internship-applications/${id}/faculty-confirm`,
+      payload ?? {},
     );
     return res.data.data;
   },

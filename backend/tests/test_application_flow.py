@@ -253,6 +253,21 @@ def test_quota_reserve_decline_and_faculty_confirm_creates_partner_placement(
     login(client, flow_setup["other_faculty"])
     assert client.post(f"{APPS}/{app2_a['id']}/faculty-confirm").status_code == 404
 
+    # Khoa thấy đơn chờ xác nhận (scope=faculty); khoa khác và vai trò khác bị chặn/cô lập
+    assert (
+        client.get(APPS, params={"scope": "faculty", "status": "STUDENT_CONFIRMED"}).json()[
+            "data"
+        ]
+        == []
+    )
+    login(client, flow_setup["sv2"])
+    assert client.get(APPS, params={"scope": "faculty"}).status_code == 403
+    login(client, flow_setup["faculty"])
+    pending = client.get(APPS, params={"scope": "faculty", "status": "STUDENT_CONFIRMED"})
+    assert pending.status_code == 200, pending.text
+    pending_ids = [r["id"] for r in pending.json()["data"]]
+    assert pending_ids == [app2_a["id"]]
+    assert pending.json()["data"][0]["offering_name"]
     # In-scope faculty confirms -> CONFIRMED_BY_FACULTY + PARTNER ACTIVE placement + notification
     login(client, flow_setup["faculty"])
     fac = client.post(
@@ -262,6 +277,12 @@ def test_quota_reserve_decline_and_faculty_confirm_creates_partner_placement(
     assert fac.status_code == 200, fac.text
     fac_data = fac.json()["data"]
     assert fac_data["status"] == "CONFIRMED_BY_FACULTY" and fac_data["placement_id"]
+    assert (
+        client.get(APPS, params={"scope": "faculty", "status": "STUDENT_CONFIRMED"}).json()[
+            "data"
+        ]
+        == []
+    )
 
     placement = (
         db.execute(
