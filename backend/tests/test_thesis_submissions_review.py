@@ -38,7 +38,7 @@ def test_thesis_submission_advisor_eval_and_independent_reviewer(
     adv1 = assigned_setup["advisor1"]
     faculty = assigned_setup["faculty"]
 
-    # Create reviewer account only to verify reviewer endpoints return 410
+    # Create independent reviewer account
     reviewer = create_user("REVIEWER", faculty=assigned_setup["school"]["faculties"][0]["id"])
     login(client, assigned_setup["school"]["trainer"])
     post(
@@ -120,25 +120,51 @@ def test_thesis_submission_advisor_eval_and_independent_reviewer(
     assert float(ae.json()["data"]["score"]) == 8.5
     assert client.get("/api/v1/advisor-evaluations").json()["meta"]["total"] == 1
 
-    # Reviewer flow is disabled -> 410 REVIEWER_FLOW_DISABLED
+    # Faculty cannot assign advisor as independent reviewer
     login(client, faculty)
+    conflict_ra = client.post(
+        "/api/v1/reviewer-assignments",
+        json={"assignment_id": aid, "reviewer_id": str(adv1["id"])},
+    )
+    assert conflict_ra.status_code == 409
+    assert conflict_ra.json()["error"]["code"] == "INDEPENDENT_REVIEWER_REQUIRED"
+
+    # Faculty assigns independent reviewer
     ra_post = client.post(
         "/api/v1/reviewer-assignments",
         json={"assignment_id": aid, "reviewer_id": str(reviewer["id"])},
     )
-    assert ra_post.status_code == 410
-    assert ra_post.json()["error"]["code"] == "REVIEWER_FLOW_DISABLED"
+    assert ra_post.status_code == 201, ra_post.text
+    ra_data = ra_post.json()["data"]
+    ra_id = ra_data["id"]
+    assert ra_data["advisor_name"]
+    assert ra_data["report_file_id"] == report_pdf["id"]
 
+    # Reviewer views assigned students & submits Rubric A2.1 evaluation
     login(client, reviewer)
-    assert client.get("/api/v1/reviewer-assignments").status_code == 410
-    assert (
-        client.post(
-            f"/api/v1/reviewer-assignments/{aid}/evaluation",
-            json={
-                "conclusion": "ACCEPT",
-                "comments": "Đề tài đạt yêu cầu ra hội đồng bảo vệ",
-                "rubric_items": [],
-            },
-        ).status_code
-        == 410
+    ra_list = client.get("/api/v1/reviewer-assignments")
+    assert ra_list.status_code == 200, ra_list.text
+    assert len(ra_list.json()["data"]) == 1
+
+    rev_students = client.get(f"{BASE}/reviewer/students")
+    assert rev_students.status_code == 200, rev_students.text
+    assert len(rev_students.json()["data"]) == 1
+
+    eval_res = client.post(
+        f"/api/v1/reviewer-assignments/{ra_id}/evaluation",
+        json={
+            "conclusion": "ACCEPT",
+            "comments": "Đề tài đạt yêu cầu ra hội đồng bảo vệ",
+            "rubric_items": [
+                {"criterion_code": "CLO3.3", "criterion": "Tổng quan & cơ sở lý thuyết", "max_score": 2, "score": 1.8},
+                {"criterion_code": "CLO4.3", "criterion": "Phân tích thiết kế", "max_score": 2, "score": 1.7},
+                {"criterion_code": "CLO4.4", "criterion": "Cài đặt & thuật toán", "max_score": 2, "score": 1.7},
+                {"criterion_code": "CLO4.5", "criterion": "Kiểm thử & đánh giá", "max_score": 2, "score": 1.6},
+                {"criterion_code": "CLO4.6", "criterion": "Hình thức & trình bày", "max_score": 2, "score": 1.7},
+            ],
+        },
     )
+    assert eval_res.status_code == 201, eval_res.text
+    eval_data = eval_res.json()["data"]
+    assert eval_data["status"] == "COMPLETED"
+    assert float(eval_data["evaluation"]["score"]) == 8.5

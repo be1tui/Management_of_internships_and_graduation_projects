@@ -33,9 +33,7 @@ export function SelectRolePage() {
         </div>
 
         <div className="grid grid-cols-1 gap-3">
-          {me.roles
-            .filter((r) => r.role_code !== 'REVIEWER')
-            .map((r) => {
+          {me.roles.map((r) => {
             const meta = ROLE_META[r.role_code];
             return (
               <Card

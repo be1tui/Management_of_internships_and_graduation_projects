@@ -137,14 +137,9 @@ export function AppShell() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
 
-  const visibleRoles = useMemo(
-    () => (me?.roles ?? []).filter((r) => r.role_code !== 'REVIEWER'),
-    [me?.roles],
-  );
+  const visibleRoles = useMemo(() => me?.roles ?? [], [me?.roles]);
   const currentRole: UserRole =
-    activeRole && activeRole !== 'REVIEWER'
-      ? activeRole
-      : (visibleRoles[0]?.role_code ?? 'STUDENT');
+    activeRole ?? visibleRoles[0]?.role_code ?? 'STUDENT';
   const navItems = useMemo(() => ROLE_NAV[currentRole] ?? [], [currentRole]);
 
   const { data: notifications = [] } = useQuery({

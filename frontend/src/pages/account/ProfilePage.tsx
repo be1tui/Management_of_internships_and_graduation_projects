@@ -81,7 +81,6 @@ export function ProfilePage() {
             <FormField
               label="Email chính"
               readOnlyLocked
-              hint="Email do Nhà trường cấp, không thể tự thay đổi."
             >
               <Input value={me.user.email} readOnly disabled />
             </FormField>

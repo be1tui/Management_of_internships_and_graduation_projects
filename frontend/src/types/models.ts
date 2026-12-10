@@ -647,6 +647,8 @@ export interface AdvisorEvaluation {
 export interface ReviewerAssignment {
   id: string;
   assignment_id: string;
+  offering_id?: string;
+  offering_name?: string;
   student_code: string;
   student_name: string;
   topic_title: string;
@@ -655,6 +657,13 @@ export interface ReviewerAssignment {
   reviewer_id: string;
   reviewer_name: string;
   submission_version_id: string;
+  revision_no?: number | null;
+  github_url?: string | null;
+  product_url?: string | null;
+  report_file_id?: string | null;
+  report_file_name?: string | null;
+  slide_file_id?: string | null;
+  slide_file_name?: string | null;
   status: 'ASSIGNED' | 'IN_REVIEW' | 'COMPLETED' | 'CANCELLED';
   assigned_at: string;
   evaluation?: {

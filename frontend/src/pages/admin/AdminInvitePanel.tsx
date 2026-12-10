@@ -9,7 +9,7 @@ import { FormField, Input, Select } from '../../components/ui/input';
 import { Button } from '../../components/ui/button';
 import { emptyGrant, grantPayload, RoleScopeFields, scopeSummary } from './RoleScopeFields';
 
-const STAFF_ROLES = new Set(['FACULTY', 'ADVISOR', 'PANEL']);
+const STAFF_ROLES = new Set(['FACULTY', 'ADVISOR', 'REVIEWER', 'PANEL']);
 const TITLE_SUGGESTIONS = ['CN.', 'KS.', 'ThS.', 'TS.', 'PGS.TS.', 'GS.TS.'];
 
 export function AdminInvitePanel({ onClose }: { onClose: () => void }) {

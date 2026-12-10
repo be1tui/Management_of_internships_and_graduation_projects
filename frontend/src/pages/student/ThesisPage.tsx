@@ -12,7 +12,6 @@ import { topicProposalSchema, type TopicProposalValues } from '../../lib/validat
 import { formatDateTimeVN } from '../../lib/format';
 import { useToast } from '../../hooks/use-toast';
 import { PageHeader } from '../../components/common/PageHeader';
-import { ParallelRoadmapCard } from '../../components/common/ParallelRoadmapCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Stepper, type StepItem } from '../../components/common/Stepper';
 import { GithubEvidenceItem } from '../../components/common/GithubEvidenceItem';
@@ -238,8 +237,6 @@ export function ThesisPage() {
         title="Đề tài Đồ án tốt nghiệp (8 tín chỉ)"
         description="Mỗi sinh viên thực hiện 1 đề tài cá nhân độc lập; quy trình phê duyệt gồm 2 cấp (GVHD → Khoa)."
       />
-
-      <ParallelRoadmapCard defenseReady={activeAssignment?.defense_eligibility === 'READY'} />
 
       <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-xs text-slate-600 dark:text-slate-300">
         <Info className="h-4 w-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />

@@ -294,15 +294,14 @@ def test_proposal_full_workflow_revision_acl_and_assignment_creation(client, db,
     assert adv1_row["active_supervisions"] == 1
 
 
-def test_faculty_bulk_assign_advisor_and_disabled_reviewer_flow(client, db, thesis_setup):
+def test_faculty_bulk_assign_advisor_and_reviewer_endpoints(client, db, thesis_setup):
     adv1 = thesis_setup["advisor1"]
     adv2 = thesis_setup["advisor2"]
     student = thesis_setup["student"]
 
     login(client, thesis_setup["faculty"])
-    rev_disabled = client.get(f"{BASE}/reviewers")
-    assert rev_disabled.status_code == 410
-    assert rev_disabled.json()["error"]["code"] == "REVIEWER_FLOW_DISABLED"
+    rev_res = client.get(f"{BASE}/reviewers")
+    assert rev_res.status_code == 200, rev_res.text
 
     enrollments = client.get(f"{BASE}/faculty/enrollments").json()["data"]
     eid = enrollments[0]["enrollment_id"]
@@ -368,9 +367,10 @@ def test_faculty_bulk_assign_advisor_and_disabled_reviewer_flow(client, db, thes
     assert fac.status_code == 200, fac.text
     assignment_id = fac.json()["data"]["assignment_id"]
 
-    # Reviewer endpoint is disabled -> 410
+    # Non-reviewer advisor gets 403 on /reviewer/students
     login(client, adv2)
-    assert client.get(f"{BASE}/reviewer/students").status_code == 410
+    rev_students = client.get(f"{BASE}/reviewer/students")
+    assert rev_students.status_code == 403, rev_students.text
 
     # Student submits thesis report -> NO reviewer_assignments auto-created
     login(client, student)

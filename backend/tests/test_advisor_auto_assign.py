@@ -173,18 +173,12 @@ def test_reviewer_endpoints_disabled_and_manual_unassign(client, db, school, cre
     faculty = create_user("FACULTY", faculty=school["faculties"][0]["id"])
     adv1 = _create_advisor(client, school, create_user, school["faculties"][0]["id"], "GV01", "TS. Một", "AI", 5)
 
-    # All GVPB endpoints return 410 REVIEWER_FLOW_DISABLED
+    # GVPB listing endpoints return 200 for Faculty
     login(client, faculty)
-    for method, path, body in [
-        ("GET", f"{BASE}/reviewers", None),
-        ("GET", f"{BASE}/reviewer/students", None),
-        ("GET", "/api/v1/reviewer-assignments", None),
-        ("POST", "/api/v1/reviewer-assignments", {"assignment_id": str(uuid4()), "reviewer_id": str(adv1["id"])}),
-        ("POST", f"/api/v1/reviewer-assignments/{uuid4()}/evaluation", {"conclusion": "ACCEPT", "comments": "Đạt yêu cầu"}),
-    ]:
-        res = client.request(method, path, json=body) if body else client.request(method, path)
-        assert res.status_code == 410, (path, res.text)
-        assert res.json()["error"]["code"] == "REVIEWER_FLOW_DISABLED"
+    res_rev = client.get(f"{BASE}/reviewers")
+    assert res_rev.status_code == 200, res_rev.text
+    res_ra = client.get("/api/v1/reviewer-assignments?scope=faculty")
+    assert res_ra.status_code == 200, res_ra.text
 
     # Manual assign & unassign advisor
     enrollments = client.get(f"{BASE}/faculty/enrollments").json()["data"]
