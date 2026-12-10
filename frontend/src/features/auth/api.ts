@@ -2,11 +2,6 @@ import { apiClient } from '../../lib/api-client';
 import type { ApiResponse, AuthSession, MePayload, UserSettings } from '../../types';
 
 export const authApi = {
-  async confirmEmailChange(token: string) {
-    const res = await apiClient.post<ApiResponse<{ message: string }>>('/auth/confirm-email-change', { token });
-    return res.data.data;
-  },
-
   async login(payload: { identifier: string; password: string }) {
     const res = await apiClient.post<
       ApiResponse<{ access_token: string; token_type: string; expires_in: number }>
@@ -65,13 +60,6 @@ export const authApi = {
     skills?: string;
   }) {
     const res = await apiClient.patch<ApiResponse<MePayload>>('/me', payload);
-    return res.data.data;
-  },
-
-  async requestEmailChange(new_email: string) {
-    const res = await apiClient.post<ApiResponse<{ message: string }>>('/me/request-email-change', {
-      new_email,
-    });
     return res.data.data;
   },
 

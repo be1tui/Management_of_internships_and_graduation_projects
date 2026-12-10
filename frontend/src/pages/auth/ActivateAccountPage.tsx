@@ -16,7 +16,6 @@ export function ActivateAccountPage() {
   const navigate = useNavigate();
   const token = params.get('token') || '';
   const mode = params.get('mode');
-  const isEmailChange = mode === 'change-email';
   const isEnterpriseActivate = mode === 'enterprise-activate';
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -38,8 +37,7 @@ export function ActivateAccountPage() {
     setErrorMsg(null);
     try {
       if (!token) throw new Error('Thiếu mã xác thực');
-      if (isEmailChange) await authApi.confirmEmailChange(token);
-      else if (isEnterpriseActivate) await internshipsApi.activateEnterpriseMember(token);
+      if (isEnterpriseActivate) await internshipsApi.activateEnterpriseMember(token);
       else await authApi.acceptInvitation({ token, new_password: values.new_password });
       setDone(true);
       setTimeout(() => navigate('/login', { replace: true }), 1800);
@@ -76,19 +74,15 @@ export function ActivateAccountPage() {
               <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/50 p-4 text-sm text-emerald-800 dark:text-emerald-300">
                 <div className="flex items-center gap-2 font-medium">
                   <CheckCircle2 className="h-4 w-4" />
-                  {isEmailChange
-                    ? 'Đã xác minh email mới'
-                    : isEnterpriseActivate
-                      ? 'Đã kích hoạt quyền thành viên doanh nghiệp'
-                      : 'Kích hoạt tài khoản thành công'}
+                  {isEnterpriseActivate
+                    ? 'Đã kích hoạt quyền thành viên doanh nghiệp'
+                    : 'Kích hoạt tài khoản thành công'}
                 </div>
                 <p className="text-xs">Bạn có thể đăng nhập ngay bây giờ.</p>
                 <Link to="/login" className="text-xs font-semibold underline">
                   Đi tới đăng nhập
                 </Link>
               </div>
-            ) : isEmailChange ? (
-              <Button disabled={!token} onClick={() => void onSubmit({ new_password: '', confirm_password: '', accept_terms: true })}>Xác minh email mới</Button>
             ) : isEnterpriseActivate ? (
               <Button disabled={!token} onClick={() => void onSubmit({ new_password: '', confirm_password: '', accept_terms: true })}>
                 Xác nhận tham gia doanh nghiệp

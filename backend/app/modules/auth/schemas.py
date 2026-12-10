@@ -144,14 +144,6 @@ class ForgotPassword(Input):
     identifier: str = Field(min_length=1, max_length=250)
 
 
-class EmailChange(Input):
-    new_email: EmailStr
-
-
-class ConfirmEmailChange(Input):
-    token: str = Field(min_length=32, max_length=200)
-
-
 class SessionRead(BaseModel):
     id: UUID
     user_id: UUID

@@ -1,4 +1,3 @@
-import json
 import logging
 from datetime import timedelta
 from urllib.parse import urlencode
@@ -396,75 +395,4 @@ def consume_password_token(db, token, password, purpose):
     invalidate_action_tokens(db, uid)
     revoke_all(db, uid, purpose)
     audit(db, uid, purpose)
-    db.commit()
-
-
-def request_email_change(db, principal, new_email):
-    user = lock_actor(db, principal)
-    email = str(new_email)
-    if db.scalar(text("SELECT id FROM users WHERE email=:email"), {"email": email}):
-        raise DomainError(409, "EMAIL_UNAVAILABLE", "Không thể sử dụng email này")
-    token = action_token(db, user["id"], "CHANGE_EMAIL", minutes=1)
-    db.execute(
-        text(
-            "UPDATE auth_action_tokens SET metadata_json=CAST(:metadata AS jsonb) WHERE token_hash=:hash"
-        ),
-        {"metadata": json.dumps({"new_email": email}), "hash": digest_token(token)},
-    )
-    link = (
-        get_settings().web_origin
-        + "/account/activate?"
-        + urlencode({"mode": "change-email", "token": token})
-    )
-    send_action_email(email, "Xác minh email mới DATN", link)
-    # Alert the old mailbox without including the new address or a verification token.
-    send_action_email(
-        user["email"],
-        "Cảnh báo: yêu cầu đổi email DATN",
-        get_settings().web_origin + "/me/security",
-    )
-    audit(db, user["id"], "EMAIL_CHANGE_REQUESTED")
-    db.commit()
-
-
-def confirm_email_change(db, token):
-    hashed = digest_token(token)
-    uid = db.scalar(
-        text("SELECT user_id FROM auth_action_tokens WHERE token_hash=:hash"), {"hash": hashed}
-    )
-    invalid = DomainError(400, "INVALID_ACTION_TOKEN", "Liên kết không hợp lệ hoặc đã hết hạn")
-    if uid is None:
-        raise invalid
-    user = (
-        db.execute(text("SELECT * FROM users WHERE id=:uid FOR UPDATE"), {"uid": uid})
-        .mappings()
-        .one()
-    )
-    action = (
-        db.execute(
-            text("SELECT * FROM auth_action_tokens WHERE token_hash=:hash FOR UPDATE"),
-            {"hash": hashed},
-        )
-        .mappings()
-        .one()
-    )
-    if (
-        action["purpose"] != "CHANGE_EMAIL"
-        or action["used_at"] is not None
-        or action["expires_at"] <= now()
-        or user["status"] != "ACTIVE"
-    ):
-        raise invalid
-    email = action["metadata_json"].get("new_email")
-    if not email:
-        raise invalid
-    db.execute(
-        text(
-            "UPDATE users SET email=:email,email_verified_at=now(),authz_version=authz_version+1 WHERE id=:uid"
-        ),
-        {"email": email, "uid": uid},
-    )
-    invalidate_action_tokens(db, uid)
-    revoke_all(db, uid, "EMAIL_CHANGED")
-    audit(db, uid, "EMAIL_CHANGED")
     db.commit()

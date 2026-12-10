@@ -125,7 +125,7 @@ export function SettingsPage() {
               <div>
                 <p className="text-sm font-medium">Cảnh báo bảo mật tài khoản</p>
                 <p className="text-xs text-slate-500">
-                  Thông báo khi có thay đổi mật khẩu, yêu cầu đổi email hoặc đăng nhập thiết bị mới
+                  Thông báo khi có thay đổi mật khẩu hoặc đăng nhập thiết bị mới
                 </p>
               </div>
               <input

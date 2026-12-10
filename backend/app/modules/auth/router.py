@@ -194,25 +194,6 @@ def sessions(principal: Principal = Depends(require_principal), db: Session = De
     return {"data": service.list_sessions(db, principal)}
 
 
-@router.post("/me/request-email-change")
-def request_email_change(
-    payload: schemas.EmailChange,
-    principal: Principal = Depends(require_principal),
-    db: Session = Depends(get_db),
-):
-    service.request_email_change(db, principal, payload.new_email)
-    return {"data": {"message": "SMTP đã nhận thư xác minh email mới và cảnh báo cho email cũ."}}
-
-
-@router.post("/auth/confirm-email-change", dependencies=[Depends(require_same_origin)])
-def confirm_email_change(
-    payload: schemas.ConfirmEmailChange, response: Response, db: Session = Depends(get_db)
-):
-    service.confirm_email_change(db, payload.token)
-    clear_refresh_cookie(response)
-    return {"data": {"message": "Đã xác minh email mới; vui lòng đăng nhập lại."}}
-
-
 @router.delete("/me/sessions/{session_id}")
 def revoke_session(
     session_id: UUID,

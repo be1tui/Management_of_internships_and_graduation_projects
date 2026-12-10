@@ -1,8 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import * as Dialog from '@radix-ui/react-dialog';
-import { Lock, Mail, Save, X } from 'lucide-react';
+import { Lock, Save } from 'lucide-react';
 import { useAuth } from '../../features/auth/auth-context';
 import { authApi } from '../../features/auth/api';
 import { profileSchema, type ProfileValues } from '../../lib/validators';
@@ -17,9 +16,6 @@ import { FormField, Input, Textarea } from '../../components/ui/input';
 export function ProfilePage() {
   const { me, refreshMe } = useAuth();
   const { toast } = useToast();
-  const [emailModalOpen, setEmailModalOpen] = useState(false);
-  const [newEmail, setNewEmail] = useState('');
-  const [emailBusy, setEmailBusy] = useState(false);
 
   const {
     register,
@@ -61,22 +57,6 @@ export function ProfilePage() {
     }
   };
 
-  const handleRequestEmailChange = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newEmail.trim()) return;
-    setEmailBusy(true);
-    try {
-      const res = await authApi.requestEmailChange(newEmail.trim());
-      toast({ title: 'Đã gửi yêu cầu đổi email', description: res.message, variant: 'success' });
-      setEmailModalOpen(false);
-      setNewEmail('');
-    } catch {
-      toast({ title: 'Không thể gửi yêu cầu đổi email', variant: 'error' });
-    } finally {
-      setEmailBusy(false);
-    }
-  };
-
   if (!me) return null;
 
   return (
@@ -98,14 +78,12 @@ export function ProfilePage() {
             <FormField label="Tên đăng nhập" readOnlyLocked>
               <Input value={me.user.username} disabled />
             </FormField>
-            <FormField label="Email chính" readOnlyLocked>
-              <div className="flex gap-2">
-                <Input value={me.user.email} disabled />
-                <Button variant="outline" size="sm" onClick={() => setEmailModalOpen(true)}>
-                  <Mail className="h-3.5 w-3.5" />
-                  Đổi
-                </Button>
-              </div>
+            <FormField
+              label="Email chính"
+              readOnlyLocked
+              hint="Email do Nhà trường cấp, không thể tự thay đổi."
+            >
+              <Input value={me.user.email} readOnly disabled />
             </FormField>
 
             {me.student_profile && (
@@ -163,7 +141,7 @@ export function ProfilePage() {
             <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3 text-xs text-slate-500 dark:text-slate-400 flex items-start gap-2">
               <Lock className="h-3.5 w-3.5 mt-0.5 shrink-0" />
               <span>
-                Vai trò, mã số, lớp và điểm số được khóa chỉnh sửa phía giao diện và chỉ do Phòng Đào tạo / Quản trị cấp phép cập nhật.
+                Email chính do Nhà trường cấp, vai trò, mã số, lớp và điểm số được khóa cố định và không thể tự thay đổi.
               </span>
             </div>
           </CardContent>
@@ -220,46 +198,6 @@ export function ProfilePage() {
           </CardContent>
         </Card>
       </div>
-
-      <Dialog.Root open={emailModalOpen} onOpenChange={setEmailModalOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/50" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
-            <div className="flex items-start justify-between">
-              <div>
-                <Dialog.Title className="text-base font-semibold">Yêu cầu đổi email chính</Dialog.Title>
-                <Dialog.Description className="mt-1 text-xs text-slate-500">
-                  Hệ thống sẽ gửi liên kết xác minh tới email mới và cảnh báo bảo mật tới email cũ.
-                </Dialog.Description>
-              </div>
-              <Dialog.Close asChild>
-                <button type="button" className="rounded p-1 text-slate-400 hover:text-slate-700">
-                  <X className="h-4 w-4" />
-                </button>
-              </Dialog.Close>
-            </div>
-            <form onSubmit={handleRequestEmailChange} className="mt-4 space-y-4">
-              <FormField label="Email mới" required>
-                <Input
-                  type="email"
-                  required
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                  placeholder="new.email@domain.vn"
-                />
-              </FormField>
-              <div className="flex justify-end gap-2">
-                <Dialog.Close asChild>
-                  <Button variant="outline">Hủy</Button>
-                </Dialog.Close>
-                <Button type="submit" loading={emailBusy}>
-                  Gửi liên kết xác minh
-                </Button>
-              </div>
-            </form>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
     </div>
   );
 }

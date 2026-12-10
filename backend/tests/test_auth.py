@@ -430,28 +430,29 @@ def test_expired_and_wrong_purpose_action_tokens_rejected(client, db, create_use
     )
 
 
-def test_email_change_verifies_new_mailbox_and_revokes(client, db, create_user, smtp):
+def test_primary_email_change_endpoints_disabled_and_locked(client, db, create_user):
     user = create_user()
     login(client, user)
-    response = client.post(
-        "/api/v1/me/request-email-change", json={"new_email": "new_verified@example.org"}
+    assert (
+        client.post(
+            "/api/v1/me/request-email-change", json={"new_email": "new_verified@example.org"}
+        ).status_code
+        == 404
     )
-    assert response.status_code == 200, response.text
-    assert len(smtp) == 2
-    token = email_token(smtp[:1])
+    assert (
+        client.post(
+            "/api/v1/auth/confirm-email-change", json={"token": "a" * 32}
+        ).status_code
+        == 404
+    )
+    assert (
+        client.patch("/api/v1/me", json={"email": "new_verified@example.org"}).status_code == 422
+    )
+    me_payload = client.get("/api/v1/me").json()["data"]
+    assert "email" not in me_payload["field_editable"]
     assert (
         db.scalar(text("SELECT email FROM users WHERE id=:uid"), {"uid": user["id"]})
         == user["email"]
-    )
-    response = client.post("/api/v1/auth/confirm-email-change", json={"token": token})
-    assert response.status_code == 200, response.text
-    assert client.get("/api/v1/me").status_code == 401
-    assert (
-        db.scalar(text("SELECT email FROM users WHERE id=:uid"), {"uid": user["id"]})
-        == "new_verified@example.org"
-    )
-    assert (
-        client.post("/api/v1/auth/confirm-email-change", json={"token": token}).status_code == 400
     )
 
 
